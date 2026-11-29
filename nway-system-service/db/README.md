@@ -28,7 +28,7 @@ db/
 | 文件 | 业务场景 | 覆盖对象 | 前置场景 | 必需性 |
 | --- | --- | --- | --- | --- |
 | `01_platform_tenant_app.sql` | 平台基座 | `sys_tenant`、`sys_app`；default/public 租户、nway-system 应用 | 无 | 必需 |
-| `02_permission_authz.sql` | 权限与导航 | `sys_role`、`sys_user_role`、`sys_menu`、`sys_favorite_menu`、`sys_admin_tenant`、`sys_resource`、`sys_resource_action`、`sys_grant`、`sys_grant_template`、`sys_grant_change`、`sys_authz_version`、视图 `v_sys_user_role`；管理员角色、平台导航菜单、管理员全量授权、全局授权版本 | 01 | 必需 |
+| `02_permission_authz.sql` | 权限与导航 | `sys_role`、`sys_user_role`、`sys_menu`、`sys_favorite_menu`、`sys_admin_tenant`、`sys_resource`、`sys_resource_action`、`sys_grant`、`sys_grant_template`、`sys_grant_change`、`sys_authz_version`；管理员角色、平台导航菜单、管理员全量授权、全局授权版本 | 01 | 必需 |
 | `03_organization.sql` | 组织架构 | `sys_dept`、`sys_user_dept`、`sys_position`、`sys_user_position` | 01 | 必需 |
 | `04_identity_user.sql` | 用户身份 | `sys_user`、`sys_user_login_key`；默认管理员 `admin`（密码 `1`）及其角色绑定 | 01、02 | 必需 |
 | `05_dict_config.sql` | 字典与配置 | `sys_dict_type`、`sys_dict_item`、`sys_config` | 01 | 必需 |
@@ -100,8 +100,25 @@ mysql -h 127.0.0.1 -u root -p nway_system < db/demo/02_dict_demo.sql
 1. **新增表或初始化数据**：优先并入对应业务场景文件，不再新建「单操作」脚本。
 2. **新增业务域**：新增 `12_xxx.sql` 等场景文件，同步更新本 README 的场景表和前置依赖。
 3. **文件内顺序**：同一文件保持「DDL → 索引 / 视图 → 基线 DML」；大段演示数据放入 `demo/`。
-4. **结构变更**：直接修改对应场景文件即可；本项目为个人使用，不维护增量迁移脚本。
+4. **结构变更**：直接修改对应场景文件即可；`db/*.sql` 基线是唯一事实来源，**不维护增量迁移脚本**（无 `db/migrations`、无 `sys_schema_version`、无自研 `SchemaGuard`）。上线前再引入 Flyway（基线为 V1）。
 5. **场景命名**：文件名使用 `NN_<业务场景>.sql`，编号只增不改，避免破坏既有执行顺序。
+6. **开发库对齐**：唯一开发库优先 `DROP DATABASE` 后按 `01 → 11` 重建；需要保留开发数据时，执行一次性的 schema 对齐 SQL（人工确认后重复执行风险自担），不登记迁移版本。
+
+### 4.1 开发库重建命令
+
+```sql
+DROP DATABASE IF EXISTS nway_system;
+CREATE DATABASE nway_system DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;
+```
+
+```bash
+cd nway-system-service
+for f in db/[0-9][0-9]_*.sql; do
+  mysql -h 127.0.0.1 -u root -p nway_system < "$f"
+done
+```
+
+重建后首次启动应用时，`ResourceCatalogSynchronizer` 会按 `@RequiresPermission` 补登记资源与动作，并补齐 `export_secret`、`read_any` 等独立动作。重建前如使用 CHECK 约束，请确保数据满足约束值域（枚举非法值需先清理）。
 
 ## 5. 原脚本迁移对照
 
@@ -116,7 +133,7 @@ mysql -h 127.0.0.1 -u root -p nway_system < db/demo/02_dict_demo.sql
 | `07_admin_grant_tables.sql` | 02 |
 | `08_resource_grant_tables.sql` | 02 |
 | `09_file_tables.sql` | 07 |
-| `10_views.sql` | 02（`v_sys_user_role`） |
+| `10_views.sql` | 已废弃（`v_sys_user_role` 无引用，不再创建） |
 | `11_core_init_data.sql` | 租户 / 应用 → 01；角色 / 菜单 / 授权 / 授权版本 → 02；默认管理员账号与角色绑定 → 04 |
 | `12_admin_menu.sql` | 02（并入平台导航） |
 | `20_demo_org_data.sql` | `demo/01_organization_demo.sql` |

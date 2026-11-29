@@ -12,6 +12,9 @@ import com.nway.system.common.security.LoginUserContext;
 import com.nway.system.openplatform.web.context.OpenAppContext;
 import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.openplatform.entity.SysOpenApp;
+import com.nway.system.identity.dao.UserDao;
+import com.nway.system.identity.entity.User;
+import com.nway.system.tenant.support.TenantStatusCache;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -45,6 +48,10 @@ public class OpenApiInterceptor implements HandlerInterceptor {
     private RateLimiter rateLimiter;
     @Autowired
     private ClientIpResolver clientIpResolver;
+    @Autowired
+    private UserDao userDao;
+    @Autowired
+    private TenantStatusCache tenantStatusCache;
 
     @Value("${server.servlet.context-path}")
     private String contextPath;
@@ -94,16 +101,65 @@ public class OpenApiInterceptor implements HandlerInterceptor {
             return false;
         }
 
-        // 3. 从路径 + HTTP 方法推断 scope
-        String requiredScope = resolveScope(apiPath, request.getMethod());
-        if (requiredScope != null && !grantedScopes.contains(requiredScope) && !grantedScopes.contains("*")) {
+        // 2.2 应用与 Token 版本校验（P1-08）：禁用/删除/重置密钥后旧 Token 立即失效
+        // 此处尚未设置租户作用域上下文（应用可能注册在任意租户），按应用编码全局查询，显式声明系统上下文
+        SysOpenApp app = TenantUtil.callAsSystem(() -> openAppService.getByCode(appCode));
+        if (app == null) {
+            sendError(response, 401, "应用不存在或已删除");
+            return false;
+        }
+        if (!"using".equalsIgnoreCase(StringUtils.defaultString(app.getStatus()))) {
+            sendError(response, 401, "应用已禁用");
+            return false;
+        }
+        if (app.getExpireTime() != null && app.getExpireTime().isBefore(java.time.LocalDateTime.now())) {
+            sendError(response, 401, "应用已过期");
+            return false;
+        }
+        int appSecretVersion = app.getSecretVersion() == null ? 1 : app.getSecretVersion();
+        if (JwtUtil.getSecretVersion(claims) != appSecretVersion) {
+            sendError(response, 401, "Token 已失效，请重新换发");
+            return false;
+        }
+
+        // 2.3 代理用户状态/版本校验
+        if (StringUtils.isNotBlank(employeeId)) {
+            User delegate = TenantUtil.callAsSystem(() -> userDao.getByEmployeeId(employeeId));
+            if (delegate == null || !"using".equalsIgnoreCase(StringUtils.defaultString(delegate.getStatus()))) {
+                sendError(response, 401, "代理用户不存在或已禁用");
+                return false;
+            }
+            int currentVersion = delegate.getTokenVersion() == null ? 0 : delegate.getTokenVersion();
+            if (JwtUtil.getUserTokenVersion(claims) != currentVersion) {
+                sendError(response, 401, "代理用户 Token 已失效");
+                return false;
+            }
+        }
+        if (!tenantStatusCache.isUsable(tenantCode)) {
+            sendError(response, 401, "租户不可用");
+            return false;
+        }
+
+        // 3. 方法收敛：开放接口为服务端到服务端调用，不接受浏览器预检；
+        //    OPTIONS 默认拒绝，TRACE/CONNECT 返回 405，避免绕过 scope 校验
+        String httpMethod = request.getMethod();
+        if ("OPTIONS".equalsIgnoreCase(httpMethod)) {
+            sendError(response, 403, "不支持 OPTIONS");
+            return false;
+        }
+        if ("TRACE".equalsIgnoreCase(httpMethod) || "CONNECT".equalsIgnoreCase(httpMethod)) {
+            sendError(response, 405, "不支持的请求方法");
+            return false;
+        }
+
+        // 3.1 从路径 + HTTP 方法推断 scope（HEAD 与 GET 同权）
+        String requiredScope = resolveScope(apiPath, httpMethod);
+        if (requiredScope != null && !hasScope(grantedScopes, requiredScope)) {
             sendError(response, 403, "缺少 scope: " + requiredScope);
             return false;
         }
 
         // 4. IP 白名单校验
-        // 此处尚未设置租户作用域上下文（应用可能注册在任意租户），按应用编码全局查询，显式声明系统上下文
-        SysOpenApp app = TenantUtil.callAsSystem(() -> openAppService.getByCode(appCode));
         if (app != null && StringUtils.isNotBlank(app.getAllowedIps())) {
             String clientIp = getClientIp(request);
             List<String> allowedIps = JSON.parseArray(app.getAllowedIps(), String.class);
@@ -174,6 +230,19 @@ public class OpenApiInterceptor implements HandlerInterceptor {
     // ==================== Private ====================
 
     /**
+     * scope 校验：{@code *} 通配放行；{@code permission:self} 允许查询策略包（目标仍由业务守卫限制）。
+     */
+    private boolean hasScope(List<String> grantedScopes, String requiredScope) {
+        if (grantedScopes == null) {
+            return false;
+        }
+        if (grantedScopes.contains("*") || grantedScopes.contains(requiredScope)) {
+            return true;
+        }
+        return requiredScope.startsWith("permission:") && grantedScopes.contains("permission:self");
+    }
+
+    /**
      * 从路径 + HTTP 方法推断所需 scope。
      * <p>
      * GET /open/{module}/* → {module}:read
@@ -195,8 +264,9 @@ public class OpenApiInterceptor implements HandlerInterceptor {
             return null;
         }
         return switch (method.toUpperCase()) {
-            // 低代码菜单同步本质是菜单读写，复用 menu scope，避免调用方重复申请 scope
-            case "GET" -> "lowcode".equals(module) ? "menu:read" : module + ":read";
+            // 低代码菜单同步本质是菜单读写，复用 menu scope，避免调用方重复申请 scope；
+            // HEAD 由 Spring 映射到 GET，必须同权校验，不能因方法名缺省而放行
+            case "GET", "HEAD" -> "lowcode".equals(module) ? "menu:read" : module + ":read";
             case "POST" -> switch (module) {
                 case "msg" -> "msg:send";
                 case "dp" -> "dp:check";

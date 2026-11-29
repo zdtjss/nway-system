@@ -51,6 +51,23 @@ public class AiAuditService {
         insert(entity);
     }
 
+    /**
+     * 附件跨用户读取审计（超管破窗 / 管理员显式授权跨用户读取）。
+     */
+    public void recordFileAccess(AiUserContext user, String fileId, String fileCreatorId,
+                                 String conversationId, String purpose, boolean success) {
+        AuditLog entity = base(user, "AI_FILE_CROSS_USER_READ", "ai_file:" + fileId);
+        java.util.Map<String, Object> detail = new java.util.LinkedHashMap<>();
+        detail.put("fileId", fileId);
+        detail.put("fileCreatorId", fileCreatorId);
+        detail.put("conversationId", conversationId);
+        detail.put("purpose", purpose);
+        detail.put("success", success);
+        entity.setRequestParams(AiLogs.truncate(JSON.toJSONString(detail), 2000));
+        entity.setResponseStatus(success ? 200 : 403);
+        insert(entity);
+    }
+
     private AuditLog base(AiUserContext user, String operationType, String apiPath) {
         AuditLog entity = new AuditLog();
         entity.setOperationType(operationType);

@@ -311,33 +311,10 @@ function loadMenu() {
   http.get("/myMenu/userFav").then((resp) => {
     const menuData = resp.data.data
     currentPageStore.setFavorite(menuData)
-    // 从菜单树收集按钮权限标识，供 v-permission 指令使用
-    if (menuData && menuData.menuList) {
-      const powerKeys = collectPowerKeys(menuData.menuList)
-      auth.savePowerKeys(powerKeys)
-    }
+    // 按钮权限由后端按授权直接下发（permissionKeys），不再从菜单树 BTN 节点收集
+    auth.savePowerKeys(menuData?.permissionKeys || [])
     if (typeof showIndex.value === 'undefined') { showHome() }
   })
-}
-/**
- * 递归遍历菜单树，收集所有 BTN 节点的 resourceCode:action 格式权限标识。
- */
-function collectPowerKeys(menuList) {
-  const keys = []
-  if (!Array.isArray(menuList)) return keys
-  for (const node of menuList) {
-    if (node.type === 'BTN' && node.action) {
-      // BTN 的 resourceCode 从其父 PAGE 继承，后端已在树中传递
-      const resource = node.resourceCode || ''
-      if (resource) {
-        keys.push(resource + ':' + node.action)
-      }
-    }
-    if (node.children && node.children.length > 0) {
-      keys.push(...collectPowerKeys(node.children))
-    }
-  }
-  return keys
 }
 function changeTab(page) { currentPageStore.showPage(page) }
 function showHome() { currentPageStore.showPage(favorite.value.index, true); currentPageStore.setShowIndex(true); router.push({ path: "/main" }) }

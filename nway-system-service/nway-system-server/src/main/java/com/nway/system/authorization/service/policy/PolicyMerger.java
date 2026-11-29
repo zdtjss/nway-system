@@ -35,9 +35,11 @@ public class PolicyMerger {
             "ALL", 100,
             "DEPT_WITH_SUB", 80,
             "DEPT", 60,
+            "DEPT_LIST", 40,
             "CUSTOM", 40,
             "EXPRESSION", 20,
-            "SELF", 10
+            "SELF", 10,
+            "NONE", 0
     );
 
     @Autowired
@@ -126,9 +128,9 @@ public class PolicyMerger {
         }
         merged.setActions(allActions ? null : mergedActions);
 
-        // === dataScope 合并（取最宽） ===
-        String widestScope = "SELF";
-        int widestPriority = 0;
+        // === dataScope 合并（取最宽；全部 NONE 时结果才是 NONE） ===
+        String widestScope = null;
+        int widestPriority = -1;
         Set<String> mergedDeptIds = new LinkedHashSet<>();
 
         for (PermissionPolicy p : policies) {
@@ -141,15 +143,9 @@ public class PolicyMerger {
                 widestPriority = priority;
                 widestScope = scope.toUpperCase();
             }
-            // CUSTOM 类型合并 deptIds
-            if ("CUSTOM".equalsIgnoreCase(scope) && StringUtils.isNotBlank(p.getScopeDeptIds())) {
-                List<String> deptIds = JSON.parseArray(p.getScopeDeptIds(), String.class);
-                if (deptIds != null) {
-                    mergedDeptIds.addAll(deptIds);
-                }
-            }
-            // DEPT / DEPT_WITH_SUB 也收集 deptIds
-            if (("DEPT".equalsIgnoreCase(scope) || "DEPT_WITH_SUB".equalsIgnoreCase(scope))
+            // DEPT_LIST / CUSTOM / DEPT / DEPT_WITH_SUB 收集 deptIds（DEPT_LIST 保持精确，不做子树展开）
+            if (("CUSTOM".equalsIgnoreCase(scope) || "DEPT_LIST".equalsIgnoreCase(scope)
+                    || "DEPT".equalsIgnoreCase(scope) || "DEPT_WITH_SUB".equalsIgnoreCase(scope))
                     && StringUtils.isNotBlank(p.getScopeDeptIds())) {
                 List<String> deptIds = JSON.parseArray(p.getScopeDeptIds(), String.class);
                 if (deptIds != null) {
@@ -158,9 +154,13 @@ public class PolicyMerger {
             }
         }
 
+        if (widestScope == null) {
+            widestScope = "SELF";
+        }
         merged.setDataScope(widestScope);
-        // 仅 CUSTOM/DEPT/DEPT_WITH_SUB 需要 deptIds，ALL/SELF/EXPRESSION 不需要
-        if (!mergedDeptIds.isEmpty() && ("CUSTOM".equals(widestScope) || "DEPT".equals(widestScope) || "DEPT_WITH_SUB".equals(widestScope))) {
+        // 仅 DEPARTMENT 类范围需要 deptIds，ALL/SELF/EXPRESSION/NONE 不需要
+        if (!mergedDeptIds.isEmpty() && ("CUSTOM".equals(widestScope) || "DEPT_LIST".equals(widestScope)
+                || "DEPT".equals(widestScope) || "DEPT_WITH_SUB".equals(widestScope))) {
             merged.setDeptIds(new ArrayList<>(mergedDeptIds));
         }
 

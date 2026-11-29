@@ -369,16 +369,36 @@ public final class JwtUtil {
                                               String dataScopeType,
                                               List<String> dataScopeDeptIds,
                                               String employeeId, String secret) {
+        return generateOpenAppToken(appCode, tenantCode, grantedScopes, dataScopeType,
+                dataScopeDeptIds, employeeId, 1, 0, secret);
+    }
+
+    /**
+     * 签发开放平台应用 Token（含应用密钥版本与代理用户 Token 版本）。
+     * <p>
+     * {@code sv}：应用密钥版本，与应用当前 secret_version 不一致即失效；
+     * {@code uv}：代理用户 Token 版本，与用户当前 token_version 不一致即失效；
+     * {@code jti}：Token 唯一标识，预留给撤销清单。
+     */
+    public static String generateOpenAppToken(String appCode, String tenantCode,
+                                              List<String> grantedScopes,
+                                              String dataScopeType,
+                                              List<String> dataScopeDeptIds,
+                                              String employeeId, int secretVersion,
+                                              int userTokenVersion, String secret) {
         SecretKey key = getSecretKey(secret);
         Date now = new Date();
         Date expiration = new Date(now.getTime() + OPEN_APP_EXPIRE_MILLIS);
 
         var builder = Jwts.builder()
+                .id(UUID.randomUUID().toString())
                 .subject(appCode)
                 .claim("type", "open")
                 .claim("tenantCode", tenantCode)
                 .claim("grantedScopes", grantedScopes)
                 .claim("dataScopeType", dataScopeType)
+                .claim("sv", secretVersion)
+                .claim("uv", userTokenVersion)
                 .issuedAt(now)
                 .expiration(expiration)
                 .signWith(key);
@@ -391,6 +411,23 @@ public final class JwtUtil {
         }
 
         return builder.compact();
+    }
+
+    /** 开放 Token 的应用密钥版本；旧 Token 无该声明视为 0。 */
+    public static int getSecretVersion(Claims claims) {
+        Integer sv = claims.get("sv", Integer.class);
+        return sv != null ? sv : 0;
+    }
+
+    /** 开放 Token 的代理用户 Token 版本；旧 Token 无该声明视为 0。 */
+    public static int getUserTokenVersion(Claims claims) {
+        Integer uv = claims.get("uv", Integer.class);
+        return uv != null ? uv : 0;
+    }
+
+    /** Token 唯一标识（撤销清单预留）。 */
+    public static String getTokenId(Claims claims) {
+        return claims.getId();
     }
 
     /**

@@ -74,6 +74,7 @@ public class AuthzBundleClient {
     public AuthzBundleClient(AuthzProperties properties, Transport transport) {
         this.properties = properties;
         this.transport = transport;
+        validatePlatformUrl();
         this.httpClient = HttpClient.newBuilder()
                 .connectTimeout(properties.getConnectTimeout())
                 .build();
@@ -89,6 +90,40 @@ public class AuthzBundleClient {
                 .maximumSize(10_000)
                 .expireAfterWrite(properties.getStaleTtl())
                 .build();
+    }
+
+    /**
+     * 启动校验平台地址：默认强制 HTTPS，避免 appSecret 以表单明文传输。
+     * <p>
+     * 仅本地回环、显式关闭 requireHttps 或打开 allowInsecureHttp 逃生开关时允许 HTTP（并告警）。
+     * 同时拒绝 URL 中携带 userinfo（{@code user:pass@host}）与 fragment，避免凭据出现在日志/异常中。
+     */
+    private void validatePlatformUrl() {
+        URI uri;
+        try {
+            uri = URI.create(properties.getPlatformUrl());
+        } catch (RuntimeException e) {
+            throw new IllegalStateException("nway.authz.platform-url 不是合法 URL", e);
+        }
+        if (uri.getUserInfo() != null) {
+            throw new IllegalStateException("nway.authz.platform-url 不允许包含用户名/密码");
+        }
+        if (uri.getFragment() != null) {
+            throw new IllegalStateException("nway.authz.platform-url 不允许包含 fragment");
+        }
+        String scheme = uri.getScheme();
+        String host = uri.getHost();
+        boolean loopback = "localhost".equalsIgnoreCase(host)
+                || "127.0.0.1".equals(host) || "::1".equals(host);
+        if ("https".equalsIgnoreCase(scheme)) {
+            return;
+        }
+        if (!properties.isRequireHttps() || properties.isAllowInsecureHttp() || loopback) {
+            log.warn("授权 SDK 使用非 HTTPS 平台地址：{}，appSecret 将以明文传输（仅允许本地/显式逃生）", host);
+            return;
+        }
+        throw new IllegalStateException(
+                "nway.authz.platform-url 必须使用 HTTPS（本地联调可设置 allow-insecure-http=true）");
     }
 
     /** 获取策略包（有效缓存 → 平台 → stale 缓存）。 */
@@ -135,8 +170,15 @@ public class AuthzBundleClient {
     }
 
     public List<AuthzBundle.DataPredicate> predicates(String employeeId, String resourceCode) {
+        return predicates(employeeId, resourceCode, null);
+    }
+
+    /**
+     * 按动作取数据谓词（推荐）：同一资源不同动作可有不同数据范围。
+     */
+    public List<AuthzBundle.DataPredicate> predicates(String employeeId, String resourceCode, String action) {
         AuthzBundle bundle = bundle(employeeId);
-        return bundle == null ? List.of() : AuthzEvaluator.predicates(bundle, resourceCode);
+        return bundle == null ? List.of() : AuthzEvaluator.predicates(bundle, resourceCode, action);
     }
 
     /**

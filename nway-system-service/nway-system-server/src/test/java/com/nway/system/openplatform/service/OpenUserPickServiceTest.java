@@ -122,24 +122,25 @@ class OpenUserPickServiceTest {
     }
 
     @Test
-    @DisplayName("SELF 范围仅保留本人，并回填部门名称与手机号明文")
-    void selfOnlyKeepsSelfAndFillsDeptName() {
+    @DisplayName("SELF 范围下推查询条件：employeeId 由 SQL 过滤，total 与实际一致")
+    void selfOnlyPushedDownAndFillsDeptName() {
         stubScope(new OpenDataScopeService.OpenDataScope(false, Set.of("D1"), "EMP001"));
         User self = new User();
         self.setEmployeeId("EMP001");
         self.setRealName("张三");
         self.setPhoneNumber("13800001001");
         self.setDeptId("D1");
-        User other = new User();
-        other.setEmployeeId("EMP002");
-        other.setRealName("李四");
-        other.setDeptId("D1");
-        stubUsers(List.of(self, other), 2);
+        // SQL 已按 employeeId 过滤：模拟分页结果只含本人，total=1
+        stubUsers(List.of(self), 1);
         when(sysDeptDao.queryByIds(List.of("D1")))
                 .thenReturn(List.of(dept("D1", "01", "技术研发部")));
 
         PageVo<OpenUserPickVo> page = service.search(null, null, false, 1, 15);
 
+        ArgumentCaptor<UserQuery> captor = ArgumentCaptor.forClass(UserQuery.class);
+        verify(userDao).queryPage(captor.capture());
+        assertThat(captor.getValue().getEmployeeId()).isEqualTo("EMP001");
+        assertThat(page.getTotal()).isEqualTo(1);
         assertThat(page.getData()).hasSize(1);
         OpenUserPickVo vo = page.getData().get(0);
         assertThat(vo.getEmployeeId()).isEqualTo("EMP001");

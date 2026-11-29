@@ -170,12 +170,15 @@ export function getPowerKeys(): Set<string> {
 
 /**
  * 检查是否拥有指定按钮权限。
- * 超管直接通过；否则检查 powerKeys 集合。
+ * 超管直接通过；支持后端下发的 `*` 与 `resource:*` 通配。
  */
 export function hasPermission(permission: string): boolean {
   if (!permission) return false
   if (isSuperAdmin()) return true
-  return getPowerKeys().has(permission)
+  const keys = getPowerKeys()
+  if (keys.has('*') || keys.has(permission)) return true
+  const idx = permission.indexOf(':')
+  return idx > 0 && keys.has(permission.slice(0, idx) + ':*')
 }
 
 /**

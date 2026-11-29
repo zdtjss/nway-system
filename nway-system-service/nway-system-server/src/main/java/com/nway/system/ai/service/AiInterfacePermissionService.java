@@ -113,6 +113,9 @@ public class AiInterfacePermissionService {
 
     /** 保存前影响面预览：授权主体覆盖的去重工号数。 */
     public PermissionPreview preview(List<GrantPayload> grants, List<GrantPayload> allGrants) {
+        if (allGrants != null && !isPlatformAdmin()) {
+            throw new NwaySystemException(403, "全部 AI 接口授权的预览仅平台管理员可用");
+        }
         Set<String> employees = new LinkedHashSet<>();
         collectEmployees(grants, employees);
         collectEmployees(allGrants, employees);
@@ -142,19 +145,32 @@ public class AiInterfacePermissionService {
         String resourceCode = AiResourceCodes.of(entity.getInterfaceCode());
         SysResource resource = resourceDao.getByAppAndCode(APP_CODE, resourceCode);
         List<GrantItem> grants = new ArrayList<>();
-        grants.addAll(items(grantDao.queryByResource(APP_CODE, resourceCode), "INTERFACE"));
-        grants.addAll(items(grantDao.queryByResource(APP_CODE, GROUP_RESOURCE_CODE), "ALL"));
+        List<SysGrant> interfaceGrants = grantDao.queryByResource(APP_CODE, resourceCode);
+        if (!TenantUtil.isSuperAdmin()) {
+            // 防止看到其他租户主体：只展示接口归属租户的授权
+            String tenant = entity.getTenantCode();
+            interfaceGrants = interfaceGrants.stream()
+                    .filter(grant -> tenant == null || tenant.equals(grant.getTenantCode()))
+                    .toList();
+        }
+        grants.addAll(items(interfaceGrants, "INTERFACE"));
+        // ai:* 分组授权是平台级配置，不向租户管理员泄露
+        if (isPlatformAdmin()) {
+            grants.addAll(items(grantDao.queryByResource(APP_CODE, GROUP_RESOURCE_CODE), "ALL"));
+        }
         return new PermissionDetail(entity.getId(), entity.getInterfaceCode(), resourceCode,
                 defaultMode(entity.getAccessMode()), resource != null,
                 resource == null ? null : resource.getTenantScope(), grants);
     }
 
     /**
-     * 保存访问模式与授权清单。{@code grants}/{@code allGrants} 为 null 表示不改动该作用域。
+     * 保存访问模式与接口级授权清单。{@code grants} 为 null 表示不改动。
+     * <p>
+     * {@code ai:*} 分组授权不再走本入口（P0-02）：租户 AI 编辑者不能替换或清空全局授权，
+     * 平台级授权由 {@link #saveGlobalGrants(List)} 独立维护。
      */
     @Transactional(rollbackFor = Exception.class)
-    public void save(String interfaceId, String accessMode, List<GrantPayload> grants,
-                     List<GrantPayload> allGrants) {
+    public void save(String interfaceId, String accessMode, List<GrantPayload> grants) {
         AiInterface entity = interfaceDao.queryById(interfaceId);
         if (entity == null) {
             throw new NwaySystemException("接口配置不存在");
@@ -168,7 +184,7 @@ public class AiInterfacePermissionService {
         }
         entity.setAccessMode(mode);
         interfaceDao.updateById(entity);
-        if (AiPermissionService.MODE_RESTRICTED.equals(mode) || grants != null || allGrants != null) {
+        if (AiPermissionService.MODE_RESTRICTED.equals(mode) || grants != null) {
             registrar.synchronize(entity);
         }
         if (grants != null) {
@@ -176,10 +192,31 @@ public class AiInterfacePermissionService {
                     AiResourceCodes.of(entity.getInterfaceCode()), toGrants(grants),
                     "AI 接口授权：" + entity.getInterfaceCode());
         }
-        if (allGrants != null) {
-            grantCommandService.replaceResourceGrants(APP_CODE, GROUP_RESOURCE_CODE,
-                    toGrants(allGrants), "AI 接口分组授权：全部 AI 接口");
+    }
+
+    /**
+     * 保存"全部 AI 接口"分组授权（平台级入口，仅平台管理员可用）。
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public void saveGlobalGrants(List<GrantPayload> allGrants) {
+        if (!isPlatformAdmin()) {
+            throw new NwaySystemException(403, "全部 AI 接口授权仅平台管理员可操作");
         }
+        registrar.ensureGroupResource();
+        grantCommandService.replaceResourceGrants(APP_CODE, GROUP_RESOURCE_CODE,
+                toGrants(allGrants == null ? List.of() : allGrants),
+                "AI 接口分组授权：全部 AI 接口");
+    }
+
+    /**
+     * 平台管理员：超管或持有 public 管理授权的管理员。
+     */
+    private static boolean isPlatformAdmin() {
+        if (TenantUtil.isSuperAdmin()) {
+            return true;
+        }
+        return TenantUtil.isAdmin()
+                && TenantUtil.currentAdminTenantCodes().contains(TenantUtil.PUBLIC_TENANT_CODE);
     }
 
     /** 接口编码变更：授权随资源迁移，旧资源下线。 */
@@ -226,8 +263,14 @@ public class AiInterfacePermissionService {
         String resourceCode = AiResourceCodes.of(entity.getInterfaceCode());
         SysResource resource = resourceDao.getByAppAndCode(APP_CODE, resourceCode);
         String mode = defaultMode(entity.getAccessMode());
-        int grantCount = subjects(grantDao.queryByResource(APP_CODE, resourceCode));
-        int allGrantCount = subjects(grantDao.queryByResource(APP_CODE, GROUP_RESOURCE_CODE));
+        int grantCount = subjects(grantDao.queryByResource(APP_CODE, resourceCode).stream()
+                .filter(grant -> TenantUtil.isSuperAdmin()
+                        || entity.getTenantCode() == null
+                        || entity.getTenantCode().equals(grant.getTenantCode()))
+                .toList());
+        int allGrantCount = isPlatformAdmin()
+                ? subjects(grantDao.queryByResource(APP_CODE, GROUP_RESOURCE_CODE))
+                : 0;
 
         SubjectContext subject = subjectContextResolver.fromEmployeeId(employeeId);
         if (subject == null) {

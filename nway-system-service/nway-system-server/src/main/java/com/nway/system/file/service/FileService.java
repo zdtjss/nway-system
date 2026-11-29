@@ -61,17 +61,20 @@ public class FileService {
 
     private final FileTicketService ticketService;
 
+    private final FileAclService fileAclService;
+
     @Value("${server.servlet.context-path:}")
     private String contextPath;
 
     public FileService(SysFileDao fileDao, FileStorageRegistry storageRegistry,
                        FileTypePolicy fileTypePolicy, StorageKeyGenerator storageKeyGenerator,
-                       FileTicketService ticketService) {
+                       FileTicketService ticketService, FileAclService fileAclService) {
         this.fileDao = fileDao;
         this.storageRegistry = storageRegistry;
         this.fileTypePolicy = fileTypePolicy;
         this.storageKeyGenerator = storageKeyGenerator;
         this.ticketService = ticketService;
+        this.fileAclService = fileAclService;
     }
 
     /**
@@ -147,6 +150,8 @@ public class FileService {
         entity.setBizType(safeBizType);
         entity.setBizId(safeBizId);
         entity.setRemark(safeRemark);
+        // 新上传默认仅创建者可见；共享场景由业务显式提升为 TENANT/PUBLIC
+        entity.setAclScope(FileAclService.ACL_PRIVATE);
         fillOperator(entity);
         try {
             fileDao.insert(entity);
@@ -164,7 +169,9 @@ public class FileService {
     }
 
     public FileVo getById(String id) {
-        return toVo(requireFile(id));
+        SysFile entity = requireFile(id);
+        fileAclService.assertCanRead(entity);
+        return toVo(entity);
     }
 
     /**
@@ -172,12 +179,17 @@ public class FileService {
      */
     public FileContent open(String id) {
         SysFile entity = requireFile(id);
+        fileAclService.assertCanRead(entity);
         FileStorage storage = storageRegistry.get(entity.getStorageType());
         return new FileContent(entity, storage);
     }
 
     public FileTicketVo createTicket(String id, String purpose) {
-        return ticketService.create(requireFile(id), purpose);
+        SysFile entity = requireFile(id);
+        fileAclService.assertCanRead(entity);
+        LoginUser user = LoginUserContext.current();
+        return ticketService.create(entity, purpose,
+                user == null ? null : user.getEmployeeId(), entity.getAclScope());
     }
 
     public FileTicket resolveTicket(String ticket) {
@@ -202,7 +214,8 @@ public class FileService {
      * 逻辑删除元数据；物理文件保留（由后续清理任务统一处理）。
      */
     public void delete(String id) {
-        requireFile(id);
+        SysFile entity = requireFile(id);
+        fileAclService.assertCanDelete(entity);
         fileDao.deleteById(id);
     }
 

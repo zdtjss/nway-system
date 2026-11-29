@@ -14,9 +14,17 @@ CREATE TABLE sys_open_app (
   app_name VARCHAR(100) NOT NULL COMMENT '应用名称',
   app_secret VARCHAR(256) NOT NULL COMMENT '密钥（BCrypt）',
   status VARCHAR(18) DEFAULT 'using' COMMENT '状态：using/disabled',
+  secret_version INT NOT NULL DEFAULT 1 COMMENT '密钥版本：重置/禁用/删除时递增',
+  bundle_scope_type VARCHAR(20) NOT NULL DEFAULT 'APP_TENANT'
+      COMMENT '策略包可查询范围：SELF/APP_TENANT/CONFIGURED/ALL',
+  bundle_tenant_codes TEXT COMMENT 'CONFIGURED 时可查询租户 JSON 数组',
+  allow_super_admin_bundle BIT NOT NULL DEFAULT 0
+      COMMENT '是否允许向超管目标下发通配策略包（仅平台级应用）',
+  sso_redirect_uris TEXT NULL
+      COMMENT 'SSO 回调地址白名单 JSON 数组，支持精确匹配或结尾 * 前缀匹配；空表示禁止 SSO',
   granted_scopes TEXT NOT NULL COMMENT '已授权scope JSON数组',
   -- 应用数据范围（数据级，类似飞书通讯录范围）
-  data_scope_type VARCHAR(20) NOT NULL DEFAULT 'ALL' COMMENT 'ALL/DEPT/DEPT_WITH_SUB/CUSTOM',
+  data_scope_type VARCHAR(20) NOT NULL DEFAULT 'NONE' COMMENT 'ALL/DEPT/DEPT_WITH_SUB/CUSTOM/NONE',
   data_scope_dept_ids TEXT COMMENT '可访问部门ID JSON数组，CUSTOM时有值',
   rate_limit INT DEFAULT 100 COMMENT '每秒请求上限',
   daily_limit INT DEFAULT 100000 COMMENT '每日请求上限',
@@ -30,7 +38,9 @@ CREATE TABLE sys_open_app (
   modifier_name VARCHAR(10) COMMENT '修改人名称',
   create_time DATETIME COMMENT '创建时间',
   modified_time DATETIME COMMENT '修改日期',
-  is_deleted BIT DEFAULT b'0' COMMENT '删除标记'
+  is_deleted BIT DEFAULT b'0' COMMENT '删除标记',
+  CONSTRAINT chk_open_app_bundle_scope
+      CHECK (bundle_scope_type IN ('SELF','APP_TENANT','CONFIGURED','ALL'))
 ) COMMENT='开放平台应用';
 
 CREATE UNIQUE INDEX uidx_app_code ON sys_open_app(app_code);

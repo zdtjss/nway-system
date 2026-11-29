@@ -25,6 +25,15 @@ public class UserController {
     }
 
     /**
+     * 编辑回显：要求 edit 权限且目标在数据范围内，返回未脱敏数据。
+     */
+    @RequiresPermission(resource = "user", action = "edit")
+    @GetMapping("getByIdForEdit")
+    public Result<UserDto> getByIdForEdit(String id) {
+        return Result.ok(userService.getByIdForEdit(id));
+    }
+
+    /**
      * 保存用户（新增/编辑）。
      * <p>
      * 新增时返回一次性初始密码（仅本次响应可见，用户首次登录须改密）；

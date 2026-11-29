@@ -38,9 +38,30 @@ public class SysOpenApp extends BaseEntity {
      */
     private String grantedScopes;
     /**
-     * 应用数据范围类型：ALL/DEPT/DEPT_WITH_SUB/CUSTOM
+     * 应用数据范围类型：ALL/DEPT/DEPT_WITH_SUB/CUSTOM/NONE
      */
     private String dataScopeType;
+    /**
+     * 策略包可查询目标范围：SELF/APP_TENANT/CONFIGURED/ALL
+     */
+    private String bundleScopeType;
+    /**
+     * CONFIGURED 时可查询的租户编码 JSON 数组
+     */
+    private String bundleTenantCodes;
+    /**
+     * 是否允许向超管目标下发通配策略包（仅平台级应用）
+     */
+    private Boolean allowSuperAdminBundle;
+    /**
+     * SSO 回调地址白名单 JSON 数组；空/NULL 表示该应用禁止 SSO。
+     * 支持 https://host/path 精确匹配或 https://host/path* 前缀匹配。
+     */
+    private String ssoRedirectUris;
+    /**
+     * 密钥版本：重置密钥/禁用/删除时递增，旧开放 Token 立即失效
+     */
+    private Integer secretVersion;
     /**
      * 可访问部门 ID JSON 数组，CUSTOM 时有值
      */

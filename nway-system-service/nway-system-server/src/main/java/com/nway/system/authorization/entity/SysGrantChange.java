@@ -32,6 +32,9 @@ public class SysGrantChange {
 
     private String targetId;
 
+    /** 目标主体归属租户（RESOURCE 变更无租户归属，为空） */
+    private String targetTenantCode;
+
     /** 变更前 JSON */
     private String beforeJson;
 

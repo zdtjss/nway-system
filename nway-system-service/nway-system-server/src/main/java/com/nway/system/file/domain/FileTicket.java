@@ -21,4 +21,7 @@ public class FileTicket {
     private String employeeId;
 
     private String purpose;
+
+    /** 签发时的文件 ACL 快照，便于审计与后续策略回溯 */
+    private String aclScope;
 }

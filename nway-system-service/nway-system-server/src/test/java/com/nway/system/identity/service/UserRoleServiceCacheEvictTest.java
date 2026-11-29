@@ -1,6 +1,10 @@
 package com.nway.system.identity.service;
 
-import com.nway.system.authorization.service.policy.PolicyCacheManager;
+import com.nway.system.authorization.service.grant.AuthzCacheInvalidationService;
+import com.nway.system.authorization.service.grant.AuthorizationGuard;
+import com.nway.system.authorization.service.grant.GrantDelegationGuard;
+import com.nway.system.authorization.dao.GrantDao;
+import org.mockito.ArgumentCaptor;
 import com.nway.system.identity.web.model.RoleUserSaveDto;
 import com.nway.system.identity.web.model.UserRoleSaveDto;
 import com.nway.system.common.security.LoginUser;
@@ -37,7 +41,11 @@ class UserRoleServiceCacheEvictTest {
     private final UserRoleDao userRoleDao = mock(UserRoleDao.class);
     private final RoleDao roleDao = mock(RoleDao.class);
     private final UserDao userDao = mock(UserDao.class);
-    private final PolicyCacheManager policyCacheManager = mock(PolicyCacheManager.class);
+    private final AuthzCacheInvalidationService cacheInvalidationService =
+            mock(AuthzCacheInvalidationService.class);
+    private final AuthorizationGuard authorizationGuard = mock(AuthorizationGuard.class);
+    private final GrantDelegationGuard grantDelegationGuard = mock(GrantDelegationGuard.class);
+    private final GrantDao grantDao = mock(GrantDao.class);
 
     private final UserRoleService service = new UserRoleService();
 
@@ -46,7 +54,10 @@ class UserRoleServiceCacheEvictTest {
         ReflectionTestUtils.setField(service, "userRoleDao", userRoleDao);
         ReflectionTestUtils.setField(service, "roleDao", roleDao);
         ReflectionTestUtils.setField(service, "userDao", userDao);
-        ReflectionTestUtils.setField(service, "policyCacheManager", policyCacheManager);
+        ReflectionTestUtils.setField(service, "cacheInvalidationService", cacheInvalidationService);
+        ReflectionTestUtils.setField(service, "authorizationGuard", authorizationGuard);
+        ReflectionTestUtils.setField(service, "grantDelegationGuard", grantDelegationGuard);
+        ReflectionTestUtils.setField(service, "grantDao", grantDao);
     }
 
     @AfterEach
@@ -71,7 +82,7 @@ class UserRoleServiceCacheEvictTest {
         dto.setRoleIds(List.of("r1"));
         service.save(dto);
 
-        verify(policyCacheManager).evictAfterCommit("E1");
+        verify(cacheInvalidationService).onBindingChanged(List.of("E1"));
     }
 
     @Test
@@ -94,8 +105,7 @@ class UserRoleServiceCacheEvictTest {
 
         service.saveByRole(dto);
 
-        verify(policyCacheManager).evictAfterCommit("E1");
-        verify(policyCacheManager).evictAfterCommit("E2");
+        assertInvalidated("E1", "E2");
     }
 
     @Test
@@ -136,6 +146,13 @@ class UserRoleServiceCacheEvictTest {
         service.saveByRole(dto);
 
         assertInsertedAudit("E9");
+    }
+
+    @SuppressWarnings("unchecked")
+    private void assertInvalidated(String... employeeIds) {
+        ArgumentCaptor<java.util.Collection<String>> captor = ArgumentCaptor.forClass(java.util.Collection.class);
+        verify(cacheInvalidationService).onBindingChanged(captor.capture());
+        assertThat(captor.getValue()).containsExactlyInAnyOrder(employeeIds);
     }
 
     @SuppressWarnings("unchecked")

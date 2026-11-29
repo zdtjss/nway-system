@@ -8,6 +8,7 @@ import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.tenant.dao.TenantDao;
 import com.nway.system.tenant.entity.Tenant;
 import com.nway.system.identity.dao.UserDao;
+import com.nway.system.identity.dao.UserRoleDao;
 import com.nway.system.identity.entity.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -30,6 +31,7 @@ class ExternalUserProvisionerTest {
 
     private ExternalAuthProperties properties;
     private UserDao userDao;
+    private UserRoleDao userRoleDao;
     private TenantDao tenantDao;
     private LoginUserAssembler loginUserAssembler;
     private ExternalUserProvisioner provisioner;
@@ -39,11 +41,13 @@ class ExternalUserProvisionerTest {
         properties = new ExternalAuthProperties();
         properties.setTenantCode("nway");
         userDao = mock(UserDao.class);
+        userRoleDao = mock(UserRoleDao.class);
         tenantDao = mock(TenantDao.class);
         loginUserAssembler = mock(LoginUserAssembler.class);
         provisioner = new ExternalUserProvisioner();
         ReflectionTestUtils.setField(provisioner, "properties", properties);
         ReflectionTestUtils.setField(provisioner, "userDao", userDao);
+        ReflectionTestUtils.setField(provisioner, "userRoleDao", userRoleDao);
         ReflectionTestUtils.setField(provisioner, "tenantDao", tenantDao);
         ReflectionTestUtils.setField(provisioner, "loginUserAssembler", loginUserAssembler);
     }

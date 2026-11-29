@@ -32,6 +32,8 @@ class AppControllerTenantGuardTest {
     private final AppDao appDao = mock(AppDao.class);
     private final MenuDao menuDao = mock(MenuDao.class);
     private final TenantNameResolver tenantNameResolver = mock(TenantNameResolver.class);
+    private final com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard =
+            mock(com.nway.system.authorization.service.grant.AuthorizationGuard.class);
 
     private AppController controller;
 
@@ -41,6 +43,7 @@ class AppControllerTenantGuardTest {
         ReflectionTestUtils.setField(controller, "appDao", appDao);
         ReflectionTestUtils.setField(controller, "menuDao", menuDao);
         ReflectionTestUtils.setField(controller, "tenantNameResolver", tenantNameResolver);
+        ReflectionTestUtils.setField(controller, "authorizationGuard", authorizationGuard);
         loginAs("default", true);
     }
 

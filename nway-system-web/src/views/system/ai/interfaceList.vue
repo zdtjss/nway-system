@@ -40,8 +40,8 @@
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
-            <el-button @click="importVisible = true">导入</el-button>
-            <el-button @click="exportAll">导出</el-button>
+            <el-button v-permission="'ai_interface:import'" @click="importVisible = true">导入</el-button>
+            <el-button v-permission="'ai_interface:export'" @click="exportAll">导出</el-button>
           </div>
         </div>
 
@@ -684,7 +684,7 @@ import {
   getInterfacePermissions, importInterfaces,
   listInterfaceApps, listInterfaceTenants, listInterfaces, listModels, offlineInterface,
   previewInterfacePermissions, publishInterface,
-  saveInterface, saveInterfacePermissions, saveModel, testInterface,
+  saveInterface, saveInterfaceGlobalPermissions, saveInterfacePermissions, saveModel, testInterface,
   type AiFieldDef, type AiInterfaceAppOption, type AiInterfaceConfig, type AiInterfaceVo,
   type AiInvokeResultVo, type AiModelVo, type AiOutputField, type AiOutputItem,
   type AiPermissionCheck, type AiPermissionDetail, type AiPermissionGrantPayload, type AiTenantOption
@@ -787,6 +787,8 @@ const permissionForm = reactive<{ accessMode: 'PUBLIC' | 'RESTRICTED'; grants: P
   accessMode: 'RESTRICTED',
   grants: []
 })
+/** 打开抽屉时是否存在 ai:* 分组授权（平台管理员才可见；用于判断是否需要提交全局授权） */
+const hadAllGrants = ref(false)
 const roleOptions = ref<RoleDto[]>([])
 const positionOptions = ref<PositionDto[]>([])
 const userOptions = ref<UserDto[]>([])
@@ -1592,6 +1594,7 @@ async function openPermissions(row: AiInterfaceVo) {
     effect: grant.effect === 'DENY' ? 'DENY' : 'ALLOW',
     scope: grant.scope
   }))
+  hadAllGrants.value = permissionForm.grants.some((row) => row.scope === 'ALL')
   checkEmployeeId.value = ''
   permissionCheck.value = null
   permissionVisible.value = true
@@ -1653,13 +1656,15 @@ async function savePermissions() {
   }
   const grants = grantPayload('INTERFACE')
   const allGrants = grantPayload('ALL')
+  // ai:* 分组授权是平台级配置：仅平台管理员可见；租户管理员不提交该字段
+  const submitAllGrants = hadAllGrants.value || allGrants.length > 0
   permissionSaving.value = true
   try {
     if (grants.length || allGrants.length) {
       const preview = await previewInterfacePermissions(permissionRow.value.id, {
         accessMode: permissionForm.accessMode,
         grants,
-        allGrants
+        ...(submitAllGrants ? { allGrants } : {})
       })
       const affected = preview.data?.affectedUsers || 0
       if (affected > 0) {
@@ -1674,12 +1679,16 @@ async function savePermissions() {
         }
       }
     }
+    if (submitAllGrants) {
+      // 全局授权走独立平台级接口；空清单表示清空（后端仅平台管理员可用）
+      await saveInterfaceGlobalPermissions(allGrants)
+    }
     const res = await saveInterfacePermissions(permissionRow.value.id, {
       accessMode: permissionForm.accessMode,
-      grants,
-      allGrants
+      grants
     })
     permissionDetail.value = res.data
+    hadAllGrants.value = allGrants.length > 0
     ElMessage.success('权限已保存')
     await loadInterfaces()
   } finally {
@@ -1792,9 +1801,22 @@ async function runTest() {
     ElMessage.error('请求参数必须是 JSON 对象')
     return
   }
+  // 写/高风险接口测试必须人工确认（P1-02）
+  let confirm = false
+  if (testRow.value.riskLevel === 'WRITE' || testRow.value.riskLevel === 'HIGH_RISK') {
+    try {
+      await ElMessageBox.confirm(
+        `该接口为${testRow.value.riskLevel === 'HIGH_RISK' ? '高风险' : '写'}操作，测试将真实调用目标应用，是否继续？`,
+        '高风险测试确认', { type: 'warning' }
+      )
+      confirm = true
+    } catch (e) {
+      return
+    }
+  }
   testing.value = true
   try {
-    const res = await testInterface(testRow.value.id, args)
+    const res = await testInterface(testRow.value.id, args, confirm)
     testResult.value = res.data
   } finally {
     testing.value = false

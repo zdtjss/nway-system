@@ -3,6 +3,7 @@ package com.nway.system.message.support.resolver.impl;
 import com.nway.system.message.support.resolver.MessageTargetResolver;
 import com.nway.system.message.domain.enums.MessageTargetTypeEnum;
 import com.nway.system.message.entity.MessageTarget;
+import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.identity.dao.UserRoleDao;
 import com.nway.system.identity.entity.UserRole;
 import lombok.RequiredArgsConstructor;
@@ -32,7 +33,8 @@ public class RoleTargetResolver implements MessageTargetResolver {
                 .map(MessageTarget::getTargetId)
                 .distinct()
                 .toList();
-        List<UserRole> userRoles = userRoleDao.queryByRole(roleIds);
+        // 消息目标解析需要全量绑定（含其他租户用户），显式跨租户查询
+        List<UserRole> userRoles = TenantUtil.callAsSystem(() -> userRoleDao.queryByRole(roleIds));
         return userRoles.stream()
                 .map(UserRole::getEmployeeId)
                 .collect(Collectors.toSet());

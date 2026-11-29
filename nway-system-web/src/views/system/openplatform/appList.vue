@@ -102,6 +102,10 @@
                     <el-input v-model="editForm.allowedIpsStr" type="textarea" :rows="2"
                         placeholder="一行一个IP，留空表示不限" />
                 </el-form-item>
+                <el-form-item label="SSO回调白名单">
+                    <el-input v-model="editForm.ssoRedirectUrisStr" type="textarea" :rows="2"
+                        placeholder="一行一个回调地址；支持 https://host/path 或 https://host/path*；留空表示禁止 SSO" />
+                </el-form-item>
                 <el-form-item label="过期时间">
                     <el-date-picker v-model="editForm.expireTime" type="datetime"
                         value-format="YYYY-MM-DDTHH:mm:ss" style="width: 100%"
@@ -222,6 +226,15 @@ function loadData() {
     })
 }
 
+function parseRedirects(json) {
+    try {
+        const arr = JSON.parse(json || '[]')
+        return Array.isArray(arr) ? arr.join('\n') : ''
+    } catch {
+        return ''
+    }
+}
+
 function formatScopeType(type) {
     const map = { ALL: '全部', DEPT: '本部门', DEPT_WITH_SUB: '本部门及下级', CUSTOM: '自定义' }
     return map[type] || type || '全部'
@@ -236,6 +249,7 @@ function openEdit(row) {
             dataScopeType: row.dataScopeType || 'ALL',
             rateLimit: row.rateLimit || 100, dailyLimit: row.dailyLimit || 10000,
             allowedIpsStr: parseIps(row.allowedIps),
+            ssoRedirectUrisStr: parseRedirects(row.ssoRedirectUris),
             expireTime: row.expireTime || '',
             tenantCode: row.tenantCode || ''
         }
@@ -244,7 +258,7 @@ function openEdit(row) {
             id: '', appCode: '', appName: '', status: 'using',
             grantedScopesList: [], dataScopeType: 'ALL',
             rateLimit: 100, dailyLimit: 10000,
-            allowedIpsStr: '', expireTime: '', tenantCode: ''
+            allowedIpsStr: '', ssoRedirectUrisStr: '', expireTime: '', tenantCode: ''
         }
     }
     editVisible.value = true
@@ -278,6 +292,9 @@ function submitApp() {
         allowedIps: editForm.value.allowedIpsStr.trim()
             ? JSON.stringify(editForm.value.allowedIpsStr.trim().split('\n').filter(Boolean))
             : null,
+        // 空数组表示显式清空白名单（该应用禁止 SSO）
+        ssoRedirectUris: JSON.stringify(
+            (editForm.value.ssoRedirectUrisStr || '').split('\n').map(s => s.trim()).filter(Boolean)),
         expireTime: editForm.value.expireTime || null,
         tenantCode: editForm.value.tenantCode || null
     }

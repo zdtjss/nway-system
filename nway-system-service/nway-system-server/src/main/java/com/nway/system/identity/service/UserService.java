@@ -3,7 +3,6 @@ package com.nway.system.identity.service;
 import com.nway.system.authorization.entity.SysGrant;
 import com.nway.system.identity.dao.RoleDao;
 import com.nway.system.tenant.domain.TenantCodePolicy;
-import com.nway.system.authorization.service.policy.PolicyCacheManager;
 import com.nway.system.authorization.service.policy.PolicyService;
 import com.nway.system.identity.web.model.UserDto;
 import com.nway.system.common.security.LoginUser;
@@ -77,8 +76,6 @@ public class UserService {
     @Autowired
     private PolicyService policyService;
     @Autowired
-    private PolicyCacheManager policyCacheManager;
-    @Autowired
     private UserRoleDao userRoleDao;
     @Autowired
     private SysUserPositionDao userPositionDao;
@@ -90,6 +87,10 @@ public class UserService {
     private LoginUserAssembler loginUserAssembler;
     @Autowired
     private com.nway.system.identity.dao.RoleDao roleDao;
+    @Autowired
+    private com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard;
+    @Autowired
+    private UserScopeGuard userScopeGuard;
 
     public PageVo<UserDto> queryPage(UserQuery query) {
         applyUserDataPermission(query);
@@ -134,7 +135,7 @@ public class UserService {
         AuthzDecisionService.Decision decision = authzDecisionService.decide(
                 subject, "nway-system", "user", "view");
         if (!decision.allow()) {
-            query.setCreatorId(user.getEmployeeId());
+            query.setEmployeeId("__NONE__");
             return;
         }
         List<AuthzDecisionService.DataPredicate> predicates = decision.dataPredicates();
@@ -160,11 +161,12 @@ public class UserService {
         AuthzDecisionService.DataPredicate self = firstOf(predicates,
                 com.nway.system.authorization.entity.SysGrant.SCOPE_SELF);
         if (self != null) {
-            query.setCreatorId(user.getEmployeeId());
+            // SELF 必须按工号收敛；creator_id 是创建人而非本人，会把范围错误放大
+            query.setEmployeeId(user.getEmployeeId());
             return;
         }
-        // 无任何可用谓词（NONE）：安全默认仅本人
-        query.setCreatorId(user.getEmployeeId());
+        // 无任何可用谓词（NONE）：设置不可命中值，绝不得退化为不过滤
+        query.setEmployeeId("__NONE__");
     }
 
     private static AuthzDecisionService.DataPredicate firstOf(
@@ -183,7 +185,7 @@ public class UserService {
         List<String> ids = depts.stream().map(SysDept::getId).filter(java.util.Objects::nonNull).toList();
         if (ids.isEmpty()) {
             // 范围解析不出部门：绝不得退化为“不过滤”
-            query.setCreatorId("__NONE__");
+            query.setEmployeeId("__NONE__");
             return;
         }
         query.setDeptIdIn(ids);
@@ -191,8 +193,31 @@ public class UserService {
 
     public UserDto getById(String id) {
         User user = userDao.getById(id);
-        // 租户隔离会把他租户/不存在的行过滤成 null；直接转换会抛 NPE 变成 500
-        return user == null ? null : ConverterUtil.convert(user, UserDto.class);
+        if (user == null) {
+            return null;
+        }
+        // 单条读取同样受数据范围约束（列表过滤不能代表详情可见）
+        userScopeGuard.assertCanAccess(user, "view");
+        UserDto dto = ConverterUtil.convert(user, UserDto.class);
+        LoginUser current = LoginUserContext.current();
+        boolean self = current != null && current.getEmployeeId() != null
+                && current.getEmployeeId().equals(user.getEmployeeId());
+        if (!TenantUtil.isSuperAdmin() && !self) {
+            maskSensitive(dto);
+        }
+        return dto;
+    }
+
+    /**
+     * 编辑回显：要求 edit 动作与数据范围，返回未脱敏数据。
+     */
+    public UserDto getByIdForEdit(String id) {
+        User user = userDao.getById(id);
+        if (user == null) {
+            return null;
+        }
+        userScopeGuard.assertCanAccess(user, "edit");
+        return ConverterUtil.convert(user, UserDto.class);
     }
 
     /**
@@ -203,7 +228,10 @@ public class UserService {
      */
     @Transactional(rollbackFor = Exception.class)
     public String save(UserDto userDto) {
-        if (StringUtils.isBlank(userDto.getId())) {
+        // 服务层的实际动作二次鉴权：create/edit 不能互相放行（P1-05）
+        boolean creating = StringUtils.isBlank(userDto.getId());
+        authorizationGuard.assertAllowed("nway-system", "user", creating ? "create" : "edit");
+        if (creating) {
             return insert(userDto);
         }
         update(userDto);
@@ -211,9 +239,18 @@ public class UserService {
     }
 
     private String insert(UserDto userDto) {
+        // 新建用户的目标部门必须在调用方数据范围内
+        userScopeGuard.assertCanCreateInDept(userDto.getDeptId());
         // 归属租户由服务端裁定（客户端不可指定越权租户），并强制契约编码规则
         String targetTenant = com.nway.system.tenant.domain.TenantCodePolicy.requireValid(
                 resolveInsertTenant(userDto.getTenantCode()));
+        // 部门必须属于目标租户，避免把用户挂到其他租户的部门下
+        if (StringUtils.isNotBlank(userDto.getDeptId())) {
+            SysDept dept = sysDeptDao.queryById(userDto.getDeptId());
+            if (dept == null || !targetTenant.equals(dept.getTenantCode())) {
+                throw new NwaySystemException("所属部门不属于目标租户");
+            }
+        }
         // 防越权提权：superAdmin 标志与租户编码不接受客户端传值
         User user = ConverterUtil.convert(userDto, User.class, "isSuperAdmin", "tenantCode", "status");
         user.setTenantCode(targetTenant);
@@ -268,6 +305,8 @@ public class UserService {
         }
         // 管理员只能操作授权租户范围内的用户
         assertCanManageUser(target);
+        // 数据范围（部门/本人）同样约束编辑目标
+        userScopeGuard.assertCanAccess(target, "edit");
         // 归属租户：仅当调用方对目标租户有管理权且确有变更时才允许迁移，
         // 否则维持“编辑接口忽略 tenantCode”的历史行为，防止越权搬迁
         String requestedTenant = userDto.getTenantCode();
@@ -348,18 +387,27 @@ public class UserService {
                     .collect(Collectors.toMap(Role::getId, r -> r, (a, b) -> a));
             for (UserRole userRole : userRoles) {
                 Role role = roleMap.get(userRole.getRoleId());
-                String roleTenant = role != null ? role.getTenantCode() : userRole.getTenantCode();
-                boolean keep = TenantUtil.PUBLIC_TENANT_CODE.equals(roleTenant)
-                        || Strings.CS.equals(roleTenant, newTenant);
+                if (role == null) {
+                    // 角色已不存在：孤儿绑定直接清理（不再回退读取 binding 的 tenant_code）
+                    userRoleDao.deleteById(userRole.getId());
+                    continue;
+                }
+                // 保留：public 共享角色，或目标租户自建角色；否则解绑
+                boolean keep = TenantUtil.PUBLIC_TENANT_CODE.equals(role.getTenantCode())
+                        || Strings.CS.equals(role.getTenantCode(), newTenant);
                 if (!keep) {
                     userRoleDao.deleteById(userRole.getId());
+                    continue;
                 }
+                // tenant_code 语义是绑定归属租户（= 用户租户），用户迁移后同步更新
+                userRole.setTenantCode(newTenant);
+                userRoleDao.updateById(userRole);
             }
         }
-        // 5. 强制用户重新登录：自增 token 版本号使旧 Token 失效，并清理权限/状态缓存
+        // 5. 强制用户重新登录：自增 token 版本号使旧 Token 失效，并清理状态缓存；
+        //    角色绑定变化已由 UserRoleService 触发授权版本递增 + 授权缓存失效
         userDao.incrementTokenVersion(employeeId);
         userStatusCache.evictTokenVersion(employeeId);
-        policyCacheManager.evict(employeeId);
         tokenVersionPubSubService.publishVersionChange(employeeId, TokenVersionPubSubService.ACTION_LOGOUT);
         log.warn("用户 {} 迁移租户 {} -> {}，已清理部门/岗位/跨租户角色绑定并强制重新登录",
                 employeeId, target.getTenantCode(), newTenant);
@@ -388,6 +436,7 @@ public class UserService {
         }
         // 管理员只能操作授权租户范围内的用户
         assertCanManageUser(targetUser);
+        userScopeGuard.assertCanAccess(targetUser, "edit");
         // 1. 更新用户状态
         userDao.updateStatusByEmployeeId(employeeId, UserStatusEnum.DISABLED.getValue());
         // 2. 登录键置失效，阻止后续登录
@@ -416,6 +465,7 @@ public class UserService {
             throw new NwaySystemException("用户不存在");
         }
         assertCanManageUser(targetUser);
+        userScopeGuard.assertCanAccess(targetUser, "edit");
         userDao.updateStatusByEmployeeId(employeeId, UserStatusEnum.USING.getValue());
         loginKeyDao.enableByEmployeeId(employeeId);
         userStatusCache.clearDisabled(employeeId);
@@ -441,6 +491,7 @@ public class UserService {
             throw new NwaySystemException("无权重置超级管理员密码");
         }
         assertCanManageUser(targetUser);
+        userScopeGuard.assertCanAccess(targetUser, "reset");
         return loginKeyService.adminResetPassword(employeeId);
     }
 
@@ -567,9 +618,14 @@ public class UserService {
         query.setKeyword(keyword);
         query.setCurrent(1);
         query.setSize(100);
+        // 角色绑定候选同样受调用方数据范围约束（SELF/DEPT 管理员不能列出范围外用户）
+        applyUserDataPermission(query);
         com.nway.spring.jdbc.pagination.Page<User> userPage = userDao.queryPage(query);
         PageVo<UserDto> pageVo = ConverterUtil.convert(userPage, UserDto.class);
         fillDeptNames(pageVo.getData());
+        if (!TenantUtil.isSuperAdmin()) {
+            pageVo.getData().forEach(this::maskSensitive);
+        }
         return pageVo;
     }
 

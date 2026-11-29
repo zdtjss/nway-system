@@ -81,7 +81,8 @@ public class PermissionInterceptor implements HandlerInterceptor {
         }
 
         String servletPath = request.getServletPath();
-        ResourceManifest.Entry entry = resourceManifestProvider.get().resolve(servletPath).orElse(null);
+        ResourceManifest.Entry entry = resourceManifestProvider.get()
+                .resolve(servletPath, request.getMethod()).orElse(null);
         if (entry == null || entry.source() == ResourceManifest.Source.PUBLIC) {
             // PUBLIC 条目通常已被 MVC 排除；未命中清单则 fail-closed（新增接口漏声明）
             if (entry != null) {

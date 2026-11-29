@@ -1,7 +1,6 @@
 package com.nway.system.identity.service;
 
 import com.nway.system.tenant.service.TenantNameResolver;
-import com.nway.system.authorization.service.policy.PolicyCacheManager;
 import com.nway.system.common.web.PageVo;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.util.ConverterUtil;
@@ -44,7 +43,8 @@ public class PositionService {
     private final SysUserDeptDao userDeptDao;
     private final SysDeptDao sysDeptDao;
     private final UserDao userDao;
-    private final PolicyCacheManager policyCacheManager;
+    private final com.nway.system.authorization.service.grant.AuthzCacheInvalidationService cacheInvalidationService;
+    private final com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard;
 
     public List<PositionVo> queryAll() {
         return toVoList(positionDao.queryAll());
@@ -105,6 +105,9 @@ public class PositionService {
 
     @Transactional(rollbackFor = Exception.class)
     public void save(SysPosition position) {
+        // 服务层按实际动作二次鉴权：create/edit 不能互相放行（P1-05）
+        authorizationGuard.assertAllowed("nway-system", "position",
+                StringUtils.isBlank(position.getId()) ? "create" : "edit");
         if (StringUtils.isBlank(position.getPositionName())) {
             throw new NwaySystemException("岗位名称不能为空");
         }
@@ -210,8 +213,8 @@ public class PositionService {
         if (!CollectionUtils.isEmpty(positions)) {
             userPositionDao.batchInsert(positions);
         }
-        // 岗位策略随用户岗位绑定生效，变更后必须失效该用户的合并策略缓存（事务提交后）
-        policyCacheManager.evictAfterCommit(employeeId);
+        // 岗位策略随用户岗位绑定生效：版本递增 + 提交后失效缓存（P1-07）
+        cacheInvalidationService.onBindingChanged(List.of(employeeId));
     }
 
     /**
@@ -247,7 +250,7 @@ public class PositionService {
         } else {
             userPositionDao.insert(up);
         }
-        policyCacheManager.evictAfterCommit(up.getEmployeeId());
+        cacheInvalidationService.onBindingChanged(List.of(up.getEmployeeId()));
     }
 
     /**
@@ -265,7 +268,7 @@ public class PositionService {
             throw new NwaySystemException("主岗不能直接移除，请先取消主岗标记");
         }
         userPositionDao.deleteByEmployeeAndPosition(employeeId, positionId);
-        policyCacheManager.evictAfterCommit(employeeId);
+        cacheInvalidationService.onBindingChanged(List.of(employeeId));
     }
 
     /**

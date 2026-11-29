@@ -9,6 +9,7 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 
+import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -97,8 +98,13 @@ public class AuthzDecisionService {
         }
         // 租户/资源作用域收敛复用 GrantScopeFilter（与策略包 bundle 同一实现）：
         // 工作租户优先，切换到某租户办公时授权视野收敛到该租户 + SHARED/PLATFORM 资源。
+        // 时间窗/状态在决策时复核：缓存命中期间授权到期也必须立即拒绝。
+        LocalDateTime now = LocalDateTime.now();
         List<SysGrant> matched = new ArrayList<>();
         for (SysGrant grant : grants) {
+            if (!grant.isEffectiveAt(now)) {
+                continue;
+            }
             if (!scopeFilter.applies(grant, subject)) {
                 continue;
             }
@@ -173,8 +179,12 @@ public class AuthzDecisionService {
         if (grants == null) {
             return false;
         }
+        LocalDateTime now = LocalDateTime.now();
         boolean allowed = false;
         for (SysGrant grant : grants) {
+            if (!grant.isEffectiveAt(now)) {
+                continue;
+            }
             if (!scopeFilter.applies(grant, subject)) {
                 continue;
             }

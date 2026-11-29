@@ -18,6 +18,7 @@ import com.nway.system.ai.dao.AiInterfaceDao;
 import com.nway.system.ai.entity.AiInterface;
 import com.nway.system.authorization.dao.GrantDao;
 import com.nway.system.authorization.entity.SysGrant;
+import com.nway.system.authorization.service.grant.AuthorizationGuard;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +26,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
@@ -63,6 +65,9 @@ public class AiInterfaceService {
     private final AiArgumentValidator argumentValidator;
     private final AiInvoker invoker;
     private final GrantDao grantDao;
+    private final AiPermissionService aiPermissionService;
+    private final AiAuditService aiAuditService;
+    private final AuthorizationGuard authorizationGuard;
 
     /** 已发布配置缓存：key=租户编码，写操作整体失效（接口数量有限，TTL 兜底） */
     private final com.github.benmanes.caffeine.cache.Cache<String, List<AiInterfaceConfig>> publishedCache =
@@ -82,22 +87,47 @@ public class AiInterfaceService {
                               AiInterfacePermissionService permissionService,
                               AiArgumentValidator argumentValidator,
                               AiInvoker invoker,
-                              GrantDao grantDao) {
+                              GrantDao grantDao,
+                              AiPermissionService aiPermissionService,
+                              AiAuditService aiAuditService,
+                              AuthorizationGuard authorizationGuard) {
         this.interfaceDao = interfaceDao;
         this.permissionRegistrar = permissionRegistrar;
         this.permissionService = permissionService;
         this.argumentValidator = argumentValidator;
         this.invoker = invoker;
         this.grantDao = grantDao;
+        this.aiPermissionService = aiPermissionService;
+        this.aiAuditService = aiAuditService;
+        this.authorizationGuard = authorizationGuard;
     }
 
     // ==================== 管理端 ====================
 
     /**
      * 导出全部配置（符合 ai-interface.schema.json 的 interfaces 数组）。
+     * <p>
+     * {@code includeSecrets=false} 时统一把 {@code invokeConfig.headers} 的<b>值</b>打码
+     * （保留 key，便于导入时识别需要补充的凭据）；{@code baseUrl} 保留（导入需要）。
+     * 导出必须持有 {@code ai_interface:export}；凭据明文仅在持有 {@code export_secret} 时下发。
+     *
+     * @param includeSecrets 是否包含敏感请求头的真实值
      */
-    public List<AiInterfaceConfig> exportAll() {
-        return interfaceDao.queryAll().stream().map(this::toConfig).toList();
+    public List<AiInterfaceConfig> exportAll(boolean includeSecrets) {
+        List<AiInterfaceConfig> configs = interfaceDao.queryAll().stream().map(this::toConfig).toList();
+        if (includeSecrets) {
+            return configs;
+        }
+        for (AiInterfaceConfig config : configs) {
+            AiInvokeConfig invoke = config.getInvokeConfig();
+            if (invoke == null || invoke.getHeaders() == null || invoke.getHeaders().isEmpty()) {
+                continue;
+            }
+            Map<String, String> masked = new LinkedHashMap<>();
+            invoke.getHeaders().forEach((key, value) -> masked.put(key, "******"));
+            invoke.setHeaders(masked);
+        }
+        return configs;
     }
 
     public List<AiInterfaceVo> list(String status, String keyword, String appCode, String tenantCode) {
@@ -140,17 +170,31 @@ public class AiInterfaceService {
     }
 
     /**
-     * 管理端调用测试：按 inputSchema 校验入参后调用目标应用。
+     * 管理端调用测试：与运行时调用保持相同的鉴权强度。
      * <p>
-     * 与运行时调用保持一致（同样注入 USER_CONTEXT/CONSTANT 字段、透传当前用户 JWT），
-     * 但不校验接口级授权，便于发布前验证；草稿/已下线接口同样可测。
+     * 必须同时满足：接口级执行授权（{@code ai:{code}:execute}）、已发布状态
+     * （草稿/下线需额外 {@code test_draft}）、写/高风险接口显式确认。
      */
-    public AiInvokeResult testInvoke(String id, Map<String, Object> args) {
+    public AiInvokeResult testInvoke(String id, Map<String, Object> args, boolean confirm) {
         AiInterface entity = interfaceDao.queryById(id);
         if (entity == null) {
             throw new NwaySystemException("接口配置不存在");
         }
         AiInterfaceConfig config = toConfig(entity);
+        String status = StringUtils.defaultIfBlank(config.getStatus(), "DRAFT").toUpperCase(Locale.ROOT);
+        if (!"PUBLISHED".equals(status)
+                && !authorizationGuard.allows("nway-system", "ai_interface", "test_draft")) {
+            throw new NwaySystemException(403, "草稿/下线接口仅超级管理员或显式 test_draft 授权可测试");
+        }
+        AiUserContext user = AiUserContexts.current();
+        if (!aiPermissionService.isInterfaceAllowed(user, config)) {
+            throw new NwaySystemException(403, "无权限调用该接口：" + config.getInterfaceCode());
+        }
+        String risk = StringUtils.defaultIfBlank(config.getRiskLevel(), "READ").toUpperCase(Locale.ROOT);
+        boolean highRisk = "WRITE".equals(risk) || "HIGH_RISK".equals(risk);
+        if (highRisk && (!Boolean.TRUE.equals(config.getConfirmRequired()) || !confirm)) {
+            throw new NwaySystemException(403, "写/高风险接口测试必须经人工确认");
+        }
         AiInvokeConfig invokeConfig = config.getInvokeConfig();
         if (invokeConfig == null) {
             invokeConfig = new AiInvokeConfig();
@@ -159,17 +203,21 @@ public class AiInterfaceService {
         if (invokeConfig.getTimeoutMs() == null) {
             invokeConfig.setTimeoutMs(TEST_DEFAULT_TIMEOUT_MS);
         }
-        AiUserContext user = AiUserContexts.current();
         AiValidationResult validation = argumentValidator.validate(config, args, user);
-        if (!validation.isValid()) {
-            return AiInvokeResult.failed(config.getInterfaceCode(),
-                    validation.getErrorCode(), validation.getMessage());
+        AiInvokeResult result = !validation.isValid()
+                ? AiInvokeResult.failed(config.getInterfaceCode(), validation.getErrorCode(), validation.getMessage())
+                : invoker.invoke(config, validation.getValues(), user);
+        if (highRisk) {
+            aiAuditService.recordInvoke(user, config.getInterfaceCode(), args, result);
         }
-        return invoker.invoke(config, validation.getValues(), user);
+        return result;
     }
 
     @Transactional(rollbackFor = Exception.class)
     public AiInterfaceVo save(AiInterfaceConfig config) {
+        // 服务层按实际动作二次鉴权：create/edit 不能互相放行（P1-05）
+        authorizationGuard.assertAllowed("nway-system", "ai_interface",
+                StringUtils.isBlank(config == null ? null : config.getId()) ? "create" : "edit");
         validate(config);
         String code = config.getInterfaceCode().trim();
         // 编辑必须按主键更新：仅按 interfaceCode 查找会在改编码时插入新记录、旧记录残留

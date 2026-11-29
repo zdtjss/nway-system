@@ -43,8 +43,23 @@ public class PermissionPolicyDao {
         }
     }
 
+    /**
+     * 旧接口更新：DENY / 禁用 / 带时间窗的授权必须走授权运营台，防止旧入口把安全语义改回默认。
+     */
     public void updateById(PermissionPolicy policy) {
-        grantDao.updateById(toGrant(policy));
+        SysGrant existing = grantDao.getById(policy.getId());
+        if (existing == null) {
+            throw new com.nway.system.common.exception.NwaySystemException("策略不存在或无权限修改");
+        }
+        assertLegacyWritable(existing);
+        SysGrant grant = toGrant(policy);
+        // 保留原有安全语义（效果/状态/租户由新授权运营台维护）
+        grant.setEffect(existing.getEffect());
+        grant.setStatus(existing.getStatus());
+        grant.setTenantCode(existing.getTenantCode());
+        grant.setEffectiveFrom(existing.getEffectiveFrom());
+        grant.setExpireAt(existing.getExpireAt());
+        grantDao.updateById(grant);
     }
 
     public PermissionPolicy getById(String id) {
@@ -52,7 +67,25 @@ public class PermissionPolicyDao {
     }
 
     public void deleteById(String id) {
+        SysGrant existing = grantDao.getById(id);
+        if (existing == null) {
+            return;
+        }
+        assertLegacyWritable(existing);
         grantDao.deleteById(id);
+    }
+
+    /**
+     * 旧接口只允许修改普通 ALLOW + ACTIVE + 无时间窗的授权。
+     */
+    private void assertLegacyWritable(SysGrant grant) {
+        if (!grant.isAllow()
+                || !SysGrant.STATUS_ACTIVE.equals(grant.getStatus())
+                || grant.getEffectiveFrom() != null
+                || grant.getExpireAt() != null) {
+            throw new com.nway.system.common.exception.NwaySystemException(
+                    "该授权包含 DENY/状态/时间窗语义，请使用授权运营台维护");
+        }
     }
 
     // ====== 按主体查询 ======
@@ -100,14 +133,41 @@ public class PermissionPolicyDao {
         return queryBySubject("APP", appCode);
     }
 
-    // ====== 删除 ======
+    // ====== DENY 授权（旧策略合并时用于扣除） ======
 
-    public void deleteBySubject(String subjectType, String subjectId) {
-        grantDao.deleteBySubject(subjectType, subjectId);
+    /**
+     * 旧策略视图只返回 ALLOW；DENY 需单独加载后在合并阶段扣除。
+     */
+    public List<PermissionPolicy> queryDenyBySubject(String subjectType, String subjectId) {
+        return grantDao.queryBySubject(subjectType, subjectId).stream()
+                .filter(grant -> !grant.isAllow() && grant.isEffectiveAt(java.time.LocalDateTime.now()))
+                .map(this::toRawPolicy)
+                .toList();
     }
 
-    public void deleteByRole(String roleId) {
-        grantDao.deleteByRole(roleId);
+    public List<PermissionPolicy> queryDenyBySubjects(String subjectType, Collection<String> subjectIds) {
+        if (CollectionUtils.isEmpty(subjectIds)) {
+            return Collections.emptyList();
+        }
+        return grantDao.queryBySubjects(subjectType, subjectIds).stream()
+                .filter(grant -> !grant.isAllow() && grant.isEffectiveAt(java.time.LocalDateTime.now()))
+                .map(this::toRawPolicy)
+                .toList();
+    }
+
+    // ====== 删除 ======
+
+    public void deleteBySubjectInTenant(String subjectType, String subjectId, String tenantCode) {
+        grantDao.deleteBySubjectInTenant(subjectType, subjectId, tenantCode);
+    }
+
+    public void deleteByRole(String roleId, String tenantCode) {
+        grantDao.deleteByRole(roleId, tenantCode);
+    }
+
+    /** 只清空角色的 ALLOW 授权，保留 DENY（旧替换式保存）。 */
+    public void deleteAllowByRole(String roleId) {
+        grantDao.deleteAllowByRole(roleId);
     }
 
     public void deleteBySubjectAndResource(String subjectType, String subjectId,
@@ -121,7 +181,19 @@ public class PermissionPolicyDao {
         return grants.stream().map(this::toPolicy).filter(java.util.Objects::nonNull).toList();
     }
 
+    /**
+     * 旧读接口视图：只返回 ALLOW 且当前生效（状态/时间窗）的授权。
+     * DENY 由 {@code PolicyService.loadFromDb} 单独加载后从合并结果中扣除。
+     */
     private PermissionPolicy toPolicy(SysGrant grant) {
+        if (grant == null || !grant.isAllow()
+                || !grant.isEffectiveAt(java.time.LocalDateTime.now())) {
+            return null;
+        }
+        return toRawPolicy(grant);
+    }
+
+    private PermissionPolicy toRawPolicy(SysGrant grant) {
         if (grant == null) {
             return null;
         }
@@ -171,7 +243,7 @@ public class PermissionPolicyDao {
         return grant;
     }
 
-    private static String toGrantScope(String scope) {
+    public static String toGrantScope(String scope) {
         if (scope == null) {
             return SysGrant.SCOPE_SELF;
         }
@@ -194,7 +266,8 @@ public class PermissionPolicyDao {
         }
         return switch (scope) {
             case SysGrant.SCOPE_DEPT_TREE -> "DEPT_WITH_SUB";
-            case SysGrant.SCOPE_DEPT_LIST -> "CUSTOM";
+            // 精确部门列表必须保持精确语义，不能再映射成会被子树展开的 CUSTOM
+            case SysGrant.SCOPE_DEPT_LIST -> "DEPT_LIST";
             default -> scope;
         };
     }

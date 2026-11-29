@@ -8,6 +8,11 @@ import com.nway.system.common.security.JwtUtil;
 import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.openplatform.entity.SysOpenApp;
 import com.nway.system.authorization.entity.PermissionPolicy;
+import com.nway.system.identity.dao.UserDao;
+import com.nway.system.identity.dao.UserLoginKeyDao;
+import com.nway.system.identity.entity.User;
+import com.nway.system.identity.entity.UserLoginKey;
+import com.nway.system.tenant.support.TenantStatusCache;
 import io.jsonwebtoken.Claims;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -65,6 +70,15 @@ public class OpenTokenService {
     @Autowired
     private PolicyService policyService;
 
+    @Autowired
+    private UserDao userDao;
+
+    @Autowired
+    private UserLoginKeyDao userLoginKeyDao;
+
+    @Autowired
+    private TenantStatusCache tenantStatusCache;
+
     /**
      * 签发 Token（三种模式统一入口）。
      *
@@ -75,10 +89,12 @@ public class OpenTokenService {
      * @param authCode         授权码（authorization_code 模式必填）
      * @param targetTenantCode 数据作用域租户（可空，仅 user_delegate 生效；须 ∈ 代理用户可管理租户，
      *                         缺省=凭据应用所属租户，与改造前语义逐项一致）
+     * @param redirectUri      SSO 回调地址（authorization_code 模式必填，须与授权码中的值完全一致）
      * @return Token 响应（access_token, expires_in, scope, employeeId 等）
      */
     public Map<String, Object> issueToken(String appCode, String appSecret, String grantType,
-                                           String userToken, String authCode, String targetTenantCode) {
+                                           String userToken, String authCode, String targetTenantCode,
+                                           String redirectUri) {
         // 1. 查应用
         // /open/token 在拦截器中早退、无租户上下文；应用可能注册在任意租户，按编码全局查询 → 显式系统上下文
         SysOpenApp app = TenantUtil.callAsSystem(() -> openAppService.getByCode(appCode));
@@ -103,6 +119,7 @@ public class OpenTokenService {
 
         // 4. 按模式签发
         String employeeId = null;
+        Integer claimedUserTokenVersion = null;
         switch (grantType) {
             case "client_credentials":
                 // 无用户上下文
@@ -115,11 +132,18 @@ public class OpenTokenService {
                 if (userClaims == null) {
                     throw new NwaySystemException("用户 Token 无效或已过期");
                 }
+                if (JwtUtil.isOpenToken(userClaims)) {
+                    throw new NwaySystemException("开放平台 Token 不能用于代理授权");
+                }
                 employeeId = JwtUtil.getEmployeeId(userClaims);
+                claimedUserTokenVersion = JwtUtil.getTokenVersion(userClaims);
                 break;
             case "authorization_code":
                 if (!StringUtils.hasText(authCode)) {
                     throw new NwaySystemException("authorization_code 模式需要 code");
+                }
+                if (!StringUtils.hasText(redirectUri)) {
+                    throw new NwaySystemException("授权码模式需要 redirectUri");
                 }
                 OpenSsoService.AuthCodeInfo codeInfo = openSsoService.consumeAuthCode(authCode);
                 if (codeInfo == null) {
@@ -127,6 +151,10 @@ public class OpenTokenService {
                 }
                 if (!appCode.equals(codeInfo.getAppCode())) {
                     throw new NwaySystemException("授权码与应用不匹配");
+                }
+                // 绑定回调地址：必须与授权时完全一致，防止授权码被重放到其他回调
+                if (!redirectUri.equals(codeInfo.getRedirectUri())) {
+                    throw new NwaySystemException("回调地址与授权码不匹配");
                 }
                 employeeId = codeInfo.getEmployeeId();
                 break;
@@ -137,6 +165,27 @@ public class OpenTokenService {
         // 4.1 应用必须归属租户
         if (!StringUtils.hasText(app.getTenantCode())) {
             throw new NwaySystemException("应用未归属租户，禁止签发开放 Token");
+        }
+        // 4.1.1 代理用户状态/版本/租户可用性校验（P1-08）
+        int userTokenVersion = 0;
+        String delegateEmployeeId = employeeId;
+        if (StringUtils.hasText(delegateEmployeeId)) {
+            User delegate = TenantUtil.callAsSystem(() -> userDao.getByEmployeeId(delegateEmployeeId));
+            if (delegate == null || !"using".equalsIgnoreCase(delegate.getStatus())) {
+                throw new NwaySystemException("代理用户不存在或已禁用");
+            }
+            UserLoginKey loginKey = TenantUtil.callAsSystem(
+                    () -> userLoginKeyDao.getByEmployeeId(delegateEmployeeId));
+            if (loginKey != null && Boolean.TRUE.equals(loginKey.getPwdResetRequired())) {
+                throw new NwaySystemException("代理用户需先修改初始密码");
+            }
+            userTokenVersion = delegate.getTokenVersion() == null ? 0 : delegate.getTokenVersion();
+            if (claimedUserTokenVersion != null && claimedUserTokenVersion != userTokenVersion) {
+                throw new NwaySystemException("用户 Token 已失效，请重新登录");
+            }
+            if (!tenantStatusCache.isUsable(delegate.getTenantCode())) {
+                throw new NwaySystemException("代理用户所属租户不可用");
+            }
         }
         // 4.2 代理授权边界：
         //   - 显式作用域（targetTenantCode）须 ∈ 代理用户可管理租户——数据隔离的真正边界，恒不放宽；
@@ -172,6 +221,8 @@ public class OpenTokenService {
                 app.getDataScopeType(),
                 dataScopeDeptIds,
                 employeeId,
+                app.getSecretVersion() == null ? 1 : app.getSecretVersion(),
+                userTokenVersion,
                 jwtProperties.getEffectiveOpenSecret()
         );
 
@@ -267,6 +318,25 @@ public class OpenTokenService {
         }
         if (WILDCARD.equals(resource)) {
             return List.of(WILDCARD);
+        }
+        // 策略包查询 scope 不再默认派生 permission:read：无显式动作时只能查自己，
+        // 需要跨工号查询必须显式配置 permission:read（目标范围仍受 OpenBundleScopeGuard 约束）
+        if ("permission".equals(resource)) {
+            if (policy.getActions() == null) {
+                return List.of("permission:self");
+            }
+            List<String> actions = JSON.parseArray(policy.getActions(), String.class);
+            if (actions == null || actions.isEmpty()) {
+                return Collections.emptyList();
+            }
+            Set<String> scopes = new LinkedHashSet<>();
+            for (String action : actions) {
+                if (!StringUtils.hasText(action)) {
+                    continue;
+                }
+                scopes.add("*".equals(action) ? "permission:self" : "permission:" + action);
+            }
+            return new ArrayList<>(scopes);
         }
         if (policy.getActions() == null) {
             return List.of(resource + ":read", resource + ":write");

@@ -5,6 +5,7 @@ import com.nway.system.authorization.service.decision.AuthzPreviewService;
 import com.nway.system.authorization.service.grant.GrantCacheService;
 import com.nway.system.authorization.service.grant.GrantCommandService;
 import com.nway.system.authorization.service.grant.GrantTemplateService;
+import com.nway.system.authorization.service.grant.TargetScopeGuard;
 import com.nway.system.authorization.service.decision.SubjectContext;
 import com.nway.system.authorization.service.decision.SubjectContextResolver;
 import com.nway.system.authorization.annotation.RequiresPermission;
@@ -37,6 +38,7 @@ public class AuthzController {
     private final SubjectContextResolver subjectContextResolver;
     private final GrantTemplateService templateService;
     private final AuthzPreviewService previewService;
+    private final TargetScopeGuard targetScopeGuard;
 
     public AuthzController(AuthzDecisionService decisionService,
                            GrantCacheService grantCacheService,
@@ -44,7 +46,8 @@ public class AuthzController {
                            GrantDao grantDao,
                            SubjectContextResolver subjectContextResolver,
                            GrantTemplateService templateService,
-                           AuthzPreviewService previewService) {
+                           AuthzPreviewService previewService,
+                           TargetScopeGuard targetScopeGuard) {
         this.decisionService = decisionService;
         this.grantCacheService = grantCacheService;
         this.commandService = commandService;
@@ -52,6 +55,7 @@ public class AuthzController {
         this.subjectContextResolver = subjectContextResolver;
         this.templateService = templateService;
         this.previewService = previewService;
+        this.targetScopeGuard = targetScopeGuard;
     }
 
     /**
@@ -62,6 +66,7 @@ public class AuthzController {
                                                         @RequestParam String appCode,
                                                         @RequestParam String resourceCode,
                                                         @RequestParam String action) {
+        targetScopeGuard.assertCanReadSubject("USER", employeeId);
         SubjectContext subject = subjectContextResolver.fromEmployeeId(employeeId);
         return Result.ok(decisionService.decide(subject, appCode, resourceCode, action));
     }
@@ -71,7 +76,12 @@ public class AuthzController {
      */
     @GetMapping("effective")
     public Result<List<EffectiveResource>> effective(@RequestParam String employeeId) {
-        List<SysGrant> grants = grantCacheService.effectiveGrants(employeeId);
+        targetScopeGuard.assertCanReadSubject("USER", employeeId);
+        // 与决策内核一致：诊断页只展示当前有效的授权（缓存命中期间到期也立即隐藏）
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        List<SysGrant> grants = grantCacheService.effectiveGrants(employeeId).stream()
+                .filter(g -> g.isEffectiveAt(now))
+                .toList();
         Map<String, Set<String>> allow = new LinkedHashMap<>();
         Map<String, Set<String>> deny = new LinkedHashMap<>();
         for (SysGrant grant : grants) {
@@ -96,10 +106,12 @@ public class AuthzController {
     @GetMapping("grants")
     public Result<List<SysGrant>> grants(@RequestParam String subjectType,
                                          @RequestParam String subjectId) {
+        targetScopeGuard.assertCanReadSubject(subjectType, subjectId);
         return Result.ok(grantDao.queryBySubject(subjectType, subjectId));
     }
 
     /** 保存单条授权；reason 用于变更留痕。 */
+    @RequiresPermission(resource = "role", action = "grant")
     @PostMapping("grants/save")
     public Result<String> save(@RequestBody SysGrant grant,
                                @RequestParam(required = false) String reason) {
@@ -107,6 +119,7 @@ public class AuthzController {
     }
 
     /** 替换式保存角色授权。 */
+    @RequiresPermission(resource = "role", action = "grant")
     @PostMapping("grants/replaceRole")
     public Result<Void> replaceRole(@RequestParam String roleId,
                                     @RequestBody List<SysGrant> grants,
@@ -116,6 +129,7 @@ public class AuthzController {
     }
 
     /** 删除授权。 */
+    @RequiresPermission(resource = "role", action = "grant")
     @PostMapping("grants/delete")
     public Result<Void> delete(@RequestParam String id,
                                @RequestParam(required = false) String reason) {
@@ -128,10 +142,12 @@ public class AuthzController {
     public Result<List<SysGrantChange>> changes(@RequestParam String targetType,
                                                 @RequestParam String targetId,
                                                 @RequestParam(defaultValue = "50") int limit) {
+        targetScopeGuard.assertCanReadSubject(targetType, targetId);
         return Result.ok(grantDao.queryChanges(targetType, targetId, Math.min(limit, 200)));
     }
 
     /** 回滚某次变更（按 before 快照重新应用）。 */
+    @RequiresPermission(resource = "role", action = "rollback")
     @PostMapping("changes/rollback")
     public Result<Void> rollback(@RequestParam String changeId,
                                  @RequestParam(required = false) String reason) {
@@ -142,11 +158,13 @@ public class AuthzController {
     /** 影响面预演：不写库，返回受影响人数与动作增减。 */
     @PostMapping("preview")
     public Result<AuthzPreviewService.PreviewResult> preview(@RequestBody PreviewRequest request) {
+        targetScopeGuard.assertCanReadSubject(request.getSubjectType(), request.getSubjectId());
         return Result.ok(previewService.preview(request.getSubjectType(),
                 request.getSubjectId(), request.getGrants()));
     }
 
     /** 批量授权：多个主体应用同一资源动作/范围。 */
+    @RequiresPermission(resource = "role", action = "grant")
     @PostMapping("grants/batch")
     public Result<Integer> batch(@RequestBody BatchGrantRequest request) {
         return Result.ok(commandService.batch(request.getSubjectType(), request.getSubjectIds(),
@@ -160,12 +178,14 @@ public class AuthzController {
     }
 
     /** 保存模板。 */
+    @RequiresPermission(resource = "role", action = "grant")
     @PostMapping("templates/save")
     public Result<String> saveTemplate(@RequestBody SysGrantTemplate template) {
         return Result.ok(templateService.save(template));
     }
 
     /** 应用模板到租户（开通套餐）。 */
+    @RequiresPermission(resource = "role", action = "grant")
     @PostMapping("templates/apply")
     public Result<GrantTemplateService.ApplyResult> applyTemplate(@RequestParam String templateId,
                                                                   @RequestParam String tenantCode,
@@ -174,6 +194,7 @@ public class AuthzController {
     }
 
     /** 删除模板。 */
+    @RequiresPermission(resource = "role", action = "grant")
     @PostMapping("templates/delete")
     public Result<Void> deleteTemplate(@RequestParam String id) {
         templateService.delete(id);

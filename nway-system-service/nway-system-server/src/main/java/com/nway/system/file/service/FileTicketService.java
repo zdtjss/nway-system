@@ -43,12 +43,20 @@ public class FileTicketService {
     }
 
     public FileTicketVo create(SysFile file, String purpose) {
+        return create(file, purpose, file.getCreatorId(), file.getAclScope());
+    }
+
+    /**
+     * 签发票据：记录签发人、用途与文件 ACL 快照（P1-09）。
+     */
+    public FileTicketVo create(SysFile file, String purpose, String issuedBy, String aclScope) {
         String ticket = randomTicket();
         FileTicket value = new FileTicket();
         value.setFileId(file.getId());
         value.setTenantCode(file.getTenantCode());
-        value.setEmployeeId(file.getCreatorId());
+        value.setEmployeeId(StringUtils.defaultIfBlank(issuedBy, file.getCreatorId()));
         value.setPurpose(normalizePurpose(purpose));
+        value.setAclScope(aclScope);
         long ttl = ttlSeconds();
         redisTemplate.opsForValue().set(KEY_PREFIX + ticket, JSON.toJSONString(value), Duration.ofSeconds(ttl));
         String url = contextPath + "/file/ticketDownload?ticket=" + ticket;

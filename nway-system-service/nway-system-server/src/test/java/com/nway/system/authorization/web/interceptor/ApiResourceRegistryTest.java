@@ -18,7 +18,6 @@ class ApiResourceRegistryTest {
         assertEquals("user", ApiResourceRegistry.resolve("/user/save").resourceCode());
         assertEquals("user", ApiResourceRegistry.resolve("/userDept/tree").resourceCode());
         assertEquals("role", ApiResourceRegistry.resolve("/userRole/queryByUser").resourceCode());
-        assertEquals("role", ApiResourceRegistry.resolve("/policy/saveRolePolicies").resourceCode());
         assertEquals("dept", ApiResourceRegistry.resolve("/dept/treeByTenantCode").resourceCode());
         assertEquals("online_user", ApiResourceRegistry.resolve("/onlineUser/kick").resourceCode());
         assertEquals(ApiResourceRegistry.PLATFORM_APP_CODE,
@@ -30,9 +29,19 @@ class ApiResourceRegistryTest {
     void unregisteredPathsShouldReturnNull() {
         assertNull(ApiResourceRegistry.resolve("/unknown/doSomething"));
         assertNull(ApiResourceRegistry.resolve("/open/user/getByEmployeeId"));
+        // 旧策略模型入口已删除，不再登记
+        assertNull(ApiResourceRegistry.resolve("/policy/queryByRole"));
         assertNull(ApiResourceRegistry.resolve("/"));
         assertNull(ApiResourceRegistry.resolve(""));
         assertNull(ApiResourceRegistry.resolve(null));
+    }
+
+    @Test
+    @DisplayName("导出/导入等独立动作：不再被 view/create 顺带放行")
+    void exportImportActions() {
+        assertEquals(List.of("export"), ApiResourceRegistry.resolveActions("/ai/interfaces/export", "GET"));
+        assertEquals(List.of("import"), ApiResourceRegistry.resolveActions("/ai/interfaces/import", "POST"));
+        assertEquals(List.of("import"), ApiResourceRegistry.resolveActions("/dict/importItems", "POST"));
     }
 
     @Test

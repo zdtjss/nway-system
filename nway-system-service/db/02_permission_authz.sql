@@ -6,7 +6,6 @@
 --     - 管理员授权租户：sys_admin_tenant
 --     - 权限资源与统一授权：sys_resource / sys_resource_action / sys_grant /
 --       sys_grant_template / sys_grant_change / sys_authz_version
---     - 视图：v_sys_user_role
 --     - 基线数据：系统管理员角色、nway-system 平台导航菜单、管理员全量授权、全局授权版本
 --   前置：01_platform_tenant_app.sql（租户 default 与应用 nway-system）
 --   说明：
@@ -38,11 +37,13 @@ CREATE TABLE sys_role (
 CREATE UNIQUE INDEX uidx_role_code_app_tenant ON sys_role(role_code, app_code, tenant_code);
 
 -- 用户角色关联表
+--   tenant_code 语义：绑定归属租户（= 用户租户），参与租户读写隔离；
+--   角色所属租户通过 role_id 关联 sys_role 获取。
 CREATE TABLE sys_user_role (
     id VARCHAR(20) PRIMARY KEY COMMENT '主键',
     employee_id VARCHAR(20) COMMENT '工号',
     role_id VARCHAR(20) COMMENT '角色id',
-    tenant_code VARCHAR(20) COMMENT '租户编码（冗余）',
+    tenant_code VARCHAR(20) NOT NULL COMMENT '绑定归属租户（=用户租户；角色所属租户通过 role_id 关联 sys_role 获取）',
     creator_id VARCHAR(10),
     create_time DATETIME,
     is_deleted BIT DEFAULT b'0'
@@ -127,7 +128,9 @@ CREATE TABLE sys_resource (
   modifier_name VARCHAR(50) COMMENT '修改人名称',
   create_time DATETIME COMMENT '创建时间',
   modified_time DATETIME COMMENT '修改日期',
-  is_deleted BIT DEFAULT b'0' COMMENT '删除标记'
+  is_deleted BIT DEFAULT b'0' COMMENT '删除标记',
+  CONSTRAINT chk_resource_scope CHECK (tenant_scope IN ('PLATFORM','SHARED','TENANT')),
+  CONSTRAINT chk_resource_status CHECK (status IN ('ACTIVE','DEPRECATED'))
 ) COMMENT='权限资源（与导航菜单解耦）';
 
 CREATE UNIQUE INDEX uidx_resource_app_code ON sys_resource(app_code, resource_code);
@@ -147,7 +150,8 @@ CREATE TABLE sys_resource_action (
   modifier_name VARCHAR(50) COMMENT '修改人名称',
   create_time DATETIME COMMENT '创建时间',
   modified_time DATETIME COMMENT '修改日期',
-  is_deleted BIT DEFAULT b'0' COMMENT '删除标记'
+  is_deleted BIT DEFAULT b'0' COMMENT '删除标记',
+  CONSTRAINT chk_action_risk CHECK (risk_level IN ('LOW','MEDIUM','HIGH'))
 ) COMMENT='资源动作（受控词表）';
 
 CREATE UNIQUE INDEX uidx_resource_action ON sys_resource_action(resource_id, action);
@@ -155,7 +159,7 @@ CREATE UNIQUE INDEX uidx_resource_action ON sys_resource_action(resource_id, act
 -- 统一授权（主体 × 资源 × 动作 × 数据范围）
 CREATE TABLE sys_grant (
   id VARCHAR(32) PRIMARY KEY,
-  subject_type VARCHAR(10) NOT NULL COMMENT '主体类型：ROLE/USER/POSITION/ORG/APP',
+  subject_type VARCHAR(10) NOT NULL COMMENT '主体类型：ROLE/USER/POSITION/APP',
   subject_id VARCHAR(64) NOT NULL COMMENT '主体id（角色id/工号/岗位id/应用编码）',
   app_code VARCHAR(50) NOT NULL COMMENT '应用标识',
   resource_code VARCHAR(50) NOT NULL COMMENT '资源标识；* 表示该应用全部资源（需显式）',
@@ -174,7 +178,11 @@ CREATE TABLE sys_grant (
   modifier_name VARCHAR(50) COMMENT '修改人名称',
   create_time DATETIME COMMENT '创建时间',
   modified_time DATETIME COMMENT '修改日期',
-  is_deleted BIT DEFAULT b'0' COMMENT '删除标记'
+  is_deleted BIT DEFAULT b'0' COMMENT '删除标记',
+  CONSTRAINT chk_grant_subject_type CHECK (subject_type IN ('ROLE','USER','POSITION','APP')),
+  CONSTRAINT chk_grant_effect CHECK (effect IN ('ALLOW','DENY')),
+  CONSTRAINT chk_grant_data_scope CHECK (data_scope IN ('ALL','SELF','DEPT','DEPT_TREE','DEPT_LIST','NONE')),
+  CONSTRAINT chk_grant_status CHECK (status IN ('ACTIVE','DISABLED'))
 ) COMMENT='统一授权';
 
 -- 唯一键刻意不包含 is_deleted：逻辑删除的墓碑行仍占用该键，
@@ -192,16 +200,21 @@ CREATE TABLE sys_grant_template (
   app_code VARCHAR(50) COMMENT '主应用（角色默认所属应用）',
   items_json TEXT COMMENT '角色与授权清单 JSON',
   status VARCHAR(20) DEFAULT 'ACTIVE' COMMENT 'ACTIVE/DISABLED',
+  owner_tenant_code VARCHAR(20) NOT NULL DEFAULT 'public' COMMENT '模板归属租户；public 表示平台级模板',
+  tenant_scope VARCHAR(20) NOT NULL DEFAULT 'PLATFORM' COMMENT 'PLATFORM/TENANT',
   creator_id VARCHAR(10) COMMENT '创建人id',
   creator_name VARCHAR(50) COMMENT '创建人名称',
   modifier_id VARCHAR(10) COMMENT '修改人Id',
   modifier_name VARCHAR(50) COMMENT '修改人名称',
   create_time DATETIME COMMENT '创建时间',
   modified_time DATETIME COMMENT '修改日期',
-  is_deleted BIT DEFAULT b'0' COMMENT '删除标记'
+  is_deleted BIT DEFAULT b'0' COMMENT '删除标记',
+  CONSTRAINT chk_template_status CHECK (status IN ('ACTIVE','DISABLED')),
+  CONSTRAINT chk_template_scope CHECK (tenant_scope IN ('PLATFORM','TENANT'))
 ) COMMENT='授权模板';
 
 CREATE UNIQUE INDEX uidx_grant_template_code ON sys_grant_template(template_code);
+CREATE INDEX idx_grant_template_owner ON sys_grant_template(owner_tenant_code, tenant_scope);
 
 -- 授权变更留痕（与授权写入同事务，支持审计与回滚）
 CREATE TABLE sys_grant_change (
@@ -211,6 +224,7 @@ CREATE TABLE sys_grant_change (
   reason VARCHAR(255) COMMENT '变更原因',
   target_type VARCHAR(20) COMMENT 'ROLE/USER/POSITION/APP/RESOURCE',
   target_id VARCHAR(64) COMMENT '变更目标id',
+  target_tenant_code VARCHAR(20) COMMENT '目标主体归属租户（RESOURCE 为空）',
   before_json LONGTEXT COMMENT '变更前 JSON',
   after_json LONGTEXT COMMENT '变更后 JSON',
   authz_version BIGINT COMMENT '变更后的全局授权版本',
@@ -219,6 +233,8 @@ CREATE TABLE sys_grant_change (
 ) COMMENT='授权变更留痕';
 
 CREATE INDEX idx_grant_change_target ON sys_grant_change(target_type, target_id, create_time);
+CREATE INDEX idx_grant_change_target_tenant
+    ON sys_grant_change(target_type, target_id, target_tenant_code, create_time);
 CREATE INDEX idx_grant_change_time ON sys_grant_change(create_time);
 
 -- 授权版本（GLOBAL 或租户维度），每次授权变更单调递增
@@ -229,13 +245,8 @@ CREATE TABLE sys_authz_version (
   updated_time DATETIME COMMENT '更新时间'
 ) COMMENT='授权版本';
 
-CREATE INDEX idx_authz_version_scope ON sys_authz_version(scope);
-
--- 用户角色视图
-CREATE OR REPLACE VIEW v_sys_user_role AS
-SELECT a.*, b.role_id
-FROM sys_role a
-    LEFT JOIN sys_user_role b ON a.id = b.role_id;
+-- 每个 scope（GLOBAL 或租户编码）只能有一行版本记录
+CREATE UNIQUE INDEX uidx_authz_version_scope ON sys_authz_version(scope);
 
 -- ========================================
 -- 基线数据
@@ -301,3 +312,39 @@ VALUES ('grant_admin_all', 'ROLE', 'r_admin', 'nway-system', '*', '["*"]', 'ALLO
 -- 全局授权版本基线（每次授权变更单调递增，缓存按此版本失效）
 INSERT INTO sys_authz_version (id, scope, version, updated_time)
 VALUES ('ver_global', 'GLOBAL', 1, NOW());
+
+-- ========================================
+-- 受控动作种子
+--   资源目录本身由启动同步器按 @RequiresPermission 补登记；
+--   此处补齐「无注解、仅由服务层二次鉴权」的独立动作，默认仅超管可授予。
+--   注：全新库首次执行本脚本时资源可能尚未登记，INSERT 会插入 0 行；
+--       同步器启动后会自动补登记 export_secret / read_any。
+-- ========================================
+INSERT IGNORE INTO sys_resource_action
+    (id, resource_id, action, label, risk_level, sort, creator_id, creator_name, create_time, is_deleted)
+SELECT CONCAT('act_', SUBSTRING(MD5(CONCAT(r.id, a.action)), 1, 24)),
+       r.id, a.action, a.label, a.risk_level, a.sort, 'fix', '权限修复', NOW(), 0
+FROM sys_resource r
+         JOIN (SELECT 'rollback' AS action, '回滚' AS label, 'HIGH' AS risk_level, 90 AS sort
+               UNION ALL SELECT 'assign', '角色绑定', 'HIGH', 91
+               UNION ALL SELECT 'grant', '授权', 'HIGH', 92
+               UNION ALL SELECT 'revoke', '撤销授权', 'HIGH', 93
+               UNION ALL SELECT 'grant_global', '平台级授权', 'HIGH', 94
+               UNION ALL SELECT 'scope', '作用域变更', 'HIGH', 95
+               UNION ALL SELECT 'approve', '审批', 'HIGH', 96
+               UNION ALL SELECT 'test', '接口测试', 'MEDIUM', 97
+               UNION ALL SELECT 'test_draft', '草稿测试', 'HIGH', 98
+               UNION ALL SELECT 'test_high_risk', '高风险测试', 'HIGH', 99
+               UNION ALL SELECT 'execute', '执行', 'MEDIUM', 100
+               UNION ALL SELECT 'export_secret', '导出敏感配置', 'HIGH', 101
+               UNION ALL SELECT 'read_any', '跨用户读取', 'HIGH', 102
+               UNION ALL SELECT 'offline', '下线', 'MEDIUM', 103) a
+WHERE (r.app_code = 'nway-system' AND r.resource_code = 'role'
+           AND a.action IN ('rollback', 'assign', 'grant', 'revoke'))
+   OR (r.app_code = 'nway-system' AND r.resource_code = 'ai_interface'
+           AND a.action IN ('grant_global', 'test', 'test_draft', 'test_high_risk', 'execute',
+                            'export_secret', 'offline'))
+   OR (r.app_code = 'nway-system' AND r.resource_code = 'open_app'
+           AND a.action IN ('approve', 'grant'))
+   OR (r.app_code = 'nway-system' AND r.resource_code = 'menu' AND a.action = 'scope')
+   OR (r.app_code = 'nway-system' AND r.resource_code = 'ai_chat' AND a.action = 'read_any');

@@ -16,7 +16,7 @@ import java.util.Map;
  * <pre>
  * nway:
  *   authz:
- *     platform-url: http://host:8081/nway-system
+ *     platform-url: https://host/nway-system
  *     app-code: order-system
  *     app-secret: ******
  * </pre>
@@ -44,11 +44,20 @@ public class AuthzProperties {
     /** 策略包有效缓存时长 */
     private Duration cacheTtl = Duration.ofMinutes(1);
 
-    /** 平台不可用时沿用历史策略的最长时间（stale-while-error） */
-    private Duration staleTtl = Duration.ofHours(12);
+    /** 平台不可用时沿用历史策略的最长时间（stale-while-error）；默认 15 分钟，避免长期使用旧权限 */
+    private Duration staleTtl = Duration.ofMinutes(15);
 
     /** 应急放行：仅重大故障人工开启；开启时打 ERROR 日志 */
     private boolean failOpen = false;
+
+    /** 无主体（工号缺失）时是否 fail-closed 注入 1=0；默认 true */
+    private boolean failOnMissingSubject = true;
+
+    /** 是否强制 HTTPS（默认 true；仅本地联调可关闭） */
+    private boolean requireHttps = true;
+
+    /** 显式允许 HTTP 的逃生开关，生产禁止开启 */
+    private boolean allowInsecureHttp = false;
 
     /** 启动自检：拉取一次本应用资源目录/策略包，失败仅告警（P1：平台不可用不阻断启动） */
     private boolean startupCheck = true;

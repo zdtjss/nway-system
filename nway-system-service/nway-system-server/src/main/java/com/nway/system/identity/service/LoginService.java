@@ -8,7 +8,6 @@ import org.springframework.stereotype.Service;
 import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
-import com.nway.system.authorization.service.policy.PolicyCacheManager;
 import com.nway.system.common.enums.ErrorCodeEnum;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.JwtUtil;
@@ -17,6 +16,7 @@ import com.nway.system.common.security.LoginUserContext;
 import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.config.properties.JwtProperties;
 import com.nway.system.identity.dao.UserDao;
+import com.nway.system.identity.entity.User;
 import com.nway.system.identity.domain.auth.AuthorizationService;
 import com.nway.system.identity.domain.auth.AuthorizationServiceRegistry;
 import com.nway.system.identity.domain.auth.external.ExternalPasswordAuthenticator;
@@ -42,9 +42,6 @@ public class LoginService {
 
     @Autowired
     private AuthorizationServiceRegistry authorizationServiceRegistry;
-
-    @Autowired
-    private PolicyCacheManager policyCacheManager;
 
     @Autowired
     private UserStatusCache userStatusCache;
@@ -135,13 +132,6 @@ public class LoginService {
         }
         // 登录成功，清除失败记录
         loginSecurityService.clearFailure(loginUser.getEmployeeId());
-        // 登录时清除旧的权限缓存
-        LoginUserContext.set(loginUser);
-        try {
-            policyCacheManager.evict(loginUser.getEmployeeId());
-        } finally {
-            LoginUserContext.clean();
-        }
 
         // 签发 JWT（含 token 版本号 + sessionId + 需改密标记）
         // 登录为匿名路径，此刻无登录上下文，跨租户读取须显式声明系统上下文
@@ -173,7 +163,7 @@ public class LoginService {
         // 记录在线用户会话到 Redis（IP/User-Agent 取自当前请求）
         try {
             HttpServletRequest request = currentRequest();
-            String ip = request != null ? getClientIp(request) : null;
+            String ip = request != null ? clientIpResolver.resolve(request) : null;
             String userAgent = request != null ? request.getHeader("User-Agent") : null;
             onlineUserService.recordLogin(
                     loginUser.getEmployeeId(), sessionId, ip, userAgent, jwtProperties.getExpireMillis());
@@ -236,15 +226,13 @@ public class LoginService {
     }
 
     /**
-     * 登出。JWT 无状态，前端清除 Token 即可。
-     * 后端清除权限缓存 + 移除当前会话的在线记录。
+     * 登出。JWT 无状态，前端清除 Token 即可；后端仅移除当前会话的在线记录。
      */
     public boolean logout(String token) {
         Claims claims = JwtUtil.parseToken(token, jwtProperties.getSecret());
         if (claims != null) {
             String employeeId = JwtUtil.getEmployeeId(claims);
             String sessionId = JwtUtil.getSessionId(claims);
-            policyCacheManager.evict(employeeId);
             onlineUserService.removeLogin(employeeId, sessionId);
         }
         return true;
@@ -310,29 +298,64 @@ public class LoginService {
     }
 
     /**
+     * 完整 Token 校验结果。
+     */
+    public record TokenValidation(boolean valid, String reason) {
+    }
+
+    /**
+     * 完整 Token 校验：验签 + 开放 Token 拒绝 + 禁用判断 + Token 版本 + 用户状态 + 租户生命周期。
+     * <p>
+     * 与受保护接口的 {@code LoginInterceptor} 保持同一套判断，供匿名/半匿名接口
+     * （{@code getLoginUser}、{@code validateToken}、开放端用户校验）复用。
+     */
+    public TokenValidation validateTokenFully(String token) {
+        Claims claims = JwtUtil.parseToken(token, jwtProperties.getSecret());
+        if (claims == null) {
+            return new TokenValidation(false, "invalid");
+        }
+        // 开放平台 Token 不得作为用户 Token 使用
+        if (JwtUtil.isOpenToken(claims)) {
+            return new TokenValidation(false, "open-token");
+        }
+        String employeeId = JwtUtil.getEmployeeId(claims);
+        if (StringUtils.isBlank(employeeId)) {
+            return new TokenValidation(false, "invalid");
+        }
+        if (userStatusCache.isDisabled(employeeId)) {
+            return new TokenValidation(false, "disabled");
+        }
+        // 强制下线/改密后旧 Token 失效
+        if (!checkTokenVersion(employeeId, JwtUtil.getTokenVersion(claims))) {
+            return new TokenValidation(false, "revoked");
+        }
+        User user = TenantUtil.callAsSystem(() -> userDao.getByEmployeeId(employeeId));
+        if (user == null || !"using".equalsIgnoreCase(user.getStatus())) {
+            return new TokenValidation(false, "disabled");
+        }
+        if (!Boolean.TRUE.equals(user.getIsSuperAdmin()) && !tenantStatusCache.isUsable(user.getTenantCode())) {
+            return new TokenValidation(false, "tenant-unavailable");
+        }
+        return new TokenValidation(true, "ok");
+    }
+
+    /**
      * 根据 JWT 获取登录用户信息。
      *
      * @param token JWT Token
      * @return LoginUser，无效返回 null
      */
     public LoginUser getLoginUser(String token) {
-        Claims claims = JwtUtil.parseToken(token, jwtProperties.getSecret());
-        if (claims == null) {
+        if (!validateTokenFully(token).valid()) {
             return null;
         }
-        // 开放平台 Token 不得作为用户 Token 使用
-        if (JwtUtil.isOpenToken(claims)) {
-            return null;
-        }
-        String employeeId = JwtUtil.getEmployeeId(claims);
-        // 校验用户状态
-        if (userStatusCache.isDisabled(employeeId)) {
-            return null;
-        }
+        String employeeId = JwtUtil.getEmployeeId(JwtUtil.parseToken(token, jwtProperties.getSecret()));
         // 从 DB 加载完整用户信息（含部门、角色等）；匿名路径无上下文，显式声明系统上下文
         LoginUser loginUser = TenantUtil.callAsSystem(() -> userService.getByEmployeeId(employeeId));
         if (loginUser != null) {
-            loginUser.setPwdResetRequired(JwtUtil.isPwdResetRequired(claims));
+            // 强制改密标记以库为准，不只信任 JWT 声明（管理员重置密码后可立即生效）
+            loginUser.setPwdResetRequired(TenantUtil.callAsSystem(
+                    () -> loginKeyService.isPwdResetRequired(employeeId)));
         }
         return loginUser;
     }
@@ -405,15 +428,10 @@ public class LoginService {
     }
 
     /**
-     * 验证 Token 是否有效。
+     * 验证 Token 是否有效（与受保护接口同一套完整校验）。
      */
     public Boolean validateToken(String token) {
-        Claims claims = JwtUtil.parseToken(token, jwtProperties.getSecret());
-        if (claims == null) {
-            return false;
-        }
-        String employeeId = JwtUtil.getEmployeeId(claims);
-        return !userStatusCache.isDisabled(employeeId);
+        return validateTokenFully(token).valid();
     }
 
     /**
@@ -429,23 +447,4 @@ public class LoginService {
         }
     }
 
-    /**
-     * 解析客户端真实 IP，依次识别 X-Forwarded-For / X-Real-IP / Proxy-Client-IP / RemoteAddr。
-     */
-    private String getClientIp(HttpServletRequest request) {
-        String ip = request.getHeader("X-Forwarded-For");
-        if (StringUtils.isBlank(ip) || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("X-Real-IP");
-        }
-        if (StringUtils.isBlank(ip) || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getHeader("Proxy-Client-IP");
-        }
-        if (StringUtils.isBlank(ip) || "unknown".equalsIgnoreCase(ip)) {
-            ip = request.getRemoteAddr();
-        }
-        if (ip != null && ip.contains(",")) {
-            ip = ip.split(",")[0].trim();
-        }
-        return ip;
-    }
 }

@@ -7,6 +7,8 @@ import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.authorization.dao.GrantDao;
 import com.nway.system.authorization.entity.SysGrant;
 import com.nway.system.authorization.entity.SysGrantChange;
+import com.nway.system.authorization.entity.SysResource;
+import com.nway.system.authorization.entity.SysResourceAction;
 import com.nway.system.identity.dao.SysPositionDao;
 import com.nway.system.identity.entity.SysPosition;
 import com.nway.system.authorization.dao.ResourceDao;
@@ -32,6 +34,9 @@ import java.util.Set;
  * <p>
  * 每次写入在同一事务内完成：授权行 → 变更留痕 → 全局版本 +1；提交后清空授权缓存。
  * 这样"谁在什么时候把什么权限给了谁"永远可追溯，且缓存不会出现"旧权限长期不失效"。
+ * <p>
+ * 安全约束：写入前完成动作级委派上限校验；按主体/资源删除时必须带租户条件；
+ * 回滚只按变更快照精确恢复，禁止按主体无差别清空。
  */
 @Service
 public class GrantCommandService {
@@ -41,6 +46,7 @@ public class GrantCommandService {
     private static final Set<String> SCOPES = Set.of(SysGrant.SCOPE_ALL, SysGrant.SCOPE_SELF,
             SysGrant.SCOPE_DEPT, SysGrant.SCOPE_DEPT_TREE, SysGrant.SCOPE_DEPT_LIST, SysGrant.SCOPE_NONE);
     private static final String WILDCARD_RESOURCE = "*";
+    private static final String WILDCARD_ACTION = "*";
 
     private final GrantDao grantDao;
     private final ResourceDao resourceDao;
@@ -48,21 +54,26 @@ public class GrantCommandService {
     private final UserDao userDao;
     private final SysPositionDao positionDao;
     private final AuthzVersionService versionService;
-    private final GrantCacheService cacheService;
     private final GrantActionAdvisor actionAdvisor;
+    private final GrantDelegationGuard delegationGuard;
+    private final TargetScopeGuard targetScopeGuard;
+    private final AuthzCacheInvalidationService invalidationService;
 
     public GrantCommandService(GrantDao grantDao, ResourceDao resourceDao, RoleDao roleDao,
                                UserDao userDao, SysPositionDao positionDao,
-                               AuthzVersionService versionService, GrantCacheService cacheService,
-                               GrantActionAdvisor actionAdvisor) {
+                               AuthzVersionService versionService, GrantActionAdvisor actionAdvisor,
+                               GrantDelegationGuard delegationGuard, TargetScopeGuard targetScopeGuard,
+                               AuthzCacheInvalidationService invalidationService) {
         this.grantDao = grantDao;
         this.resourceDao = resourceDao;
         this.roleDao = roleDao;
         this.userDao = userDao;
         this.positionDao = positionDao;
         this.versionService = versionService;
-        this.cacheService = cacheService;
         this.actionAdvisor = actionAdvisor;
+        this.delegationGuard = delegationGuard;
+        this.targetScopeGuard = targetScopeGuard;
+        this.invalidationService = invalidationService;
     }
 
     /**
@@ -81,6 +92,10 @@ public class GrantCommandService {
             }
         }
         if (before != null) {
+            // DENY 行只能由超管改写，防止用 save 把封禁授权覆盖成 ALLOW
+            if (!before.isAllow() && !TenantUtil.isSuperAdmin()) {
+                throw new NwaySystemException(403, "DENY 授权仅超级管理员可操作");
+            }
             grant.setTenantCode(before.getTenantCode());
             grant.setVersion((before.getVersion() == null ? 0 : before.getVersion()) + 1);
         } else {
@@ -96,8 +111,9 @@ public class GrantCommandService {
             grantDao.updateById(grant);
         }
         long version = versionService.bump();
-        writeChange(grant.getSubjectType(), grant.getSubjectId(), before, grant, reason, version);
-        cacheService.invalidateAll();
+        writeChange(grant.getSubjectType(), grant.getSubjectId(), before, grant, reason, version,
+                grant.getTenantCode());
+        invalidationService.invalidateAfterCommit();
         return grant.getId();
     }
 
@@ -113,11 +129,12 @@ public class GrantCommandService {
         assertCanManage(role.getTenantCode());
 
         List<SysGrant> before = grantDao.queryByRole(roleId);
-        grantDao.deleteByRole(roleId);
+        // 先全部校验（委派上限读取的是调用方当前权限，必须在删除旧授权之前完成），再替换
         List<SysGrant> after = new ArrayList<>();
         Set<String> keys = new HashSet<>();
         if (!CollectionUtils.isEmpty(grants)) {
             for (SysGrant grant : grants) {
+                grant.setId(null);
                 grant.setSubjectType("ROLE");
                 grant.setSubjectId(roleId);
                 grant.setTenantCode(role.getTenantCode());
@@ -129,21 +146,22 @@ public class GrantCommandService {
                     throw new NwaySystemException("存在重复授权项：" + grant.getAppCode() + ':'
                             + grant.getResourceCode() + "(" + grant.getEffect() + ")");
                 }
-                // 墓碑行复用：唯一键未含 is_deleted，不能直接 INSERT（D5）
-                grantDao.insertOrRevive(grant);
                 after.add(grant);
             }
         }
+        grantDao.deleteByRole(roleId, role.getTenantCode());
+        // 墓碑行复用：唯一键未含 is_deleted，不能直接 INSERT（D5）
+        after.forEach(grantDao::insertOrRevive);
         long version = versionService.bump();
-        writeChange("ROLE", roleId, before, after, reason, version);
-        cacheService.invalidateAll();
+        writeChange("ROLE", roleId, before, after, reason, version, role.getTenantCode());
+        invalidationService.invalidateAfterCommit();
     }
 
     /**
      * 替换式保存某资源的全部授权（AI 接口权限抽屉）。
      * <p>
-     * 资源授权以调用方给出的清单为准：先删除该资源旧授权，再逐条写入；
-     * 单事务、一次版本递增、一条 RESOURCE 变更留痕。
+     * 租户私有资源只替换该租户的授权；平台/共享资源（含 {@code ai:*}）只有平台级管理员可写，
+     * 且替换式删除是全局的。
      */
     @Transactional(rollbackFor = Exception.class)
     public void replaceResourceGrants(String appCode, String resourceCode,
@@ -151,8 +169,11 @@ public class GrantCommandService {
         if (StringUtils.isBlank(appCode) || StringUtils.isBlank(resourceCode)) {
             throw new NwaySystemException("应用标识与资源标识不能为空");
         }
-        List<SysGrant> before = grantDao.queryByResource(appCode, resourceCode);
-        grantDao.deleteByResource(appCode, resourceCode);
+        String tenantFilter = assertCanManageResourceGrants(appCode, resourceCode);
+        List<SysGrant> before = tenantFilter == null
+                ? grantDao.queryByResource(appCode, resourceCode)
+                : grantDao.queryByResourceInTenant(appCode, resourceCode, tenantFilter);
+        // 先全部校验，再替换（委派上限依赖调用方当前权限，不能先删）
         List<SysGrant> after = new ArrayList<>();
         Set<String> keys = new HashSet<>();
         if (!CollectionUtils.isEmpty(grants)) {
@@ -164,6 +185,9 @@ public class GrantCommandService {
                 grant.setIsDeleted(Boolean.FALSE);
                 validate(grant);
                 grant.setTenantCode(resolveSubjectTenant(grant.getSubjectType(), grant.getSubjectId()));
+                if (tenantFilter != null && !tenantFilter.equals(grant.getTenantCode())) {
+                    throw new NwaySystemException(403, "不能操作其他租户的授权");
+                }
                 assertCanManage(grant.getTenantCode());
                 normalize(grant);
                 if (!keys.add(grantKey(grant))) {
@@ -171,13 +195,18 @@ public class GrantCommandService {
                             + "(" + grant.getSubjectType() + ":" + grant.getSubjectId()
                             + "/" + grant.getEffect() + ")");
                 }
-                grantDao.insertOrRevive(grant);
                 after.add(grant);
             }
         }
+        if (tenantFilter == null) {
+            grantDao.deleteByResource(appCode, resourceCode);
+        } else {
+            grantDao.deleteByResourceInTenant(appCode, resourceCode, tenantFilter);
+        }
+        after.forEach(grantDao::insertOrRevive);
         long version = versionService.bump();
-        writeChange("RESOURCE", resourceCode, before, after, reason, version);
-        cacheService.invalidateAll();
+        writeChange("RESOURCE", resourceCode, before, after, reason, version, null);
+        invalidationService.invalidateAfterCommit();
     }
 
     /**
@@ -188,14 +217,21 @@ public class GrantCommandService {
         if (StringUtils.isBlank(appCode) || StringUtils.isBlank(resourceCode)) {
             return 0;
         }
-        List<SysGrant> before = grantDao.queryByResource(appCode, resourceCode);
+        String tenantFilter = assertCanManageResourceGrants(appCode, resourceCode);
+        List<SysGrant> before = tenantFilter == null
+                ? grantDao.queryByResource(appCode, resourceCode)
+                : grantDao.queryByResourceInTenant(appCode, resourceCode, tenantFilter);
         if (before.isEmpty()) {
             return 0;
         }
-        grantDao.deleteByResource(appCode, resourceCode);
+        if (tenantFilter == null) {
+            grantDao.deleteByResource(appCode, resourceCode);
+        } else {
+            grantDao.deleteByResourceInTenant(appCode, resourceCode, tenantFilter);
+        }
         long version = versionService.bump();
-        writeChange("RESOURCE", resourceCode, before, null, reason, version);
-        cacheService.invalidateAll();
+        writeChange("RESOURCE", resourceCode, before, null, reason, version, null);
+        invalidationService.invalidateAfterCommit();
         return before.size();
     }
 
@@ -211,7 +247,10 @@ public class GrantCommandService {
                 || oldResourceCode.equals(newResourceCode)) {
             return;
         }
-        List<SysGrant> before = grantDao.queryByResource(appCode, oldResourceCode);
+        String tenantFilter = assertCanManageResourceGrants(appCode, oldResourceCode);
+        List<SysGrant> before = tenantFilter == null
+                ? grantDao.queryByResource(appCode, oldResourceCode)
+                : grantDao.queryByResourceInTenant(appCode, oldResourceCode, tenantFilter);
         if (before.isEmpty()) {
             return;
         }
@@ -235,8 +274,8 @@ public class GrantCommandService {
             after.add(target);
         }
         long version = versionService.bump();
-        writeChange("RESOURCE", oldResourceCode, before, after, reason, version);
-        cacheService.invalidateAll();
+        writeChange("RESOURCE", oldResourceCode, before, after, reason, version, null);
+        invalidationService.invalidateAfterCommit();
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -246,14 +285,21 @@ public class GrantCommandService {
             return;
         }
         assertCanManage(before.getTenantCode());
+        if (!before.isAllow() && !TenantUtil.isSuperAdmin()) {
+            throw new NwaySystemException(403, "DENY 授权仅超级管理员可操作");
+        }
         grantDao.deleteById(id);
         long version = versionService.bump();
-        writeChange(before.getSubjectType(), before.getSubjectId(), before, null, reason, version);
-        cacheService.invalidateAll();
+        writeChange(before.getSubjectType(), before.getSubjectId(), before, null, reason, version,
+                before.getTenantCode());
+        invalidationService.invalidateAfterCommit();
     }
 
     /**
-     * 回滚某次授权变更：把 before 快照重新应用（不支持跨主体回滚）。
+     * 回滚某次授权变更：按 before 快照精确恢复；before 为空时只撤销本次创建的授权。
+     * <p>
+     * 禁止按主体无差别清空（P0-01）：空快照回滚必须基于 afterJson 中的 ID/唯一键精确删除，
+     * 且严格校验目标租户归属。资源级变更不支持回滚。
      */
     @Transactional(rollbackFor = Exception.class)
     public void rollback(String changeId, String reason) {
@@ -261,25 +307,78 @@ public class GrantCommandService {
         if (change == null) {
             throw new NwaySystemException("变更记录不存在：" + changeId);
         }
+        if ("RESOURCE".equals(change.getTargetType())) {
+            throw new NwaySystemException("资源级变更不支持回滚，请使用资源授权替换接口");
+        }
+        String targetTenant = StringUtils.defaultIfBlank(change.getTargetTenantCode(),
+                targetScopeGuard.resolveSubjectTenant(change.getTargetType(), change.getTargetId()));
+        if (StringUtils.isBlank(targetTenant)) {
+            throw new NwaySystemException(404, "无法确定目标租户");
+        }
+        TenantUtil.assertAdminCanManageTenant(targetTenant);
+
         String before = change.getBeforeJson();
+        String after = change.getAfterJson();
         String rollbackReason = "rollback:" + (reason == null ? "" : reason);
-        if (before != null && before.trim().startsWith("[")) {
-            List<SysGrant> grants = JSON.parseArray(before, SysGrant.class);
+        if (StringUtils.isBlank(before) && StringUtils.isBlank(after)) {
+            throw new NwaySystemException("该变更没有可回滚快照");
+        }
+        if (StringUtils.isBlank(before)) {
+            revertCreatedGrants(change, targetTenant, rollbackReason);
+            return;
+        }
+        if (before.trim().startsWith("[")) {
             if (!"ROLE".equals(change.getTargetType())) {
                 throw new NwaySystemException("仅支持回滚角色级批量变更：" + changeId);
             }
+            List<SysGrant> grants = JSON.parseArray(before, SysGrant.class);
             replaceRoleGrants(change.getTargetId(), grants, rollbackReason);
             return;
         }
-        if (before == null || before.isBlank()) {
-            grantDao.deleteBySubject(change.getTargetType(), change.getTargetId());
-            long version = versionService.bump();
-            writeChange(change.getTargetType(), change.getTargetId(), null, null, rollbackReason, version);
-            cacheService.invalidateAll();
-            return;
+        restoreSnapshot(JSON.parseObject(before, SysGrant.class), targetTenant, rollbackReason);
+    }
+
+    /**
+     * 只撤销本次变更创建的授权：按快照 ID 定位，仍存在且唯一键/租户匹配才删除。
+     */
+    private void revertCreatedGrants(SysGrantChange change, String targetTenant, String reason) {
+        List<SysGrant> created = parseSnapshot(change.getAfterJson());
+        for (SysGrant snapshot : created) {
+            if (StringUtils.isBlank(snapshot.getId())) {
+                continue;
+            }
+            SysGrant current = grantDao.getById(snapshot.getId());
+            if (current == null || !targetTenant.equals(current.getTenantCode())) {
+                continue;
+            }
+            if (!sameGrantKey(current, snapshot)) {
+                continue;
+            }
+            grantDao.deleteById(current.getId());
         }
-        SysGrant snapshot = JSON.parseObject(before, SysGrant.class);
-        save(snapshot, rollbackReason);
+        long version = versionService.bump();
+        writeChange(change.getTargetType(), change.getTargetId(), null, null, reason, version, targetTenant);
+        invalidationService.invalidateAfterCommit();
+    }
+
+    /**
+     * 恢复单条快照：原 ID 行仍匹配时更新，否则清空 ID 重新创建，避免覆盖后来被复用的行。
+     */
+    private void restoreSnapshot(SysGrant snapshot, String targetTenant, String reason) {
+        if (snapshot == null) {
+            throw new NwaySystemException("变更快照格式非法");
+        }
+        if (StringUtils.isNotBlank(snapshot.getId())) {
+            SysGrant current = grantDao.getById(snapshot.getId());
+            if (current != null && targetTenant.equals(current.getTenantCode())
+                    && sameGrantKey(current, snapshot)) {
+                save(snapshot, reason);
+                return;
+            }
+            snapshot.setId(null);
+            snapshot.setVersion(null);
+        }
+        save(snapshot, reason);
     }
 
     /**
@@ -347,13 +446,38 @@ public class GrantCommandService {
         if (actions.isEmpty()) {
             throw new NwaySystemException("动作不能为空（全部动作请显式写 [\"*\"]）");
         }
-        if (!WILDCARD_RESOURCE.equals(grant.getResourceCode())
-                && !resourceDao.exists(grant.getAppCode(), grant.getResourceCode())) {
-            throw new NwaySystemException("资源不存在：" + grant.getAppCode() + ":" + grant.getResourceCode()
-                    + "，请先在资源登记台登记");
+        if (!WILDCARD_RESOURCE.equals(grant.getResourceCode())) {
+            SysResource resource = resourceDao.getByAppAndCode(grant.getAppCode(), grant.getResourceCode());
+            if (resource == null) {
+                throw new NwaySystemException("资源不存在：" + grant.getAppCode() + ":" + grant.getResourceCode()
+                        + "，请先在资源登记台登记");
+            }
+            assertActionsRegistered(resource, actions);
         }
+        // 授权上限：非超管只能转授自己拥有的动作与数据范围，不能写 * 资源/动作/DENY
+        delegationGuard.assertCanDelegate(grant);
         // 只告警不阻断：写类动作缺少 read 时提醒（避免“能改不能看”的误配）
         actionAdvisor.warnIfWriteWithoutRead(grant.getAppCode(), grant.getResourceCode(), grant.getActions());
+    }
+
+    /**
+     * 动作必须已在资源动作目录登记（资源尚未登记任何动作时放行，兼容历史菜单资源）。
+     */
+    private void assertActionsRegistered(SysResource resource, List<String> actions) {
+        List<SysResourceAction> registered = resourceDao.listActions(resource.getId());
+        if (CollectionUtils.isEmpty(registered)) {
+            return;
+        }
+        Set<String> allowed = new LinkedHashSet<>();
+        for (SysResourceAction action : registered) {
+            allowed.add(action.getAction());
+        }
+        for (String action : actions) {
+            if (!WILDCARD_ACTION.equals(action) && !allowed.contains(action)) {
+                throw new NwaySystemException("动作未登记：" + resource.getAppCode() + ":"
+                        + resource.getResourceCode() + ":" + action);
+            }
+        }
     }
 
     private void normalize(SysGrant grant) {
@@ -383,6 +507,16 @@ public class GrantCommandService {
                 + grant.getAppCode() + '\u0000' + grant.getResourceCode() + '\u0000' + grant.getEffect();
     }
 
+    /** 快照与当前行是否为同一授权（唯一键一致）。 */
+    private static boolean sameGrantKey(SysGrant current, SysGrant snapshot) {
+        return current != null && snapshot != null
+                && StringUtils.equals(current.getSubjectType(), snapshot.getSubjectType())
+                && StringUtils.equals(current.getSubjectId(), snapshot.getSubjectId())
+                && StringUtils.equals(current.getAppCode(), snapshot.getAppCode())
+                && StringUtils.equals(current.getResourceCode(), snapshot.getResourceCode())
+                && StringUtils.equals(current.getEffect(), snapshot.getEffect());
+    }
+
     private List<String> parseActions(String json) {
         if (json == null || json.isBlank()) {
             return List.of();
@@ -392,6 +526,22 @@ public class GrantCommandService {
             return list == null ? List.of() : list;
         } catch (RuntimeException e) {
             throw new NwaySystemException("动作必须是 JSON 字符串数组：" + json);
+        }
+    }
+
+    private List<SysGrant> parseSnapshot(String json) {
+        if (StringUtils.isBlank(json)) {
+            return List.of();
+        }
+        try {
+            if (json.trim().startsWith("[")) {
+                List<SysGrant> list = JSON.parseArray(json, SysGrant.class);
+                return list == null ? List.of() : list;
+            }
+            SysGrant single = JSON.parseObject(json, SysGrant.class);
+            return single == null ? List.of() : List.of(single);
+        } catch (RuntimeException e) {
+            throw new NwaySystemException("变更快照格式非法：" + e.getMessage());
         }
     }
 
@@ -434,8 +584,34 @@ public class GrantCommandService {
         TenantUtil.assertAdminCanManageTenant(tenantCode);
     }
 
+    /**
+     * 资源归属守卫：租户私有资源只允许归属租户管理员写（并按租户删除）；
+     * 平台/共享资源（含 {@code ai:*}）只有平台级管理员可写。
+     *
+     * @return 需要收敛的授权租户；null 表示全局（平台/共享资源）
+     */
+    private String assertCanManageResourceGrants(String appCode, String resourceCode) {
+        if (TenantUtil.isSuperAdmin()) {
+            return null;
+        }
+        SysResource resource = resourceDao.getByAppAndCode(appCode, resourceCode);
+        if (resource == null) {
+            throw new NwaySystemException("资源不存在：" + appCode + ":" + resourceCode);
+        }
+        if (SysResource.SCOPE_TENANT.equals(resource.getTenantScope())) {
+            TenantUtil.assertAdminCanManageTenant(resource.getOwnerTenantCode());
+            return resource.getOwnerTenantCode();
+        }
+        // PLATFORM / SHARED（含 ai:*）只有平台级管理员可写
+        if (!TenantUtil.isAdmin()
+                || !TenantUtil.currentAdminTenantCodes().contains(TenantUtil.PUBLIC_TENANT_CODE)) {
+            throw new NwaySystemException(403, "全局资源授权仅平台管理员可操作");
+        }
+        return null;
+    }
+
     private void writeChange(String targetType, String targetId, Object before, Object after,
-                             String reason, long version) {
+                             String reason, long version, String targetTenantCode) {
         SysGrantChange change = new SysGrantChange();
         change.setActorId(LoginUserContext.current() != null
                 ? LoginUserContext.current().getEmployeeId() : TenantUtil.SYSTEM_EMPLOYEE_ID);
@@ -443,6 +619,7 @@ public class GrantCommandService {
         change.setReason(reason);
         change.setTargetType(targetType);
         change.setTargetId(targetId);
+        change.setTargetTenantCode(targetTenantCode);
         change.setBeforeJson(before == null ? null : JSON.toJSONString(before));
         change.setAfterJson(after == null ? null : JSON.toJSONString(after));
         change.setAuthzVersion(version);

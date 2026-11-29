@@ -38,15 +38,24 @@ public class MyBatisAuthzInterceptor implements Interceptor {
 
     private static final Logger log = LoggerFactory.getLogger(MyBatisAuthzInterceptor.class);
 
+    private static final String DENY = "1 = 0";
+
     private final AuthzBundleClient client;
     private final SubjectResolver subjectResolver;
     private final Map<String, String> mapperResources;
+    private final boolean failOnMissingSubject;
 
     public MyBatisAuthzInterceptor(AuthzBundleClient client, SubjectResolver subjectResolver,
                                    Map<String, String> mapperResources) {
+        this(client, subjectResolver, mapperResources, true);
+    }
+
+    public MyBatisAuthzInterceptor(AuthzBundleClient client, SubjectResolver subjectResolver,
+                                   Map<String, String> mapperResources, boolean failOnMissingSubject) {
         this.client = client;
         this.subjectResolver = subjectResolver;
         this.mapperResources = mapperResources == null ? Map.of() : Map.copyOf(mapperResources);
+        this.failOnMissingSubject = failOnMissingSubject;
     }
 
     @Override
@@ -54,27 +63,45 @@ public class MyBatisAuthzInterceptor implements Interceptor {
         StatementHandler handler = (StatementHandler) invocation.getTarget();
         MetaObject meta = SystemMetaObject.forObject(handler);
         MappedStatement statement = (MappedStatement) meta.getValue("delegate.mappedStatement");
-        String resource = mapperResources.get(statement.getId());
-        if (resource == null) {
+        String binding = mapperResources.get(statement.getId());
+        if (binding == null) {
             return invocation.proceed();
         }
-        String employeeId = subjectResolver.resolveEmployeeId();
-        if (employeeId == null || employeeId.isBlank()) {
-            return invocation.proceed();
+        // 支持 resource#action：按动作取数据谓词（view=ALL、edit=SELF 等）
+        String resource = binding;
+        String action = null;
+        int hash = binding.indexOf('#');
+        if (hash > 0) {
+            resource = binding.substring(0, hash);
+            action = binding.substring(hash + 1);
         }
         BoundSql boundSql = handler.getBoundSql();
+        String employeeId = subjectResolver.resolveEmployeeId();
+        if (employeeId == null || employeeId.isBlank()) {
+            if (failOnMissingSubject) {
+                // 无主体不得放行：追加恒假条件（P1-11）
+                appendWhere(boundSql, DENY);
+                log.warn("MyBatis 数据权限无主体，已注入 1=0：statement={}, resource={}",
+                        statement.getId(), resource);
+            }
+            return invocation.proceed();
+        }
         PredicateSqlBuilder.MyBatisWhere where = PredicateSqlBuilder.toMybatis(
-                client.predicates(employeeId, resource),
+                client.predicates(employeeId, resource, action),
                 PredicateSqlBuilder.FieldMapping.DEFAULT, "authz");
         if (where == null) {
             return invocation.proceed();
         }
         where.params().forEach(boundSql::setAdditionalParameter);
+        appendWhere(boundSql, where.sql());
+        log.debug("MyBatis 数据权限已注入：statement={}, resource={}, action={}, employee={}",
+                statement.getId(), resource, action, employeeId);
+        return invocation.proceed();
+    }
+
+    private static void appendWhere(BoundSql boundSql, String condition) {
         String original = boundSql.getSql();
         String joiner = original.toLowerCase().contains(" where ") ? " AND " : " WHERE ";
-        SystemMetaObject.forObject(boundSql).setValue("sql", original + joiner + where.sql());
-        log.debug("MyBatis 数据权限已注入：statement={}, resource={}, employee={}",
-                statement.getId(), resource, employeeId);
-        return invocation.proceed();
+        SystemMetaObject.forObject(boundSql).setValue("sql", original + joiner + condition);
     }
 }

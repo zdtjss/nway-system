@@ -99,10 +99,19 @@ public class OpenUserController {
 
     /**
      * 验证用户 Token 是否有效。
+     * <p>
+     * 复用登录服务的完整校验（验签 + 开放 Token 拒绝 + 禁用 + Token 版本 + 租户生命周期）；
+     * 成功结构保持 {@code {"valid": true}}，失败时追加 {@code reason} 便于调用方定位。
      */
     @PostMapping("validateToken")
     public Result<Map<String, Object>> validateToken(@RequestParam String token) {
-        boolean valid = loginService.validateToken(token);
-        return Result.ok(Map.of("valid", valid));
+        LoginService.TokenValidation validation = loginService.validateTokenFully(token);
+        if (validation.valid()) {
+            return Result.ok(Map.of("valid", true));
+        }
+        Map<String, Object> data = new java.util.LinkedHashMap<>();
+        data.put("valid", false);
+        data.put("reason", validation.reason());
+        return Result.ok(data);
     }
 }

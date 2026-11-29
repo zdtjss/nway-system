@@ -28,6 +28,11 @@ export function getById(id: string): Promise<Result<UserDto>> {
   return get('/user/getById', { id })
 }
 
+/** 编辑回显：要求 edit 权限与数据范围，返回未脱敏数据 */
+export function getByIdForEdit(id: string): Promise<Result<UserDto>> {
+  return get('/user/getByIdForEdit', { id })
+}
+
 export function queryPage(params: UserQuery): Promise<Result<PageVo<UserDto>>> {
   return get('/user/queryPage', params)
 }

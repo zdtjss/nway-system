@@ -33,8 +33,7 @@ import java.util.concurrent.TimeUnit;
  *   <li>L3 数据库回源（Redis miss 时）</li>
  * </ol>
  * <p>
- * 与 {@link PolicyCacheManager} 保持一致的降级语义：
- * Redis 不可用时自动降级到 L1 → DB，保证服务可用；
+ * 降级语义：Redis 不可用时自动降级到 L1 → DB，保证服务可用；
  * 失效失败的请求进入 {@link CacheEvictRetryQueue} 补偿，最坏收敛时间为 L2 TTL。
  * </p>
  */

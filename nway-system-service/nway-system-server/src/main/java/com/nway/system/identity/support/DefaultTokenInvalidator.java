@@ -2,7 +2,6 @@ package com.nway.system.identity.support;
 
 import com.nway.system.identity.service.TokenVersionPubSubService;
 import com.nway.system.identity.service.UserStatusCache;
-import com.nway.system.authorization.service.policy.PolicyCacheManager;
 import com.nway.system.identity.dao.UserDao;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
@@ -14,7 +13,6 @@ import org.springframework.stereotype.Component;
  * <ul>
  *   <li>自增数据库 token_version</li>
  *   <li>清除版本号缓存（迫使拦截器从 DB 加载新版本号）</li>
- *   <li>清除权限缓存</li>
  *   <li>通过 Redis Pub/Sub 广播版本号变更（ACTION_LOGOUT），各实例立即刷新本地缓存</li>
  * </ul>
  * <p>
@@ -30,9 +28,6 @@ import org.springframework.stereotype.Component;
 public class DefaultTokenInvalidator implements TokenInvalidator {
 
     @Autowired
-    private PolicyCacheManager policyCacheManager;
-
-    @Autowired
     private UserStatusCache userStatusCache;
 
     @Autowired
@@ -46,8 +41,7 @@ public class DefaultTokenInvalidator implements TokenInvalidator {
         // 自增 token 版本号，使所有已签发 JWT 失效
         userDao.incrementTokenVersion(employeeId);
         userStatusCache.evictTokenVersion(employeeId);
-        // 清除权限缓存（不标记禁用：强制下线 ≠ 禁用账号）
-        policyCacheManager.evict(employeeId);
+        // 仅撤销 Token/用户状态；授权缓存的失效由授权变更路径负责，不在强制下线时清空
         // 广播版本号变更（下线语义），各实例立即失效本地 token version 缓存
         tokenVersionPubSubService.publishVersionChange(employeeId, TokenVersionPubSubService.ACTION_LOGOUT);
     }

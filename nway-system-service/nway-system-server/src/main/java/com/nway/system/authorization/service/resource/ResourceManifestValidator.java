@@ -73,6 +73,14 @@ public class ResourceManifestValidator implements ApplicationRunner {
                 problems.add("仍使用历史 URL 映射: " + entry.pattern() + " → "
                         + entry.appCode() + ":" + entry.resourceCode());
             }
+            if (entry.source() == ResourceManifest.Source.ANNOTATION) {
+                for (String action : entry.actions()) {
+                    if (!ActionVocabulary.isAllowed(action)) {
+                        problems.add("注解声明了词表外的动作: " + entry.pattern() + " → "
+                                + entry.appCode() + ":" + entry.resourceCode() + ":" + action);
+                    }
+                }
+            }
         }
         problems.addAll(checkAgainstCatalog(manifest));
 

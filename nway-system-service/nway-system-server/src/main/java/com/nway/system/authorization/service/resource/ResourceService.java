@@ -42,18 +42,6 @@ public class ResourceService {
     private static final Pattern RESOURCE_CODE_PATTERN =
             Pattern.compile("^[A-Za-z][A-Za-z0-9_:.\\-]{0,49}$");
 
-    /**
-     * 受控动作词表（过渡期取平台与 wform 的并集，S2 收敛为唯一词表）。
-     */
-    private static final Set<String> ALLOWED_ACTIONS = Set.of(
-            "view", "read", "create", "edit", "write", "delete",
-            "export", "import", "approve", "execute", "design", "publish",
-            "reset", "grant", "revoke");
-
-    /** 高危动作：管理端需要显式确认，策略页面应给出风险提示 */
-    private static final Set<String> HIGH_RISK_ACTIONS = Set.of(
-            "delete", "reset", "grant", "revoke", "export");
-
     private final ResourceDao resourceDao;
     private final ResourceManifestProvider manifestProvider;
 
@@ -118,6 +106,15 @@ public class ResourceService {
             throw new NwaySystemException("资源不存在：" + request.getId());
         }
 
+        // 先按数据库中的原资源校验可见性与管理权，再允许任何字段变更（P1-01）：
+        // 否则先改写 tenantScope/ownerTenantCode 再校验，会把平台资源"变成"本租户资源后放行。
+        if (existing != null) {
+            if (!isVisible(existing)) {
+                throw new NwaySystemException("资源不存在或无权查看");
+            }
+            assertCanManage(existing);
+        }
+
         SysResource resource = existing != null ? existing : new SysResource();
         if (existing != null) {
             // 身份字段不可变：改 app/resource_code 会让存量策略、菜单、开放 scope 全部脱节
@@ -134,9 +131,15 @@ public class ResourceService {
         if (!Set.of(SysResource.SCOPE_PLATFORM, SysResource.SCOPE_SHARED, SysResource.SCOPE_TENANT).contains(scope)) {
             throw new NwaySystemException("不支持的资源作用域：" + scope);
         }
+        String owner = resolveOwnerTenant(request, scope, existing);
+        if (existing != null) {
+            assertCanChangeScope(existing, scope, owner);
+        }
         resource.setTenantScope(scope);
-        resource.setOwnerTenantCode(resolveOwnerTenant(request, scope, resource));
-        assertCanManage(resource);
+        resource.setOwnerTenantCode(owner);
+        if (existing == null) {
+            assertCanManage(resource);
+        }
 
         resource.setName(StringUtils.defaultIfBlank(request.getName(),
                 StringUtils.defaultIfBlank(resource.getName(), code)));
@@ -168,8 +171,8 @@ public class ResourceService {
     @Transactional(rollbackFor = Exception.class)
     public void deprecate(String id) {
         SysResource resource = resourceDao.getById(id);
-        if (resource == null) {
-            throw new NwaySystemException("资源不存在");
+        if (resource == null || !isVisible(resource)) {
+            throw new NwaySystemException("资源不存在或无权查看");
         }
         assertCanManage(resource);
         resource.setStatus(SysResource.STATUS_DEPRECATED);
@@ -182,8 +185,9 @@ public class ResourceService {
      */
     public CoverageReport coverage() {
         ResourceManifest manifest = manifestProvider.get();
+        List<ResourceManifest.Entry> entries = manifest.distinctEntries();
         Set<String> resources = new LinkedHashSet<>();
-        for (ResourceManifest.Entry entry : manifest.entries()) {
+        for (ResourceManifest.Entry entry : entries) {
             if (entry.resourceCode() != null) {
                 resources.add(entry.appCode() + ":" + entry.resourceCode());
             }
@@ -205,7 +209,7 @@ public class ResourceService {
                                 .collect(Collectors.toCollection(LinkedHashSet::new))));
 
         List<CoverageItem> items = new ArrayList<>();
-        for (ResourceManifest.Entry entry : manifest.entries()) {
+        for (ResourceManifest.Entry entry : entries) {
             String key = entry.resourceCode() == null ? null : entry.appCode() + ":" + entry.resourceCode();
             SysResource resource = key == null ? null : dbResources.get(key);
             List<String> missingActions = List.of();
@@ -218,7 +222,7 @@ public class ResourceService {
                     resource != null, resource == null ? List.of() : missingActions));
         }
         return new CoverageReport(
-                manifest.entries().size(),
+                entries.size(),
                 (int) manifest.count(ResourceManifest.Source.ANNOTATION),
                 (int) manifest.count(ResourceManifest.Source.LEGACY),
                 (int) manifest.count(ResourceManifest.Source.UNCOVERED),
@@ -240,8 +244,9 @@ public class ResourceService {
                 throw new NwaySystemException("动作不能为空");
             }
             String action = item.getAction().trim().toLowerCase(Locale.ROOT);
-            if (!ALLOWED_ACTIONS.contains(action)) {
-                throw new NwaySystemException("不支持的动作：" + action + "，允许值 " + ALLOWED_ACTIONS);
+            if (!ActionVocabulary.isAllowed(action)) {
+                throw new NwaySystemException("不支持的动作：" + action
+                        + "，允许值 " + ActionVocabulary.ALLOWED_ACTIONS);
             }
             if (!seen.add(action)) {
                 continue;
@@ -250,8 +255,7 @@ public class ResourceService {
             row.setResourceId(resourceId);
             row.setAction(action);
             row.setLabel(StringUtils.defaultIfBlank(item.getLabel(), action));
-            row.setRiskLevel(HIGH_RISK_ACTIONS.contains(action)
-                    ? SysResourceAction.RISK_HIGH : SysResourceAction.RISK_LOW);
+            row.setRiskLevel(ActionVocabulary.riskLevelOf(action));
             row.setSort(sort++);
             rows.add(row);
         }
@@ -271,7 +275,25 @@ public class ResourceService {
         if (SysResource.SCOPE_PLATFORM.equals(scope)) {
             return TenantUtil.DEFAULT_TENANT_CODE;
         }
-        String requested = StringUtils.firstNonBlank(request.getOwnerTenantCode(), existing.getOwnerTenantCode());
+        if (SysResource.SCOPE_SHARED.equals(scope) && existing == null
+                && StringUtils.isBlank(request.getOwnerTenantCode())) {
+            // 共享资源的归属必须是 public，否则租户管理员可以把自有资源"共享"出去
+            return TenantUtil.PUBLIC_TENANT_CODE;
+        }
+        if (existing != null) {
+            String existingOwner = existing.getOwnerTenantCode();
+            String requestedOwner = request.getOwnerTenantCode();
+            // 非超管不得通过请求覆盖归属租户：owner 变更属于独立高风险动作
+            if (!TenantUtil.isSuperAdmin() && StringUtils.isNotBlank(requestedOwner)
+                    && !StringUtils.equals(requestedOwner, existingOwner)) {
+                throw new NwaySystemException(403, "资源归属租户不可修改");
+            }
+            if (StringUtils.isNotBlank(existingOwner)) {
+                return existingOwner;
+            }
+        }
+        String requested = StringUtils.firstNonBlank(request.getOwnerTenantCode(),
+                existing == null ? null : existing.getOwnerTenantCode());
         if (StringUtils.isNotBlank(requested)) {
             return requested;
         }
@@ -280,6 +302,21 @@ public class ResourceService {
             throw new NwaySystemException("无法确定资源归属租户，请显式指定 ownerTenantCode");
         }
         return current;
+    }
+
+    /**
+     * 作用域/归属变更守卫：过渡期仅超级管理员可变更。
+     * 普通管理员的日常编辑（名称/描述/动作）不触发本校验。
+     */
+    private void assertCanChangeScope(SysResource existing, String newScope, String newOwner) {
+        if (TenantUtil.isSuperAdmin()) {
+            return;
+        }
+        boolean scopeChanged = !StringUtils.equals(existing.getTenantScope(), newScope);
+        boolean ownerChanged = !StringUtils.equals(existing.getOwnerTenantCode(), newOwner);
+        if (scopeChanged || ownerChanged) {
+            throw new NwaySystemException(403, "资源作用域/归属变更仅超级管理员可操作");
+        }
     }
 
     private void assertCanManage(SysResource resource) {

@@ -4,15 +4,18 @@ import org.springframework.util.AntPathMatcher;
 
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
+import java.util.Set;
 
 /**
  * 接口资源清单（启动时由 {@link ResourceManifestProvider} 构建）。
  * <p>
- * 每一项描述「一个 Controller 映射模板」需要哪个资源以及可选的动作集合；
- * 运行期由权限拦截器据此判定，不再按 URL 前缀硬编码推断。
+ * 每一项描述「一个 Controller 映射模板 + HTTP 方法」需要哪个资源以及可选的动作集合；
+ * 同一路径的 GET/POST 可以要求不同动作（如 GET→view、POST→create/edit）。
  */
 public final class ResourceManifest {
 
@@ -27,12 +30,34 @@ public final class ResourceManifest {
      * @param resourceCode 资源标识；未覆盖时为 null
      * @param actions      可接受的动作集合（命中任一即放行）；空集合表示 fail-closed
      * @param source       声明来源
+     * @param methods      适用的 HTTP 方法集合；{@code *} 表示任意方法
      */
     public record Entry(String pattern, String appCode, String resourceCode,
-                        List<String> actions, Source source) {
+                        List<String> actions, Source source, Set<String> methods) {
+
+        /** 兼容旧构造：默认任意方法。 */
+        public Entry(String pattern, String appCode, String resourceCode,
+                     List<String> actions, Source source) {
+            this(pattern, appCode, resourceCode, actions, source, Set.of("*"));
+        }
 
         public boolean covered() {
             return source != Source.UNCOVERED && resourceCode != null;
+        }
+
+        /** 方法匹配：精确方法 → 通配 → HEAD 回退 GET。 */
+        public boolean matchesMethod(String httpMethod) {
+            if (methods == null || methods.isEmpty() || methods.contains("*")) {
+                return true;
+            }
+            if (httpMethod == null || httpMethod.isBlank()) {
+                return true;
+            }
+            String method = httpMethod.toUpperCase(Locale.ROOT);
+            if (methods.contains(method)) {
+                return true;
+            }
+            return "HEAD".equals(method) && methods.contains("GET");
         }
     }
 
@@ -52,20 +77,54 @@ public final class ResourceManifest {
             if (entry.pattern().contains("{") || entry.pattern().contains("*")) {
                 patternList.add(new PatternEntry(entry.pattern(), entry));
             } else {
-                exactMap.put(entry.pattern(), entry);
+                Set<String> methods = entry.methods() == null || entry.methods().isEmpty()
+                        ? Set.of("*") : entry.methods();
+                for (String method : methods) {
+                    exactMap.put(method.toUpperCase(Locale.ROOT) + " " + entry.pattern(), entry);
+                }
             }
         }
         this.exact = Map.copyOf(exactMap);
         this.patterns = List.copyOf(patternList);
     }
 
-    /** 按请求路径解析资源；无匹配返回 empty（调用方按 fail-closed 拒绝）。 */
+    /** 按请求路径解析资源（不区分方法）。 */
     public Optional<Entry> resolve(String servletPath) {
-        Entry direct = exact.get(servletPath);
-        if (direct != null) {
-            return Optional.of(direct);
+        return resolve(servletPath, null);
+    }
+
+    /** 按请求路径 + HTTP 方法解析资源；无匹配返回 empty（调用方按 fail-closed 拒绝）。 */
+    public Optional<Entry> resolve(String servletPath, String httpMethod) {
+        String method = httpMethod == null || httpMethod.isBlank()
+                ? null : httpMethod.toUpperCase(Locale.ROOT);
+        if (method != null) {
+            Entry direct = exact.get(method + " " + servletPath);
+            if (direct != null) {
+                return Optional.of(direct);
+            }
+        }
+        Entry wildcard = exact.get("* " + servletPath);
+        if (wildcard != null) {
+            return Optional.of(wildcard);
+        }
+        if ("HEAD".equals(method)) {
+            Entry fallback = exact.get("GET " + servletPath);
+            if (fallback != null) {
+                return Optional.of(fallback);
+            }
+        }
+        // 未指定方法（兼容旧调用）：匹配该路径任意已声明方法的条目
+        if (method == null) {
+            for (Entry candidate : exact.values()) {
+                if (candidate.pattern().equals(servletPath)) {
+                    return Optional.of(candidate);
+                }
+            }
         }
         for (PatternEntry pattern : patterns) {
+            if (!pattern.entry().matchesMethod(method)) {
+                continue;
+            }
             if (matcher.match(pattern.pattern(), servletPath)) {
                 return Optional.of(pattern.entry());
             }
@@ -77,13 +136,27 @@ public final class ResourceManifest {
         return entries;
     }
 
+    /**
+     * 去重后的条目：同一 app+resource+actions 只保留一次，避免按方法拆分后覆盖率统计膨胀。
+     */
+    public List<Entry> distinctEntries() {
+        Map<String, Entry> distinct = new LinkedHashMap<>();
+        for (Entry entry : entries) {
+            String key = entry.appCode() + "|" + entry.resourceCode() + "|"
+                    + entry.actions() + "|" + entry.source();
+            distinct.putIfAbsent(key, entry);
+        }
+        return List.copyOf(new LinkedHashSet<>(distinct.values()));
+    }
+
     public long count(Source source) {
-        return entries.stream().filter(e -> e.source() == source).count();
+        return distinctEntries().stream().filter(e -> e.source() == source).count();
     }
 
     /** 注解声明覆盖率（已注解 / 需要授权的映射总数）。 */
     public double annotationCoverage() {
-        long declared = entries.stream().filter(e -> e.source() != Source.PUBLIC).count();
+        List<Entry> distinct = distinctEntries();
+        long declared = distinct.stream().filter(e -> e.source() != Source.PUBLIC).count();
         if (declared == 0) {
             return 1.0;
         }

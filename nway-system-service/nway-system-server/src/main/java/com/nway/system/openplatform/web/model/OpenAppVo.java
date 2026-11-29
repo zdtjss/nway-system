@@ -34,6 +34,9 @@ public class OpenAppVo {
 
     private String dataScopeDeptIds;
 
+    /** SSO 回调地址白名单（JSON 数组） */
+    private String ssoRedirectUris;
+
     private Integer rateLimit;
 
     private Integer dailyLimit;

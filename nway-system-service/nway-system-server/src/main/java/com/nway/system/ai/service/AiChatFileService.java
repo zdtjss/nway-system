@@ -4,6 +4,8 @@ import com.nway.system.common.tenant.TenantUtil;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.nway.system.ai.web.model.AiFileVo;
 import com.nway.system.ai.domain.AiUserContext;
+import com.nway.system.authorization.service.grant.AuthorizationGuard;
+import com.nway.system.common.security.LoginUserContext;
 import com.nway.system.file.domain.FileContent;
 import com.nway.system.file.service.FileService;
 import com.nway.system.common.exception.NwaySystemException;
@@ -37,6 +39,7 @@ import org.apache.poi.xslf.usermodel.XSLFTextShape;
 import org.apache.poi.xssf.usermodel.XSSFWorkbook;
 import org.apache.poi.xwpf.extractor.XWPFWordExtractor;
 import org.apache.poi.xwpf.usermodel.XWPFDocument;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.web.multipart.MultipartFile;
 
@@ -70,6 +73,12 @@ public class AiChatFileService {
     private static final Set<String> IMAGE_EXTENSIONS = Set.of("jpg", "jpeg", "png", "gif", "webp", "bmp");
 
     private final FileService fileService;
+    private final AiAuditService aiAuditService;
+    private final AuthorizationGuard authorizationGuard;
+
+    /** 管理员跨用户读取附件：默认关闭，开启后仍须持有 ai_chat:read_any */
+    @Value("${nway.ai.file.admin-cross-user-read:false}")
+    private boolean adminCrossUserRead;
 
     private final com.github.benmanes.caffeine.cache.Cache<String, String> textCache =
             Caffeine.newBuilder().maximumSize(500).expireAfterWrite(Duration.ofMinutes(30)).build();
@@ -77,8 +86,11 @@ public class AiChatFileService {
     /** 已随消息发送的文件不可删除 */
     private final Set<String> sentFiles = ConcurrentHashMap.newKeySet();
 
-    public AiChatFileService(FileService fileService) {
+    public AiChatFileService(FileService fileService, AiAuditService aiAuditService,
+                             AuthorizationGuard authorizationGuard) {
         this.fileService = fileService;
+        this.aiAuditService = aiAuditService;
+        this.authorizationGuard = authorizationGuard;
     }
 
     public AiFileVo upload(MultipartFile file) {
@@ -150,9 +162,29 @@ public class AiChatFileService {
         if (meta == null) {
             throw new NwaySystemException("附件不存在或无权访问");
         }
-        if (user != null && !user.isAdmin() && !user.isSuperAdmin()
-                && !Strings.CS.equals(meta.getCreatorId(), user.getEmployeeId())) {
-            throw new NwaySystemException("附件不存在或无权访问");
+        boolean creator = user != null && Strings.CS.equals(meta.getCreatorId(), user.getEmployeeId());
+        boolean superAdmin = user != null && user.isSuperAdmin();
+        // 管理员跨用户读取默认拒绝：必须显式开启配置，且持有独立的 ai_chat:read_any 动作
+        boolean adminCrossRead = false;
+        if (!creator && !superAdmin && user != null && user.isAdmin() && adminCrossUserRead) {
+            // 工具可能在 reactor 线程执行，无登录上下文时不能借“内部调用放行”放大权限
+            if (LoginUserContext.current() == null) {
+                throw new NwaySystemException(403, "附件不存在或无权访问");
+            }
+            authorizationGuard.assertAllowed(AiPermissionService.APP_CODE, "ai_chat", "read_any");
+            adminCrossRead = true;
+        }
+        if (!creator && !superAdmin && !adminCrossRead) {
+            if (user != null && (user.isAdmin() || user.isSuperAdmin())) {
+                aiAuditService.recordFileAccess(user, fileId, meta.getCreatorId(),
+                        user.getConversationId(), "cross-user-read", false);
+            }
+            throw new NwaySystemException(403, "附件不存在或无权访问");
+        }
+        if (!creator && (superAdmin || adminCrossRead)) {
+            // 破窗/显式授权均留痕：操作人、文件、创建者、会话、用途与结果
+            aiAuditService.recordFileAccess(user, fileId, meta.getCreatorId(),
+                    user.getConversationId(), "cross-user-read", true);
         }
         return meta;
     }

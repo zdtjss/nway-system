@@ -5,6 +5,8 @@ import com.nway.spring.jdbc.annotation.Table;
 import com.nway.spring.jdbc.annotation.enums.ColumnType;
 import com.nway.spring.jdbc.sql.LogicFieldStrategy;
 import com.nway.spring.jdbc.sql.fill.StringIdStrategy;
+import com.nway.system.common.persistence.TenantCodeStrategy;
+import com.nway.system.common.persistence.TenantPermissionStrategy;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -33,6 +35,18 @@ public class SysGrantTemplate {
 
     /** ACTIVE/DISABLED */
     private String status;
+
+    /**
+     * 模板归属租户：{@code public} 表示平台级模板，其余表示租户模板。
+     * <p>
+     * 写入时显式赋值；fill 仅兜底当前租户。读隔离按本列自动过滤：
+     * 平台模板（public）对所有租户可见，租户模板仅归属租户可见。
+     */
+    @Column(fillStrategy = TenantCodeStrategy.class, permissionStrategy = TenantPermissionStrategy.class)
+    private String ownerTenantCode;
+
+    /** PLATFORM/TENANT */
+    private String tenantScope;
 
     private String creatorId;
 

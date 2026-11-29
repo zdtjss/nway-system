@@ -3,6 +3,6 @@ server:
 
 nway:
   authz:
-    platform-url: http://localhost:8081/nway-system
+    platform-url: https://nway.example.com/nway-system
     app-code: order-system
     app-secret: ${NWAY_APP_SECRET:}

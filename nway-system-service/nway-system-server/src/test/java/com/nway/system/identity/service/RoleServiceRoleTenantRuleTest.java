@@ -46,6 +46,8 @@ class RoleServiceRoleTenantRuleTest {
     private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
     private final com.nway.system.authorization.service.policy.PolicyService policyService =
             mock(com.nway.system.authorization.service.policy.PolicyService.class);
+    private final com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard =
+            mock(com.nway.system.authorization.service.grant.AuthorizationGuard.class);
 
     private RoleService service;
 
@@ -56,6 +58,7 @@ class RoleServiceRoleTenantRuleTest {
         ReflectionTestUtils.setField(service, "appDao", appDao);
         ReflectionTestUtils.setField(service, "eventPublisher", eventPublisher);
         ReflectionTestUtils.setField(service, "policyService", policyService);
+        ReflectionTestUtils.setField(service, "authorizationGuard", authorizationGuard);
         // 真实环境由 nway-jdbc 的 StringIdStrategy 在 insert 时回填主键，mock 需自行补齐，
         // 否则 save() 里 Map.of("roleId", role.getId()) 会因 null 值抛 NPE
         doAnswer(invocation -> {

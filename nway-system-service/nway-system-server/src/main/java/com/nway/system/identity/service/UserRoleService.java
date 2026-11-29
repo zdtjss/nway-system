@@ -1,7 +1,6 @@
 package com.nway.system.identity.service;
 
 import com.google.common.collect.Lists;
-import com.nway.system.authorization.service.policy.PolicyCacheManager;
 import com.nway.system.identity.web.model.RoleUserDto;
 import com.nway.system.identity.web.model.RoleUserSaveDto;
 import com.nway.system.identity.web.model.UserRoleDto;
@@ -9,6 +8,10 @@ import com.nway.system.identity.web.model.UserRoleSaveDto;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.LoginUserContext;
 import com.nway.system.common.tenant.TenantUtil;
+import com.nway.system.authorization.dao.GrantDao;
+import com.nway.system.authorization.entity.SysGrant;
+import com.nway.system.authorization.service.grant.AuthorizationGuard;
+import com.nway.system.authorization.service.grant.GrantDelegationGuard;
 import com.nway.system.identity.dao.RoleDao;
 import com.nway.system.identity.dao.UserRoleDao;
 import com.nway.system.identity.entity.Role;
@@ -36,7 +39,13 @@ public class UserRoleService {
     @Autowired
     private UserDao userDao;
     @Autowired
-    private PolicyCacheManager policyCacheManager;
+    private com.nway.system.authorization.service.grant.AuthzCacheInvalidationService cacheInvalidationService;
+    @Autowired
+    private AuthorizationGuard authorizationGuard;
+    @Autowired
+    private GrantDelegationGuard grantDelegationGuard;
+    @Autowired
+    private GrantDao grantDao;
 
     /**
      * 保存用户角色关系（按管理员可管理租户范围分区操作）。
@@ -56,6 +65,8 @@ public class UserRoleService {
             throw new NwaySystemException("用户不存在");
         }
         TenantUtil.assertAdminCanManageTenant(targetUser.getTenantCode());
+        // 角色绑定是独立动作：仅有 role:edit 不能自行绑定角色（M-02）
+        authorizationGuard.assertAllowed("nway-system", "role", "assign");
 
         // 校验所有目标角色在管理员可管理租户范围内
         List<String> newRoleIds = userRoleSaveDto.getRoleIds();
@@ -72,6 +83,7 @@ public class UserRoleService {
                         && !Objects.equals(role.getTenantCode(), targetUser.getTenantCode())) {
                     throw new NwaySystemException("角色 " + role.getRoleName() + " 与用户不属于同一租户，不能绑定");
                 }
+                assertRoleAssignable(role);
             }
         }
 
@@ -84,11 +96,9 @@ public class UserRoleService {
             }
         }
 
-        // 新增本次指定的角色绑定
+        // 新增本次指定的角色绑定：tenant_code 记录绑定归属租户（= 用户租户），
+        // 角色所属租户仍通过 role_id 关联 sys_role 获取
         if (!CollectionUtils.isEmpty(newRoleIds)) {
-            // 构建角色id→tenantCode映射，用于填充冗余字段
-            Map<String, String> roleIdTenantMap = roleDao.queryByIds(newRoleIds).stream()
-                    .collect(Collectors.toMap(Role::getId, r -> r.getTenantCode() != null ? r.getTenantCode() : ""));
             List<UserRole> userRoleList = new ArrayList<>();
             String operator = currentOperatorId();
             LocalDateTime now = LocalDateTime.now();
@@ -96,14 +106,14 @@ public class UserRoleService {
                 UserRole userRole = new UserRole();
                 userRole.setEmployeeId(employeeId);
                 userRole.setRoleId(roleId);
-                userRole.setTenantCode(roleIdTenantMap.get(roleId));
+                userRole.setTenantCode(targetUser.getTenantCode());
                 fillAudit(userRole, operator, now);
                 userRoleList.add(userRole);
             }
             userRoleDao.insertBatch(userRoleList);
         }
-        // 绑定关系变更后失效该用户的合并策略缓存（事务提交后），否则最长 10 分钟仍按旧角色判定
-        policyCacheManager.evictAfterCommit(employeeId);
+        // 绑定关系变更后递增版本并在提交后失效授权/合并策略缓存（P1-07）
+        cacheInvalidationService.onBindingChanged(List.of(employeeId));
     }
 
     /**
@@ -123,8 +133,11 @@ public class UserRoleService {
             throw new NwaySystemException("角色不存在");
         }
         TenantUtil.assertAdminCanReferenceTenantResource(role.getTenantCode());
+        authorizationGuard.assertAllowed("nway-system", "role", "assign");
+        assertRoleAssignable(role);
 
         // 校验所有目标用户在管理员可管理租户范围内且与角色同租户（public 角色可绑定任意租户用户）
+        Map<String, String> userTenantMap = new HashMap<>();
         if (!CollectionUtils.isEmpty(dto.getEmployeeIds())) {
             List<User> users = userDao.getByEmpids(dto.getEmployeeIds());
             for (User user : users) {
@@ -133,34 +146,42 @@ public class UserRoleService {
                         && !Objects.equals(user.getTenantCode(), role.getTenantCode())) {
                     throw new NwaySystemException("用户 " + user.getRealName() + " 与角色不属于同一租户，不能绑定");
                 }
+                userTenantMap.put(user.getEmployeeId(), user.getTenantCode());
             }
         }
 
-        // 全量替换该角色下的用户（角色维度操作，不涉及跨租户问题）
-        // 先记录变更前用户，保证“被移除”的用户也会失效缓存
+        // 全量替换该角色下的用户：只解绑调用方可管理的用户，避免公共共享角色被跨租户清空
         Set<String> affected = new HashSet<>();
         for (UserRole ur : userRoleDao.queryByRole(List.of(dto.getRoleId()))) {
-            affected.add(ur.getEmployeeId());
+            if (canManageBinding(ur.getEmployeeId())) {
+                userRoleDao.deleteById(ur.getId());
+                affected.add(ur.getEmployeeId());
+            }
         }
-        userRoleDao.deleteByRole(dto.getRoleId());
         if (CollectionUtils.isEmpty(dto.getEmployeeIds())) {
-            affected.forEach(policyCacheManager::evictAfterCommit);
+            cacheInvalidationService.onBindingChanged(affected);
             return;
         }
         List<UserRole> userRoleList = new ArrayList<>();
         String operator = currentOperatorId();
         LocalDateTime now = LocalDateTime.now();
         for (String employeeId : dto.getEmployeeIds()) {
+            String userTenant = userTenantMap.get(employeeId);
+            if (userTenant == null) {
+                // 不存在或不在调用方可读范围内：拒绝，避免把绑定写到错误租户
+                throw new NwaySystemException("用户不存在：" + employeeId);
+            }
             UserRole userRole = new UserRole();
             userRole.setRoleId(dto.getRoleId());
             userRole.setEmployeeId(employeeId);
-            userRole.setTenantCode(role.getTenantCode());
+            // 绑定归属租户 = 每个目标用户自己的租户（public 角色可绑定不同租户用户）
+            userRole.setTenantCode(userTenant);
             fillAudit(userRole, operator, now);
             userRoleList.add(userRole);
             affected.add(employeeId);
         }
         userRoleDao.insertBatch(userRoleList);
-        affected.forEach(policyCacheManager::evictAfterCommit);
+        cacheInvalidationService.onBindingChanged(affected);
     }
 
     /**
@@ -170,6 +191,41 @@ public class UserRoleService {
     private static void fillAudit(UserRole userRole, String operator, LocalDateTime now) {
         userRole.setCreatorId(operator);
         userRole.setCreateTime(now);
+    }
+
+    /**
+     * 绑定关系可解绑：超管不限；其余调用方只能操作可管理租户内的用户。
+     */
+    private boolean canManageBinding(String employeeId) {
+        if (LoginUserContext.current() == null || TenantUtil.isSuperAdmin()) {
+            return true;
+        }
+        User target = userDao.getByEmployeeId(employeeId);
+        if (target == null) {
+            return false;
+        }
+        List<String> tenants = TenantUtil.currentManageableTenantCodes();
+        return tenants == null || tenants.contains(target.getTenantCode());
+    }
+
+    /**
+     * 角色可分配性：调用方必须拥有该角色全部授权（动作 + 数据范围），
+     * 且不能自行分配平台级/管理员角色（M-02）。
+     */
+    private void assertRoleAssignable(Role role) {
+        if (role == null || TenantUtil.isSuperAdmin()) {
+            return;
+        }
+        if ("*".equals(role.getAppCode()) || "admin".equalsIgnoreCase(role.getRoleCode())) {
+            throw new NwaySystemException(403, "无权分配管理员角色：" + role.getRoleName());
+        }
+        List<SysGrant> grants = TenantUtil.callAsSystem(() -> grantDao.queryByRole(role.getId()));
+        if (CollectionUtils.isEmpty(grants)) {
+            return;
+        }
+        for (SysGrant grant : grants) {
+            grantDelegationGuard.assertCanDelegate(grant);
+        }
     }
 
     /** 当前操作人工号；无登录上下文（初始化/迁移脚本）时返回 null。 */
@@ -194,8 +250,18 @@ public class UserRoleService {
         }
         List<String> adminTenants = TenantUtil.currentAdminTenantCodes();
         if (adminTenants.isEmpty() && !TenantUtil.isAdmin()) {
-            // 普通用户：全部可管理（其菜单权限已控制是否能调用此接口）
-            return existingRoles.stream().map(UserRole::getRoleId).collect(Collectors.toSet());
+            // 普通用户：只能解除本租户、非管理员角色的绑定（不得自行卸载高权限角色）
+            String tenant = TenantUtil.currentTenantCode();
+            if (StringUtils.isBlank(tenant)) {
+                return Collections.emptySet();
+            }
+            Set<String> roleIds = existingRoles.stream().map(UserRole::getRoleId).collect(Collectors.toSet());
+            return roleDao.queryByIds(roleIds).stream()
+                    .filter(role -> tenant.equals(role.getTenantCode()))
+                    .filter(role -> !"*".equals(role.getAppCode()))
+                    .filter(role -> !"admin".equalsIgnoreCase(role.getRoleCode()))
+                    .map(Role::getId)
+                    .collect(Collectors.toSet());
         }
         // 管理员：按角色所属租户过滤（public 共享角色的绑定关系视为可管理，否则分区保存时无法解除）
         Set<String> roleIds = existingRoles.stream().map(UserRole::getRoleId).collect(Collectors.toSet());
@@ -208,6 +274,10 @@ public class UserRoleService {
     }
 
     public List<UserRoleDto> queryByUser(String userId) {
+        // 不存在/不可见用户统一返回空列表，避免通过空结果差异探测用户是否存在
+        if (StringUtils.isBlank(userId) || userDao.getByEmployeeId(userId) == null) {
+            return List.of();
+        }
         List<UserRoleDto> userRoleDtos = queryByUser(Lists.newArrayList(userId)).getOrDefault(userId, List.of());
         userRoleDtos.forEach(userRoleDto -> userRoleDto.setUserId(null));
         return userRoleDtos;

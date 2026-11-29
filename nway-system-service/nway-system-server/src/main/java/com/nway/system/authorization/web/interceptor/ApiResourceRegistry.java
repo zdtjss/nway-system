@@ -38,7 +38,6 @@ public final class ApiResourceRegistry {
             Map.entry("position", "position"),
             Map.entry("role", "role"),
             Map.entry("userRole", "role"),
-            Map.entry("policy", "role"),
             Map.entry("authz", "role"),
             Map.entry("menu", "menu"),
             Map.entry("resource", "menu"),
@@ -61,7 +60,7 @@ public final class ApiResourceRegistry {
 
     /** 新增/保存类动作词根（save 兼具新增与修改语义，故同时接受 create 与 edit） */
     private static final List<String> CREATE_ROOTS =
-            List.of("save", "add", "create", "insert", "sync", "publish", "grant", "submit", "import");
+            List.of("save", "add", "create", "insert", "sync", "grant", "submit");
 
     /** 修改类动作词根 */
     private static final List<String> EDIT_ROOTS =
@@ -71,7 +70,7 @@ public final class ApiResourceRegistry {
     /** 查询类动作词根 */
     private static final List<String> VIEW_ROOTS =
             List.of("query", "list", "get", "page", "tree", "detail", "count", "load",
-                    "view", "check", "scan", "export", "stat", "polling", "validate");
+                    "view", "check", "scan", "stat", "polling", "validate");
 
     /**
      * 高危接口的显式动作声明（优先于词根/方法推断）。
@@ -94,7 +93,11 @@ public final class ApiResourceRegistry {
             Map.entry("/openApp/toggleStatus", List.of("edit")),
             Map.entry("/role/copyToTenant", List.of("create")),
             Map.entry("/admin/grant", List.of("create")),
-            Map.entry("/admin/revoke", List.of("delete")));
+            Map.entry("/admin/revoke", List.of("delete")),
+            // 高危接口：导出/导入/发布/下线必须独立授权，不能由 view/create/edit 顺带放行
+            Map.entry("/ai/interfaces/export", List.of("export")),
+            Map.entry("/ai/interfaces/import", List.of("import")),
+            Map.entry("/dict/importItems", List.of("import")));
 
     private ApiResourceRegistry() {
     }

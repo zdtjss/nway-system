@@ -107,7 +107,7 @@ class AuthzBundleServiceTest {
         SubjectContext admin = new SubjectContext("E9", "t1", null, true, List.of());
         when(subjectResolver.fromEmployeeId("E9")).thenReturn(admin);
 
-        AuthzBundleService.Bundle bundle = service.bundle("E9", "wform");
+        AuthzBundleService.Bundle bundle = service.bundle("E9", "wform", true);
 
         assertThat(bundle.resources()).hasSize(1);
         assertThat(bundle.resources().get(0).resourceCode()).isEqualTo("*");

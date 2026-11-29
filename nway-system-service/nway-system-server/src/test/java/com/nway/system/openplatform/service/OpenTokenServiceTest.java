@@ -7,6 +7,10 @@ import com.nway.system.common.security.JwtUtil;
 import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.openplatform.entity.SysOpenApp;
 import com.nway.system.authorization.entity.PermissionPolicy;
+import com.nway.system.identity.dao.UserDao;
+import com.nway.system.identity.dao.UserLoginKeyDao;
+import com.nway.system.identity.entity.User;
+import com.nway.system.tenant.support.TenantStatusCache;
 import io.jsonwebtoken.Claims;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
@@ -35,6 +39,9 @@ class OpenTokenServiceTest {
     private final OpenSsoService openSsoService = mock(OpenSsoService.class);
     private final OpenTenantScopeResolver scopeResolver = mock(OpenTenantScopeResolver.class);
     private final PolicyService policyService = mock(PolicyService.class);
+    private final UserDao userDao = mock(UserDao.class);
+    private final UserLoginKeyDao userLoginKeyDao = mock(UserLoginKeyDao.class);
+    private final TenantStatusCache tenantStatusCache = mock(TenantStatusCache.class);
 
     private JwtProperties jwtProperties;
     private OpenTokenService service;
@@ -50,6 +57,16 @@ class OpenTokenServiceTest {
         ReflectionTestUtils.setField(service, "jwtProperties", jwtProperties);
         ReflectionTestUtils.setField(service, "openTenantScopeResolver", scopeResolver);
         ReflectionTestUtils.setField(service, "policyService", policyService);
+        ReflectionTestUtils.setField(service, "userDao", userDao);
+        ReflectionTestUtils.setField(service, "userLoginKeyDao", userLoginKeyDao);
+        ReflectionTestUtils.setField(service, "tenantStatusCache", tenantStatusCache);
+        User delegate = new User();
+        delegate.setEmployeeId("e001");
+        delegate.setTenantCode("a");
+        delegate.setStatus("using");
+        delegate.setTokenVersion(0);
+        when(userDao.getByEmployeeId("e001")).thenReturn(delegate);
+        when(tenantStatusCache.isUsable(any())).thenReturn(true);
     }
 
     private static SysOpenApp app(String appCode, String tenantCode) {
@@ -71,7 +88,7 @@ class OpenTokenServiceTest {
         when(openAppService.getByCode(app.getAppCode())).thenReturn(app);
         when(openAppService.verifySecret(any(), any())).thenReturn(true);
         Map<String, Object> result = service.issueToken(app.getAppCode(), "secret", "user_delegate",
-                userToken("e001"), null, targetTenantCode);
+                userToken("e001"), null, targetTenantCode, null);
         Claims claims = JwtUtil.parseToken((String) result.get("access_token"), SECRET);
         assertThat(claims).isNotNull();
         return JwtUtil.getTenantCode(claims);
@@ -107,7 +124,7 @@ class OpenTokenServiceTest {
         when(scopeResolver.canManage("e001", "c")).thenReturn(false);
 
         assertThatThrownBy(() -> service.issueToken("wform", "secret", "user_delegate",
-                userToken("e001"), null, "c"))
+                userToken("e001"), null, "c", null))
                 .isInstanceOf(NwaySystemException.class)
                 .hasMessageContaining("无权以该租户为数据作用域签发 Token");
     }
@@ -121,7 +138,7 @@ class OpenTokenServiceTest {
         when(scopeResolver.canManage("e001", "b")).thenReturn(true);
 
         assertThatThrownBy(() -> service.issueToken("wform", "secret", "user_delegate",
-                userToken("e001"), null, "b"))
+                userToken("e001"), null, "b", null))
                 .isInstanceOf(NwaySystemException.class)
                 .hasMessageContaining("禁止代理授权");
     }
@@ -134,7 +151,7 @@ class OpenTokenServiceTest {
         when(scopeResolver.canManage("e001", TenantUtil.PUBLIC_TENANT_CODE)).thenReturn(false);
 
         assertThatThrownBy(() -> service.issueToken("wform", "secret", "user_delegate",
-                userToken("e001"), null, null))
+                userToken("e001"), null, null, null))
                 .isInstanceOf(NwaySystemException.class)
                 .hasMessageContaining("禁止代理授权");
     }
@@ -148,7 +165,7 @@ class OpenTokenServiceTest {
         when(scopeResolver.canManage("e001", "c")).thenReturn(false);
 
         assertThatThrownBy(() -> service.issueToken("wform", "secret", "user_delegate",
-                userToken("e001"), null, "c"))
+                userToken("e001"), null, "c", null))
                 .isInstanceOf(NwaySystemException.class)
                 .hasMessageContaining("无权以该租户为数据作用域签发 Token");
     }
@@ -161,7 +178,7 @@ class OpenTokenServiceTest {
         when(scopeResolver.canManage("e001", "a")).thenReturn(false);
 
         assertThatThrownBy(() -> service.issueToken("wform", "secret", "user_delegate",
-                userToken("e001"), null, null))
+                userToken("e001"), null, null, null))
                 .isInstanceOf(NwaySystemException.class)
                 .hasMessageContaining("禁止代理授权");
     }
@@ -173,7 +190,7 @@ class OpenTokenServiceTest {
         when(openAppService.verifySecret(any(), any())).thenReturn(true);
 
         assertThatThrownBy(() -> service.issueToken("wform", "secret", "client_credentials",
-                null, null, "b"))
+                null, null, "b", null))
                 .isInstanceOf(NwaySystemException.class)
                 .hasMessageContaining("仅 user_delegate 模式支持指定数据作用域租户");
     }
@@ -185,7 +202,7 @@ class OpenTokenServiceTest {
         when(openAppService.verifySecret(any(), any())).thenReturn(true);
 
         Map<String, Object> result = service.issueToken("wform", "secret", "client_credentials",
-                null, null, null);
+                null, null, null, null);
         Claims claims = JwtUtil.parseToken((String) result.get("access_token"), SECRET);
         assertThat(JwtUtil.getTenantCode(claims)).isEqualTo("a");
         assertThat(JwtUtil.getDelegateEmployeeId(claims)).isNull();
@@ -198,7 +215,7 @@ class OpenTokenServiceTest {
         when(openAppService.verifySecret(any(), any())).thenReturn(true);
 
         assertThatThrownBy(() -> service.issueToken("wform", "secret", "client_credentials",
-                null, null, null))
+                null, null, null, null))
                 .isInstanceOf(NwaySystemException.class)
                 .hasMessageContaining("应用未归属租户");
     }
@@ -216,7 +233,7 @@ class OpenTokenServiceTest {
         when(openAppService.getByCode(app.getAppCode())).thenReturn(app);
         when(openAppService.verifySecret(any(), any())).thenReturn(true);
         Map<String, Object> result = service.issueToken(app.getAppCode(), "secret", "client_credentials",
-                null, null, null);
+                null, null, null, null);
         Claims claims = JwtUtil.parseToken((String) result.get("access_token"), SECRET);
         assertThat(claims).isNotNull();
         return JwtUtil.getGrantedScopes(claims);

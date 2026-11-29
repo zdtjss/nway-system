@@ -34,7 +34,6 @@
                 <el-table-column label="操作" width="360">
                     <template #default="scope">
                         <el-button link @click="showUser(scope.row.id)">用户</el-button>
-                        <el-button link type="primary" @click="showPolicy(scope.row)">策略配置</el-button>
                         <el-button link @click="showCopy(scope.row)">复制到租户</el-button>
                         <el-button link @click="edit(scope.row.id)">编辑</el-button>
                         <el-popconfirm title="确定删除?" @confirm="remove(scope.row.id)">
@@ -57,9 +56,6 @@
     </el-dialog>
     <el-dialog v-model="dialogUserVisible" title="用户管理" :draggable="true" width="800" destroy-on-close>
         <roleUser v-if="dialogUserVisible" :role-id="currentRoleId" @close="dialogUserVisible = false" />
-    </el-dialog>
-    <el-dialog v-model="dialogPolicyVisible" title="策略配置" :draggable="true" width="950" destroy-on-close>
-        <rolePolicy :role-id="roleId" :tenant-code="roleTenantCode" @close="dialogPolicyVisible = false" />
     </el-dialog>
     <el-dialog v-model="dialogCopyVisible" title="复制角色到租户" width="520px" destroy-on-close>
         <el-form label-width="90px">
@@ -90,20 +86,16 @@ import { queryEnabled, type App } from '@/api/app'
 import type { TenantDto } from '@/api/tenant'
 import roleEditVue from './roleEdit.vue'
 import roleUser from './roleUser.vue'
-import rolePolicy from './rolePolicy.vue'
 
 const tableData = ref<any[]>([])
 const appList = ref<App[]>([])
 
 const queryParam = ref({ roleName: '', appCode: '' })
 const roleId = ref('')
-/** 策略配置：目标角色所属租户（弹窗据此只展示该租户 + public 的应用与菜单） */
-const roleTenantCode = ref('')
 const currentRoleId = ref('')
 
 const dialogEditVisible = ref(false)
 const dialogUserVisible = ref(false)
-const dialogPolicyVisible = ref(false)
 
 /** 复制角色到租户 */
 const dialogCopyVisible = ref(false)
@@ -158,12 +150,6 @@ function onEditClose() {
 function showUser(id: string) {
     currentRoleId.value = id
     dialogUserVisible.value = true
-}
-
-function showPolicy(row: any) {
-    roleId.value = row.id
-    roleTenantCode.value = row.tenantCode || ''
-    dialogPolicyVisible.value = true
 }
 
 function showCopy(row: any) {

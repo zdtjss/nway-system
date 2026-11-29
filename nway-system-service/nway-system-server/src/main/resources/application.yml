@@ -66,8 +66,11 @@ nway:
       read-timeout-millis: ${EXTERNAL_AUTH_READ_TIMEOUT:3000}
   security:
     # 可信反向代理地址（精确 IP / CIDR / 前缀通配，逗号分隔）。
-    # 仅当请求直连方命中该列表时才采信 X-Forwarded-For、X-Real-IP；为空时使用内置默认值（回环 + 私有网段）
-    trusted-proxies: ${TRUSTED_PROXIES:}
+    # 仅填写真实入口代理/Ingress 的地址或精确网段，禁止填整个私网段；
+    # 默认只信任回环（127.0.0.0/8, ::1）。仅当直连方命中列表时才采信 X-Forwarded-For / X-Real-IP。
+    trusted-proxies: ${TRUSTED_PROXIES:127.0.0.0/8,::1}
+    # Actuator 访问令牌：配置后 /actuator/** 必须携带 X-Actuator-Token；空表示不启用（由网关兜底）
+    actuator-token: ${ACTUATOR_TOKEN:}
   async:
     # 消息发送异步任务并发上限（背压）：超出后立即拒绝，避免堆积耗尽数据库连接池
     message-max-concurrent: ${MESSAGE_MAX_CONCURRENT:200}
@@ -161,12 +164,18 @@ nway:
       agentid: ${WXWORK_AGENTID:0}
 
 # Actuator 健康检查与监控端点
+# 默认只暴露 health 且不显示详情；需要 metrics 时通过 MANAGEMENT_EXPOSE 显式开启，
+# 并确保网关/Ingress 不对外转发 /actuator/**（如必须暴露，使用独立管理端口 MANAGEMENT_PORT）。
 management:
   endpoints:
     web:
       exposure:
-        include: health,info,metrics
+        include: ${MANAGEMENT_EXPOSE:health}
   endpoint:
     health:
-      show-details: always
-      show-components: always
+      show-details: never
+      show-components: never
+# 需要独立管理端口时在部署环境显式设置 management.server.port（或 MANAGEMENT_PORT）
+# management:
+#   server:
+#     port: 9081

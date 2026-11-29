@@ -154,6 +154,14 @@ public class GrantDao {
                 .in(SysGrant::getResourceCode, resourceCodes));
     }
 
+    /** 某应用某资源在某租户下的授权（租户私有资源的替换式保存）。 */
+    public List<SysGrant> queryByResourceInTenant(String appCode, String resourceCode, String tenantCode) {
+        return sqlExecutor.queryList(SQL.query(SysGrant.class)
+                .eq(SysGrant::getAppCode, appCode)
+                .eq(SysGrant::getResourceCode, resourceCode)
+                .eq(SysGrant::getTenantCode, tenantCode));
+    }
+
     /** 删除某应用某资源的全部授权（资源下线/替换式保存）。 */
     public void deleteByResource(String appCode, String resourceCode) {
         DeleteBuilder db = SQL.delete(SysGrant.class)
@@ -162,19 +170,45 @@ public class GrantDao {
         sqlExecutor.delete(db);
     }
 
+    /** 删除某应用某资源在某租户下的授权（租户私有资源的替换式保存）。 */
+    public void deleteByResourceInTenant(String appCode, String resourceCode, String tenantCode) {
+        DeleteBuilder db = SQL.delete(SysGrant.class)
+                .eq(SysGrant::getAppCode, appCode)
+                .eq(SysGrant::getResourceCode, resourceCode)
+                .eq(SysGrant::getTenantCode, tenantCode);
+        sqlExecutor.delete(db);
+    }
+
     public void deleteById(String id) {
         sqlExecutor.deleteById(id, SysGrant.class);
     }
 
-    public void deleteBySubject(String subjectType, String subjectId) {
+    /**
+     * 按主体 + 租户删除授权。
+     * <p>
+     * 必须带租户条件：主体 id 在跨租户场景下可能不唯一（历史数据/迁移），
+     * 无租户条件的按主体清空正是 P0-01 跨租户删除的根因。
+     */
+    public void deleteBySubjectInTenant(String subjectType, String subjectId, String tenantCode) {
         DeleteBuilder db = SQL.delete(SysGrant.class)
                 .eq(SysGrant::getSubjectType, subjectType)
-                .eq(SysGrant::getSubjectId, subjectId);
+                .eq(SysGrant::getSubjectId, subjectId)
+                .eq(SysGrant::getTenantCode, tenantCode);
         sqlExecutor.delete(db);
     }
 
-    public void deleteByRole(String roleId) {
-        deleteBySubject("ROLE", roleId);
+    /** 按角色 + 租户删除授权（角色 id 全局唯一，租户条件用于防御性收敛）。 */
+    public void deleteByRole(String roleId, String tenantCode) {
+        deleteBySubjectInTenant("ROLE", roleId, tenantCode);
+    }
+
+    /** 只删除角色的 ALLOW 授权，保留 DENY（旧策略替换式保存兼容）。 */
+    public void deleteAllowByRole(String roleId) {
+        DeleteBuilder db = SQL.delete(SysGrant.class)
+                .eq(SysGrant::getSubjectType, "ROLE")
+                .eq(SysGrant::getSubjectId, roleId)
+                .eq(SysGrant::getEffect, SysGrant.EFFECT_ALLOW);
+        sqlExecutor.delete(db);
     }
 
     public void deleteBySubjectAndResource(String subjectType, String subjectId,

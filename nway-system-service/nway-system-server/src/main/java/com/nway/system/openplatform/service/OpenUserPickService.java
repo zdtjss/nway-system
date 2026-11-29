@@ -74,6 +74,8 @@ public class OpenUserPickService {
         // 选择器只展示启用人员
         query.setStatus("using");
         query.setDeptIdIn(deptIdIn);
+        // SELF 范围直接下推查询条件：SQL 分页即最终结果，total 与实际返回一致
+        query.setEmployeeId(scope.selfOnlyEmployeeId());
         query.setCurrent(pageNo);
         query.setSize(pageSize);
 
@@ -83,12 +85,6 @@ public class OpenUserPickService {
         }
 
         List<User> users = page.getPageData();
-        if (scope.selfOnlyEmployeeId() != null) {
-            // 代理用户 SELF 范围：仅保留本人（client_credentials 模式为 null，属防御性分支）
-            users = users.stream()
-                    .filter(u -> scope.selfOnlyEmployeeId().equals(u.getEmployeeId()))
-                    .toList();
-        }
 
         List<OpenUserPickVo> vos = ConverterUtil.convert(users, OpenUserPickVo.class);
         fillDeptNames(vos);

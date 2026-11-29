@@ -284,8 +284,9 @@ export const exportInterfaces = () =>
 const TEST_TIMEOUT_MS = 130_000
 
 /** 接口调用测试：args 按 inputSchema 校验后发往目标应用 */
-export const testInterface = (id: string, args: Record<string, any>) =>
-  http.post<Result<AiInvokeResultVo>>(`/ai/interfaces/${id}/test`, { args }, { timeout: TEST_TIMEOUT_MS }).then((r: any) => r.data)
+export const testInterface = (id: string, args: Record<string, any>, confirm = false) =>
+  http.post<Result<AiInvokeResultVo>>(`/ai/interfaces/${id}/test`, { args, confirm },
+    { timeout: TEST_TIMEOUT_MS }).then((r: any) => r.data)
 
 // ==================== 接口权限 ====================
 
@@ -338,9 +339,14 @@ export const saveInterfacePermissions = (
   payload: {
     accessMode: 'PUBLIC' | 'RESTRICTED'
     grants: AiPermissionGrantPayload[]
-    allGrants: AiPermissionGrantPayload[]
   }
 ) => http.put<Result<AiPermissionDetail>>(`/ai/interfaces/${id}/permissions`, payload).then((r: any) => r.data)
+
+/**
+ * 保存“全部 AI 接口”分组授权（平台级，仅平台管理员可用）。
+ */
+export const saveInterfaceGlobalPermissions = (allGrants: AiPermissionGrantPayload[]) =>
+  http.put<Result<void>>('/ai/interfaces/permissions/all', allGrants).then((r: any) => r.data)
 
 export const checkInterfacePermission = (id: string, employeeId: string) =>
   http.get<Result<AiPermissionCheck>>(`/ai/interfaces/${id}/permissions/check`, { params: { employeeId } })

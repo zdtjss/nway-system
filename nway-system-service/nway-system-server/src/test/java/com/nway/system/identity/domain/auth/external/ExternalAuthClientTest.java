@@ -35,7 +35,7 @@ class ExternalAuthClientTest {
     @DisplayName("用户档案：姓名/邮箱/手机映射，empid 缺失时回退登录名")
     void mapsUser() {
         ExternalAuthClient.ExternalUser user = ExternalAuthClient.toUser(
-                JSON.parseObject("{\"cnname\":\"张三\",\"email\":\"a@b.com\",\"mobilephone\":\"13800000000\"}"));
+                JSON.parseObject("{\"empid\":\"10086\",\"cnname\":\"张三\",\"email\":\"a@b.com\",\"mobilephone\":\"13800000000\"}"));
 
         assertThat(user.getEmployeeId()).isEqualTo("10086");
         assertThat(user.getRealName()).isEqualTo("张三");

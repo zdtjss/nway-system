@@ -11,6 +11,7 @@ import com.nway.system.ai.domain.AiInterfaceConfig;
 import com.nway.system.ai.web.model.AiInterfaceVo;
 import com.nway.system.ai.domain.AiInvokeResult;
 import com.nway.system.authorization.annotation.RequiresPermission;
+import com.nway.system.authorization.service.grant.AuthorizationGuard;
 import com.nway.system.tenant.web.model.TenantDto;
 import com.nway.system.common.web.Result;
 import com.nway.system.common.exception.NwaySystemException;
@@ -53,16 +54,20 @@ public class AiInterfaceController {
 
     private final TenantNameResolver tenantNameResolver;
 
+    private final AuthorizationGuard authorizationGuard;
+
     public AiInterfaceController(AiInterfaceService interfaceService,
                                  AiInterfacePermissionService permissionService,
                                  AppDao appDao,
                                  TenantService tenantService,
-                                 TenantNameResolver tenantNameResolver) {
+                                 TenantNameResolver tenantNameResolver,
+                                 AuthorizationGuard authorizationGuard) {
         this.interfaceService = interfaceService;
         this.permissionService = permissionService;
         this.appDao = appDao;
         this.tenantService = tenantService;
         this.tenantNameResolver = tenantNameResolver;
+        this.authorizationGuard = authorizationGuard;
     }
 
     /**
@@ -109,12 +114,14 @@ public class AiInterfaceController {
         return Result.ok(interfaceService.save(config));
     }
 
+    @RequiresPermission(resource = "ai_interface", action = "publish")
     @PostMapping("{id}/publish")
     public Result<Void> publish(@PathVariable String id) {
         interfaceService.publish(id);
         return Result.ok();
     }
 
+    @RequiresPermission(resource = "ai_interface", action = "offline")
     @PostMapping("{id}/offline")
     public Result<Void> offline(@PathVariable String id) {
         interfaceService.offline(id);
@@ -130,18 +137,32 @@ public class AiInterfaceController {
     }
 
     /**
-     * 保存接口权限：{@code grants} 作用于当前接口，{@code allGrants} 作用于全部 AI 接口；
-     * 为 null 表示不改动该作用域。
+     * 保存接口权限：{@code grants} 仅作用于当前接口；{@code allGrants} 必须使用平台级接口。
      */
     @PutMapping("{id}/permissions")
     public Result<AiInterfacePermissionService.PermissionDetail> savePermissions(
             @PathVariable String id, @RequestBody(required = false) PermissionsRequest request) {
+        if (request != null && request.allGrants() != null) {
+            throw new NwaySystemException(400,
+                    "全部 AI 接口授权请使用平台级接口 PUT /ai/interfaces/permissions/all");
+        }
         permissionService.save(id,
                 request == null ? null : request.accessMode(),
-                request == null ? null : request.grants(),
-                request == null ? null : request.allGrants());
+                request == null ? null : request.grants());
         interfaceService.invalidateCache();
         return Result.ok(permissionService.detail(id));
+    }
+
+    /**
+     * 保存"全部 AI 接口"分组授权（平台级，仅平台管理员可用）。
+     */
+    @RequiresPermission(resource = "ai_interface", action = "grant_global")
+    @PutMapping("permissions/all")
+    public Result<Void> saveGlobalPermissions(
+            @RequestBody(required = false) List<AiInterfacePermissionService.GrantPayload> allGrants) {
+        permissionService.saveGlobalGrants(allGrants);
+        interfaceService.invalidateCache();
+        return Result.ok();
     }
 
     /**
@@ -167,6 +188,7 @@ public class AiInterfaceController {
     /**
      * 调用测试：body 形如 {@code {"args": {...}}}，参数按 inputSchema 校验后发往目标应用。
      */
+    @RequiresPermission(resource = "ai_interface", action = "execute")
     @SuppressWarnings("unchecked")
     @PostMapping("{id}/test")
     public Result<AiInvokeResult> test(@PathVariable String id,
@@ -174,7 +196,8 @@ public class AiInterfaceController {
         Object args = body == null ? null : body.get("args");
         Map<String, Object> values = args instanceof Map<?, ?> map
                 ? (Map<String, Object>) map : Map.of();
-        return Result.ok(interfaceService.testInvoke(id, values));
+        boolean confirm = body != null && Boolean.TRUE.equals(body.get("confirm"));
+        return Result.ok(interfaceService.testInvoke(id, values, confirm));
     }
 
     @DeleteMapping("{id}")
@@ -185,7 +208,10 @@ public class AiInterfaceController {
 
     /**
      * 导入：支持单个对象、数组，或 {@code {"version":"2.0","interfaces":[...]}}。
+     * <p>
+     * 导入是独立高危动作，不能由 create/edit 顺带放行。
      */
+    @RequiresPermission(resource = "ai_interface", action = "import")
     @PostMapping(value = "import", consumes = MediaType.APPLICATION_JSON_VALUE)
     public Result<Map<String, Object>> importConfigs(@RequestBody String body) {
         List<AiInterfaceConfig> configs;
@@ -223,11 +249,19 @@ public class AiInterfaceController {
         return Result.ok(result);
     }
 
+    /**
+     * 导出全部接口配置。
+     * <p>
+     * 导出是独立高危动作（{@code export}），不再由 {@code view} 顺带放行；
+     * 请求头凭据明文仅在显式持有 {@code export_secret}（默认仅超管）时下发，否则打码。
+     */
+    @RequiresPermission(resource = "ai_interface", action = "export")
     @GetMapping("export")
     public Result<Map<String, Object>> exportConfigs() {
+        boolean includeSecrets = authorizationGuard.allows("nway-system", "ai_interface", "export_secret");
         Map<String, Object> result = new LinkedHashMap<>();
         result.put("version", "2.0");
-        result.put("interfaces", interfaceService.exportAll());
+        result.put("interfaces", interfaceService.exportAll(includeSecrets));
         return Result.ok(result);
     }
 

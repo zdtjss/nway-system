@@ -177,6 +177,24 @@ public final class TenantUtil {
     }
 
     /**
+     * 平台管理员守卫：超管，或持有 public 管理授权的平台管理员。
+     * <p>
+     * 用于平台级配置（如平台级授权模板）的写操作；系统上下文（初始化/迁移）视为平台身份放行。
+     *
+     * @throws NwaySystemException 非平台管理员时抛出 403
+     */
+    public static void assertPlatformAdmin() {
+        LoginUser user = LoginUserContext.current();
+        if (user == null || user.isSuperAdmin()) {
+            return;
+        }
+        if (user.isAdmin() && currentAdminTenantCodes().contains(PUBLIC_TENANT_CODE)) {
+            return;
+        }
+        throw new NwaySystemException(403, "仅平台管理员可操作平台级配置");
+    }
+
+    /**
      * 引用/绑定 public 共享资源的守卫（"直接使用"共享资源的场景）。
      * <p>
      * public 资源的被引用（如把公共角色绑定给用户）视为使用行为，

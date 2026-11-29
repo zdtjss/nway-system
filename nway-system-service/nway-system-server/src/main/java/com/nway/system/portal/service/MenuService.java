@@ -3,6 +3,9 @@ package com.nway.system.portal.service;
 import com.nway.system.authorization.service.decision.AuthzDecisionService;
 import com.nway.system.authorization.service.decision.SubjectContext;
 import com.nway.system.authorization.service.decision.SubjectContextResolver;
+import com.nway.system.authorization.service.grant.GrantCacheService;
+import com.nway.system.authorization.service.grant.GrantScopeFilter;
+import com.nway.system.authorization.entity.SysGrant;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.util.ConverterUtil;
@@ -60,6 +63,10 @@ public class MenuService {
     private AuthzDecisionService decisionService;
     @Autowired
     private SubjectContextResolver subjectContextResolver;
+    @Autowired
+    private GrantCacheService grantCacheService;
+    @Autowired
+    private GrantScopeFilter grantScopeFilter;
     @Autowired
     @Lazy
     private MenuFavoriteService favoriteService;
@@ -216,35 +223,90 @@ public class MenuService {
                 .filter(m -> !("PAGE".equals(m.getType()) && Boolean.FALSE.equals(m.getVisible())))
                 .toList();
     
-        // 超管：全部可见
+        List<Menu> visibleMenus;
         if (loginUser.isSuperAdmin()) {
-            return buildUserMenuVo(navMenus, loginUser);
+            // 超管：全部可见
+            visibleMenus = navMenus;
+        } else {
+            // 菜单可见性统一走决策内核（与接口/数据权限同一套 DENY 优先 + 租户收敛）：
+            // 一次加载授权、N 次内存判定；PAGE 用“任意动作放行”，与旧“资源在策略中存在”语义对齐。
+            SubjectContext subject = subjectContextResolver.from(loginUser);
+            List<AuthzDecisionService.Check> checks = navMenus.stream()
+                    .filter(m -> "PAGE".equals(m.getType()))
+                    .map(m -> new AuthzDecisionService.Check(m.getId(), m.getAppCode(),
+                            m.getResourceCode(), null))
+                    .toList();
+            Set<String> visibleMenuIds = new LinkedHashSet<>(decisionService.decideBatch(subject, checks));
+
+            // DIR：下级有可见菜单则可见（递归向上）
+            Set<String> dirIds = new LinkedHashSet<>();
+            for (Menu menu : navMenus) {
+                if (visibleMenuIds.contains(menu.getId()) && StringUtils.isNotBlank(menu.getParentId())) {
+                    propagateParentVisibility(menu.getParentId(), navMenus, dirIds);
+                }
+            }
+            visibleMenuIds.addAll(dirIds);
+
+            visibleMenus = navMenus.stream()
+                    .filter(m -> visibleMenuIds.contains(m.getId()))
+                    .toList();
         }
-    
-        // 菜单可见性统一走决策内核（与接口/数据权限同一套 DENY 优先 + 租户收敛）：
-        // 一次加载授权、N 次内存判定；PAGE 用“任意动作放行”，与旧“资源在策略中存在”语义对齐。
-        SubjectContext subject = subjectContextResolver.from(loginUser);
-        List<AuthzDecisionService.Check> checks = navMenus.stream()
-                .filter(m -> "PAGE".equals(m.getType()))
-                .map(m -> new AuthzDecisionService.Check(m.getId(), m.getAppCode(),
-                        m.getResourceCode(), null))
-                .toList();
-        Set<String> visibleMenuIds = new LinkedHashSet<>(decisionService.decideBatch(subject, checks));
-    
-        // DIR：下级有可见菜单则可见（递归向上）
-        Set<String> dirIds = new LinkedHashSet<>();
-        for (Menu menu : navMenus) {
-            if (visibleMenuIds.contains(menu.getId()) && StringUtils.isNotBlank(menu.getParentId())) {
-                propagateParentVisibility(menu.getParentId(), navMenus, dirIds);
+
+        UserMenuVo vo = buildUserMenuVo(visibleMenus, loginUser);
+        // 按钮权限独立来源：直接由授权生成，不再从（可能被过滤的）BTN 菜单节点收集
+        vo.setPermissionKeys(buildPermissionKeys(loginUser));
+        return vo;
+    }
+
+    /**
+     * 由授权生成前端按钮权限标识（{@code resourceCode:action}）。
+     * <p>
+     * 与导航菜单解耦：即使 BTN 菜单为 0 条，持有 {@code user:export} 等动作的用户也能看到按钮。
+     * 超管返回 {@code ["*"]}；资源通配 {@code *} + 动作通配 {@code *} 也返回 {@code ["*"]}。
+     */
+    private List<String> buildPermissionKeys(LoginUser user) {
+        if (user.isSuperAdmin()) {
+            return List.of("*");
+        }
+        SubjectContext subject = subjectContextResolver.from(user);
+        java.time.LocalDateTime now = java.time.LocalDateTime.now();
+        Set<String> keys = new LinkedHashSet<>();
+        for (SysGrant grant : grantCacheService.effectiveGrants(user.getEmployeeId())) {
+            if (!grant.isAllow() || !grant.isEffectiveAt(now) || !grantScopeFilter.applies(grant, subject)) {
+                continue;
+            }
+            List<String> actions = parseGrantActions(grant.getActions());
+            if ("*".equals(grant.getResourceCode())) {
+                if (actions.contains("*")) {
+                    return List.of("*");
+                }
+                continue;
+            }
+            if (actions.contains("*")) {
+                SysResource resource = resourceDao.getByAppAndCode(grant.getAppCode(), grant.getResourceCode());
+                if (resource == null) {
+                    keys.add(grant.getResourceCode() + ":*");
+                } else {
+                    resourceDao.listActions(resource.getId())
+                            .forEach(a -> keys.add(grant.getResourceCode() + ":" + a.getAction()));
+                }
+            } else {
+                actions.forEach(a -> keys.add(grant.getResourceCode() + ":" + a));
             }
         }
-        visibleMenuIds.addAll(dirIds);
-    
-        List<Menu> visibleMenus = navMenus.stream()
-                .filter(m -> visibleMenuIds.contains(m.getId()))
-                .toList();
-    
-        return buildUserMenuVo(visibleMenus, loginUser);
+        return List.copyOf(keys);
+    }
+
+    private static List<String> parseGrantActions(String json) {
+        if (StringUtils.isBlank(json)) {
+            return List.of();
+        }
+        try {
+            List<String> list = com.alibaba.fastjson2.JSON.parseArray(json, String.class);
+            return list == null ? List.of() : list;
+        } catch (RuntimeException e) {
+            return List.of();
+        }
     }
 
     /**

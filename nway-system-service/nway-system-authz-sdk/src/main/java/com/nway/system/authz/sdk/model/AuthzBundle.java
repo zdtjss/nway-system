@@ -1,6 +1,7 @@
 package com.nway.system.authz.sdk.model;
 
 import java.util.List;
+import java.util.Map;
 
 /**
  * 平台下发的策略包（版本化）。
@@ -14,7 +15,17 @@ public record AuthzBundle(long version, String appCode, List<ResourceGrant> reso
     public static final String ALL_ACTIONS = "*";
     public static final String WILDCARD_RESOURCE = "*";
 
-    public record ResourceGrant(String resourceCode, List<String> actions, List<DataPredicate> predicates) {
+    /**
+     * @param predicates       兼容字段（首个动作的数据谓词）
+     * @param actionPredicates 动作维度的数据谓词：不同动作可有不同数据范围（view=ALL、edit=SELF）
+     */
+    public record ResourceGrant(String resourceCode, List<String> actions,
+                                List<DataPredicate> predicates,
+                                Map<String, List<DataPredicate>> actionPredicates) {
+
+        public ResourceGrant(String resourceCode, List<String> actions, List<DataPredicate> predicates) {
+            this(resourceCode, actions, predicates, Map.of());
+        }
     }
 
     /**

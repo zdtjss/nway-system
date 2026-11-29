@@ -141,10 +141,11 @@ public class OpenDataScopeService {
             return OpenDataScope.ALL;
         }
 
-        MergedPolicy policy = policyService.getMergedPolicies(employeeId)
-                .get(PLATFORM_APP_CODE + ":" + PLATFORM_RESOURCE_CODE);
+        // 无二级缓存：一次回源，避免同一请求重复查库
+        java.util.Map<String, MergedPolicy> policies = policyService.getMergedPolicies(employeeId);
+        MergedPolicy policy = policies.get(PLATFORM_APP_CODE + ":" + PLATFORM_RESOURCE_CODE);
         if (policy == null) {
-            policy = policyService.getMergedPolicies(employeeId).get(PLATFORM_APP_CODE + ":*");
+            policy = policies.get(PLATFORM_APP_CODE + ":*");
         }
         String dataScope = policy != null && StringUtils.isNotBlank(policy.getDataScope())
                 ? policy.getDataScope().toUpperCase() : "SELF";
@@ -156,7 +157,10 @@ public class OpenDataScopeService {
                     ? OpenDataScope.ofDeptIds(List.of(user.getMainDeptId())) : OpenDataScope.denyAll();
             case "DEPT_WITH_SUB" -> StringUtils.isNotBlank(user.getMainDeptId())
                     ? expandWithSubTree(List.of(user.getMainDeptId())) : OpenDataScope.denyAll();
+            // DEPT_LIST：精确部门集合，不做子树展开（与平台决策谓词语义一致）
+            case "DEPT_LIST" -> OpenDataScope.ofDeptIds(policy.getDeptIds());
             case "CUSTOM" -> expandWithSubTree(policy.getDeptIds());
+            case "NONE" -> OpenDataScope.denyAll();
             // EXPRESSION 及未知范围：平台侧按主部门回退（与 DeptService 一致）
             default -> StringUtils.isNotBlank(user.getMainDeptId())
                     ? OpenDataScope.ofDeptIds(List.of(user.getMainDeptId())) : OpenDataScope.denyAll();

@@ -42,5 +42,8 @@ public class SysFile extends BaseEntity {
     /** 业务单据 ID */
     private String bizId;
 
+    /** 对象 ACL：PRIVATE（仅创建者）/TENANT（同租户）/PUBLIC（登录用户） */
+    private String aclScope;
+
     private String remark;
 }

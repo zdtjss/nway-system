@@ -71,40 +71,66 @@ public class ResourceManifestProvider {
                 if (isIgnored(pattern)) {
                     continue;
                 }
-                entries.add(toEntry(pattern, info, handler));
+                entries.addAll(toEntries(pattern, info, handler));
             }
         });
         return new ResourceManifest(entries);
     }
 
-    private ResourceManifest.Entry toEntry(String pattern, RequestMappingInfo info, HandlerMethod handler) {
+    private List<ResourceManifest.Entry> toEntries(String pattern, RequestMappingInfo info,
+                                                   HandlerMethod handler) {
         boolean publicApi = handler.hasMethodAnnotation(PublicApi.class)
                 || handler.getBeanType().isAnnotationPresent(PublicApi.class);
         if (publicApi) {
-            return new ResourceManifest.Entry(pattern, PLATFORM_APP_CODE, null, List.of(),
-                    ResourceManifest.Source.PUBLIC);
+            return List.of(new ResourceManifest.Entry(pattern, PLATFORM_APP_CODE, null, List.of(),
+                    ResourceManifest.Source.PUBLIC, Set.of("*")));
         }
 
         RequiresPermission declared = handler.getMethodAnnotation(RequiresPermission.class);
         if (declared == null) {
             declared = handler.getBeanType().getAnnotation(RequiresPermission.class);
         }
+        Set<String> methods = methodsOf(info);
         if (declared != null) {
-            List<String> actions = StringUtils.hasText(declared.action())
-                    ? List.of(declared.action())
-                    : ApiResourceRegistry.resolveActions(pattern, firstMethod(info));
-            return new ResourceManifest.Entry(pattern, declared.appCode(), declared.resource(),
-                    distinct(actions), ResourceManifest.Source.ANNOTATION);
+            List<ResourceManifest.Entry> result = new ArrayList<>();
+            for (String method : methods) {
+                List<String> actions = StringUtils.hasText(declared.action())
+                        ? List.of(declared.action())
+                        : ApiResourceRegistry.resolveActions(pattern, methodOrNull(method));
+                result.add(new ResourceManifest.Entry(pattern, declared.appCode(), declared.resource(),
+                        distinct(actions), ResourceManifest.Source.ANNOTATION,
+                        "*".equals(method) ? Set.of("*") : Set.of(method)));
+            }
+            return result;
         }
 
         ApiResourceRegistry.ApiResource legacy = ApiResourceRegistry.resolve(pattern);
         if (legacy == null) {
-            return new ResourceManifest.Entry(pattern, null, null, List.of(),
-                    ResourceManifest.Source.UNCOVERED);
+            return List.of(new ResourceManifest.Entry(pattern, null, null, List.of(),
+                    ResourceManifest.Source.UNCOVERED, Set.of("*")));
         }
-        return new ResourceManifest.Entry(pattern, legacy.appCode(), legacy.resourceCode(),
-                distinct(ApiResourceRegistry.resolveActions(pattern, firstMethod(info))),
-                ResourceManifest.Source.LEGACY);
+        List<ResourceManifest.Entry> result = new ArrayList<>();
+        for (String method : methods) {
+            List<String> actions = ApiResourceRegistry.resolveActions(pattern, methodOrNull(method));
+            result.add(new ResourceManifest.Entry(pattern, legacy.appCode(), legacy.resourceCode(),
+                    distinct(actions), ResourceManifest.Source.LEGACY,
+                    "*".equals(method) ? Set.of("*") : Set.of(method)));
+        }
+        return result;
+    }
+
+    /** 映射声明的方法集合；未声明时用 {@code *}（任意方法）。 */
+    private static Set<String> methodsOf(RequestMappingInfo info) {
+        if (info.getMethodsCondition() == null || info.getMethodsCondition().getMethods().isEmpty()) {
+            return Set.of("*");
+        }
+        Set<String> methods = new LinkedHashSet<>();
+        info.getMethodsCondition().getMethods().forEach(method -> methods.add(method.name()));
+        return methods.isEmpty() ? Set.of("*") : methods;
+    }
+
+    private static String methodOrNull(String method) {
+        return "*".equals(method) ? null : method;
     }
 
     private static List<String> distinct(List<String> actions) {

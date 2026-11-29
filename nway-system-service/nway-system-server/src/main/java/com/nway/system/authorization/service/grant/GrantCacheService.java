@@ -38,7 +38,8 @@ public class GrantCacheService {
     private final com.github.benmanes.caffeine.cache.Cache<String, List<SysGrant>> cache =
             Caffeine.newBuilder()
                     .maximumSize(10_000)
-                    .expireAfterWrite(Duration.ofMinutes(1))
+                    // TTL 仅作兜底：正常路径由版本递增 afterCommit 立即失效；30 秒缩短异常窗口
+                    .expireAfterWrite(Duration.ofSeconds(30))
                     .build();
 
     private volatile long knownVersion = Long.MIN_VALUE;

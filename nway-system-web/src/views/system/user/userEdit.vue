@@ -156,7 +156,7 @@ function loadTenantList() {
 }
 
 function getUserInfo() {
-    http.get("/user/getById", {
+    http.get("/user/getByIdForEdit", {
         params: {
             id: props.userId
         }

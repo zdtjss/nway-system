@@ -17,6 +17,7 @@ CREATE TABLE sys_file (
   sha256        VARCHAR(64)  COMMENT '文件 SHA-256 摘要',
   biz_type      VARCHAR(64)  COMMENT '业务类型，如 factoryVisitApply',
   biz_id        VARCHAR(64)  COMMENT '业务单据 ID',
+  acl_scope     VARCHAR(20)  NOT NULL DEFAULT 'PRIVATE' COMMENT '对象 ACL：PRIVATE/TENANT/PUBLIC',
   remark        VARCHAR(255) COMMENT '备注',
   creator_id    VARCHAR(10) COMMENT '创建人id',
   creator_name  VARCHAR(50) COMMENT '创建人名称',
@@ -25,6 +26,7 @@ CREATE TABLE sys_file (
   create_time   DATETIME COMMENT '创建时间',
   modified_time DATETIME COMMENT '修改日期',
   is_deleted    BIT DEFAULT b'0' COMMENT '删除标记',
+  CONSTRAINT chk_file_acl CHECK (acl_scope IN ('PRIVATE','TENANT','PUBLIC')),
   INDEX idx_file_tenant_time (tenant_code, create_time),
   INDEX idx_file_biz (biz_type, biz_id),
   INDEX idx_file_sha256 (sha256)

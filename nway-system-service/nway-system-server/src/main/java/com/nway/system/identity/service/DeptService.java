@@ -51,6 +51,7 @@ public class DeptService {
     private final AuthzDecisionService authzDecisionService;
     private final SubjectContextResolver subjectContextResolver;
     private final ApplicationEventPublisher eventPublisher;
+    private final com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard;
 
     /**
      * 查询全部部门并构建树结构
@@ -249,6 +250,9 @@ public class DeptService {
      */
     @Transactional(rollbackFor = Exception.class)
     public void save(DeptDto dto) {
+        // 服务层按实际动作二次鉴权：create/edit 不能互相放行（P1-05）
+        authorizationGuard.assertAllowed("nway-system", "dept",
+                StringUtils.isBlank(dto.getId()) ? "create" : "edit");
         if (StringUtils.isBlank(dto.getDeptName())) {
             throw new NwaySystemException("部门名称不能为空");
         }

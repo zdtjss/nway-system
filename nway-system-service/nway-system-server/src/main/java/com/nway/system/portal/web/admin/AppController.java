@@ -39,6 +39,9 @@ public class AppController {
     @Autowired
     private TenantNameResolver tenantNameResolver;
 
+    @Autowired
+    private com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard;
+
     @GetMapping("queryAll")
     public Result<List<AppVo>> queryAll() {
         return Result.ok(toVos(appDao.queryAll()));
@@ -71,6 +74,9 @@ public class AppController {
     @PostMapping("save")
     @Transactional(rollbackFor = Exception.class)
     public Result<Void> save(@RequestBody App app) {
+        // 服务层按实际动作二次鉴权：create/edit 不能互相放行（P1-05）
+        authorizationGuard.assertAllowed("nway-system", "app",
+                StringUtils.isBlank(app.getId()) ? "create" : "edit");
         if (StringUtils.isBlank(app.getAppCode())) {
             throw new NwaySystemException("应用标识不能为空");
         }

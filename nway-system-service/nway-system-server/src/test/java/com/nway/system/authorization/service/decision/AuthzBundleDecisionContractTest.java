@@ -89,7 +89,7 @@ class AuthzBundleDecisionContractTest {
         when(subjectResolver.fromEmployeeId("E9")).thenReturn(admin);
         when(versionService.current()).thenReturn(12L);
 
-        AuthzBundleService.Bundle bundle = bundleService.bundle("E9", APP);
+        AuthzBundleService.Bundle bundle = bundleService.bundle("E9", APP, true);
 
         List<String> probes = new ArrayList<>(List.of("form1", "form2", "never-registered"));
         for (String resource : probes) {

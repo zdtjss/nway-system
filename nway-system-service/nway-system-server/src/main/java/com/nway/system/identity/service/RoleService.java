@@ -60,6 +60,8 @@ public class RoleService {
     private MenuService menuService;
     @Autowired
     private ResourceService resourceService;
+    @Autowired
+    private com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard;
 
     /**
      * 平台级跨应用角色标识
@@ -80,6 +82,9 @@ public class RoleService {
      * 缺省租户只在"当前可写租户唯一"时自动取值，否则报错要求显式指定，避免静默落到错误租户。
      */
     public void save(RoleDto roleDTO) {
+        // 服务层按实际动作二次鉴权：create/edit 不能互相放行（P1-05）
+        authorizationGuard.assertAllowed("nway-system", "role",
+                StringUtils.isBlank(roleDTO.getId()) ? "create" : "edit");
         // 兜底校验：Controller 的 @Valid 只覆盖 HTTP 入口，内部调用（复制、初始化、脚本）也必须守住
         if (StringUtils.isBlank(roleDTO.getRoleName())) {
             throw new NwaySystemException("角色名称不能为空");
@@ -123,8 +128,9 @@ public class RoleService {
             TenantUtil.assertAdminCanManageTenant(existing.getTenantCode());
             roleDao.updateById(role);
             eventPublisher.publishEvent(new RoleChangedEvent(this, Map.of("roleId", role.getId(), "action", "updated")));
-            // 角色所属应用等属性变化会改变策略解释（如跨应用校验），失效该角色下用户的策略缓存
-            policyService.evictRoleUsersAfterCommit(role.getId());
+            // 角色所属应用等属性变化会改变策略解释（如跨应用校验）：
+            // 授权版本递增 + 唯一的授权缓存整体失效（事务提交后生效）
+            policyService.invalidateAfterCommit();
         }
     }
 
@@ -253,7 +259,8 @@ public class RoleService {
     public void deleteById(String id) {
         Role role = roleDao.queryById(id);
         TenantUtil.assertAdminCanManageTenant(role != null ? role.getTenantCode() : null);
-        List<UserRole> userRoles = userRoleDao.queryByRole(List.of(id));
+        // 删除前检查全量绑定（含其他租户）：绑定行按用户租户隔离，必须显式跨租户查询
+        List<UserRole> userRoles = TenantUtil.callAsSystem(() -> userRoleDao.queryByRole(List.of(id)));
         if (!userRoles.isEmpty()) {
             throw new NwaySystemException("角色下有" + userRoles.size() + "个关联用户，不能删除");
         }

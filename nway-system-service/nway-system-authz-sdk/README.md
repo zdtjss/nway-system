@@ -23,12 +23,16 @@
 ```yaml
 nway:
   authz:
-    platform-url: http://localhost:8081/nway-system
+    # 默认强制 HTTPS（appSecret 以表单提交，必须处于 TLS 内）；
+    # 本地联调可用 http://localhost 或显式 allow-insecure-http: true
+    platform-url: https://nway.example.com/nway-system
     app-code: order-system
     app-secret: ${NWAY_APP_SECRET}
     # cache-ttl: 1m        # 策略包有效缓存
-    # stale-ttl: 12h       # 平台不可用时沿用历史策略
+    # stale-ttl: 15m       # 平台不可用时沿用历史策略
     # fail-open: false     # 默认拒绝（安全默认）
+    # require-https: true  # 强制 HTTPS（默认）
+    # allow-insecure-http: false # 逃生开关，生产禁止开启
 ```
 
 ## 3. 接口级授权

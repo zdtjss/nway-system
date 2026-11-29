@@ -86,6 +86,7 @@ public class DictController {
      * 批量导入字典项：支持 Excel（.xlsx/.xls）与 CSV。
      * 传统字典按 Key 判断新增/更新；多字段字典按 matchField 指定字段判断。
      */
+    @RequiresPermission(resource = "dict", action = "import")
     @PostMapping("importItems")
     public Result<DictImportResult> importItems(@RequestParam String dictTypeId,
                                                 @RequestParam(required = false) String matchField,

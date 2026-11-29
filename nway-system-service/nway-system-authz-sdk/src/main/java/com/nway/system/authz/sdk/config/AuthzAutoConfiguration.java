@@ -94,7 +94,8 @@ public class AuthzAutoConfiguration {
     public MyBatisAuthzInterceptor myBatisAuthzInterceptor(AuthzBundleClient client,
                                                            SubjectResolver resolver,
                                                            AuthzProperties properties) {
-        return new MyBatisAuthzInterceptor(client, resolver, properties.getMapperResources());
+        return new MyBatisAuthzInterceptor(client, resolver, properties.getMapperResources(),
+                properties.isFailOnMissingSubject());
     }
 
     /**

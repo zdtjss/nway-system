@@ -1029,9 +1029,14 @@ nway-system/
 | `nway.ai.workspace` | `./data/ai-workspace` | Agent 工作目录 |
 | `nway.ai.search.llm-routing-timeout-ms` | `3000` | 语义路由超时，超时回退规则检索 |
 | `spring.servlet.multipart.max-file-size` | `200MB` | 单文件上传上限 |
-| `management.endpoints.web.exposure.include` | `health,info,metrics` | Actuator 暴露端点 |
+| `management.endpoints.web.exposure.include` | `health`（`MANAGEMENT_EXPOSE`） | Actuator 暴露端点；默认只暴露 health 且不显示详情 |
+| `MANAGEMENT_PORT` | 空 | 独立管理端口（设置后业务端口不暴露 Actuator） |
+| `ACTUATOR_TOKEN` | 空 | Actuator 访问令牌；配置后 `/actuator/**` 必须携带 `X-Actuator-Token` |
+| `TRUSTED_PROXIES` | `127.0.0.0/8,::1` | 可信反向代理地址；必须按真实入口代理/Ingress 配置，禁止填整个私网段 |
 
 > **生产部署必改**：`admin` 初始密码、`JWT_SECRET`、`JWT_OPEN_SECRET`、`AI_CRYPTO_KEY`、数据库与 Redis 密码。生产环境建议设置 `EXTERNAL_AUTH_LOCAL_FALLBACK=false`，关闭外部认证失败后的本地密码回退。
+>
+> **Actuator 暴露检查**：网关 / Ingress 必须禁止转发 `/actuator/**`；如必须暴露指标，使用独立管理端口并配置 `ACTUATOR_TOKEN`，不要直接暴露在业务端口。
 
 ---
 

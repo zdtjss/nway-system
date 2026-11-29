@@ -35,6 +35,9 @@ public class ResourceCatalogSynchronizer implements ApplicationRunner {
     /** 审计列 creator_id 为 varchar(10)，标记必须不超过 10 字符 */
     private static final String SYNC_ACTOR = "codesync";
 
+    /** 平台内置应用编码 */
+    private static final String PLATFORM_APP_CODE = "nway-system";
+
     private final ResourceManifestProvider manifestProvider;
     private final ResourceDao resourceDao;
 
@@ -73,15 +76,44 @@ public class ResourceCatalogSynchronizer implements ApplicationRunner {
             }
             Set<String> actions = new LinkedHashSet<>(entry.actions());
             for (String action : actions) {
+                // 词表外动作直接启动失败：避免错误动作进入资源目录后产生永不生效的授权
+                if (!ActionVocabulary.isAllowed(action)) {
+                    throw new IllegalStateException("注解声明了词表外的动作：" + entry.appCode() + ":"
+                            + entry.resourceCode() + ":" + action + "（允许值 "
+                            + ActionVocabulary.ALLOWED_ACTIONS + "）");
+                }
                 if (resourceDao.getAction(resource.getId(), action) == null) {
                     resourceDao.insertAction(createAction(resource.getId(), action));
                     newActions++;
                 }
             }
         }
+        // 无注解、仅由服务层二次鉴权的动作：必须显式补登记，否则策略写入会被判定为「动作未登记」
+        ensureStandaloneAction(resources, "ai_interface", "export_secret");
+        ensureStandaloneAction(resources, "ai_chat", "read_any");
         if (newResources > 0 || newActions > 0) {
             manifestProvider.rebuild();
             log.info("资源目录已同步：新增资源 {} 个、动作 {} 个", newResources, newActions);
+        }
+    }
+
+    /**
+     * 确保「仅服务层二次鉴权」的独立动作在资源目录中存在（资源不存在时一并创建）。
+     */
+    private void ensureStandaloneAction(Map<String, SysResource> resources,
+                                        String resourceCode, String action) {
+        String key = PLATFORM_APP_CODE + ":" + resourceCode;
+        SysResource resource = resources.get(key);
+        if (resource == null) {
+            ResourceManifest.Entry entry = new ResourceManifest.Entry("/" + resourceCode,
+                    PLATFORM_APP_CODE, resourceCode, List.of(action),
+                    ResourceManifest.Source.ANNOTATION, Set.of("*"));
+            resource = createResource(entry);
+            resourceDao.insert(resource);
+            resources.put(key, resource);
+        }
+        if (resourceDao.getAction(resource.getId(), action) == null) {
+            resourceDao.insertAction(createAction(resource.getId(), action));
         }
     }
 
@@ -110,8 +142,7 @@ public class ResourceCatalogSynchronizer implements ApplicationRunner {
         row.setResourceId(resourceId);
         row.setAction(action);
         row.setLabel(action);
-        row.setRiskLevel(List.of("delete", "reset", "grant", "revoke", "export").contains(action)
-                ? SysResourceAction.RISK_HIGH : SysResourceAction.RISK_LOW);
+        row.setRiskLevel(ActionVocabulary.riskLevelOf(action));
         row.setSort(0);
         row.setCreatorId(SYNC_ACTOR);
         row.setCreateTime(java.time.LocalDateTime.now());

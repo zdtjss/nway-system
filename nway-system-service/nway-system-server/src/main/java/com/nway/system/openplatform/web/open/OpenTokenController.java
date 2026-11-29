@@ -32,6 +32,7 @@ public class OpenTokenController {
      * @param code             授权码（authorization_code 模式）
      * @param targetTenantCode 数据作用域租户（可空，仅 user_delegate；须 ∈ 代理用户可管理租户，
      *                         缺省=应用所属租户）
+     * @param redirectUri      SSO 回调地址（authorization_code 模式必填，须与授权码一致）
      */
     @PostMapping("/open/token")
     public Result<Map<String, Object>> token(
@@ -40,10 +41,11 @@ public class OpenTokenController {
             @RequestParam String grantType,
             @RequestParam(required = false) String userToken,
             @RequestParam(required = false) String code,
-            @RequestParam(required = false) String targetTenantCode) {
+            @RequestParam(required = false) String targetTenantCode,
+            @RequestParam(required = false) String redirectUri) {
         try {
             Map<String, Object> token = openTokenService.issueToken(appCode, appSecret, grantType, userToken, code,
-                    targetTenantCode);
+                    targetTenantCode, redirectUri);
             return Result.ok(token);
         } catch (Exception e) {
             return Result.error(401, e.getMessage());

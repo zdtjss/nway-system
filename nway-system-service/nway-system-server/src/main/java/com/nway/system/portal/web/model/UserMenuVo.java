@@ -29,4 +29,11 @@ public class UserMenuVo {
      * 所有菜单
      */
     private List<MenuTreeVo> menuList;
+
+    /**
+     * 按钮权限标识（resourceCode:action），由授权直接生成，不依赖 BTN 菜单。
+     * <p>
+     * 超管为 {@code ["*"]}；前端 v-permission 据此判断按钮显隐。
+     */
+    private List<String> permissionKeys;
 }
