@@ -860,7 +860,7 @@ import { closePage } from '@/utils/closePage'
 await closePage(() => router.replace('/list'))
 ```
 
-完整协议、四条通道、回执格式与可复制代码见 [子应用页签打开能力](nway-system-web/docs/子应用页签打开能力.md)。
+完整协议、四条通道、回执格式与可复制代码见 [子应用页签打开能力](docs/子应用页签打开能力.md)。
 
 ### 开放平台调用
 
@@ -888,7 +888,7 @@ curl 'http://localhost:9081/nway-system/open/user/getByEmployeeId?employeeId=EMP
 - 应用身份只以 Token 为准，`X-App-Code` 请求头已废弃。
 - 支持 `client_credentials`、`user_delegate`、`authorization_code` 三种授权模式。
 
-完整能力清单与 scope 说明见 [外部系统对接文档](nway-system-service/docs/外部系统对接文档.md)。
+完整能力清单与 scope 说明见 [外部系统对接文档](docs/外部系统对接文档.md)。
 
 ### 接入 AI 业务接口
 
@@ -922,17 +922,16 @@ curl -OJ 'http://localhost:9081/nway-system/file/download/<fileId>' \
 import { FileUpload, FilePreview } from '@nway/file/vue'
 ```
 
-详见 [文件管理对接文档](nway-system-service/docs/文件管理对接文档.md) 与 [文件上传与预览](nway-system-web/docs/文件上传与预览.md)。
+详见 [文件管理对接文档](docs/文件管理对接文档.md)。
 
 ### 文档索引
 
 | 文档 | 内容 |
 | --- | --- |
-| [外部系统接入身份认证文档](nway-system-service/docs/外部系统接入身份认证文档.md) | 用户登录、JWT 签发 / 校验 / 续期、登录安全策略、开放平台 Token 与 SSO |
-| [外部系统对接文档](nway-system-service/docs/外部系统对接文档.md) | 应用注册、授权模式、开放 API、菜单自注册、低代码菜单同步、Webhook |
-| [文件管理对接文档](nway-system-service/docs/文件管理对接文档.md) | 文件接口、存储、短时票据、`/open/file/**` 与配置 |
-| [文件上传与预览](nway-system-web/docs/文件上传与预览.md) | `@nway/file` SDK、上传校验、进度 / 取消 / 重试、PDF 预览 |
-| [子应用页签打开能力](nway-system-web/docs/子应用页签打开能力.md) | 页签打开 / 关闭 / 重新激活刷新、四通道协议与示例代码 |
+| [外部系统接入身份认证文档](docs/外部系统接入身份认证文档.md) | 用户登录、JWT 签发 / 校验 / 续期、登录安全策略、开放平台 Token 与 SSO |
+| [外部系统对接文档](docs/外部系统对接文档.md) | 应用注册、授权模式、开放 API、菜单自注册、低代码菜单同步、Webhook |
+| [文件管理对接文档](docs/文件管理对接文档.md) | 文件接口、存储、短时票据、`/open/file/**` 与配置；`@nway/file` SDK、上传校验、进度 / 取消 / 重试、PDF 预览 |
+| [子应用页签打开能力](docs/子应用页签打开能力.md) | 页签打开 / 关闭 / 重新激活刷新、四通道协议与示例代码 |
 | [无界官方文档](https://wujie-micro.github.io/doc/) | WebComponent + iframe 原理、预加载 / 预执行、保活模式、路由同步、降级方案 |
 | [micro-app 官方文档](https://jd-opensource.github.io/micro-app/docs.html) | 类 WebComponent 渲染、JS 沙箱、样式 / 元素 / 路由隔离、keep-alive、keep-router-state |
 
@@ -942,6 +941,7 @@ import { FileUpload, FilePreview } from '@nway/file/vue'
 
 ```text
 nway-system/
+├── docs/                                 # 对接文档（开放平台、身份认证、文件管理、子应用页签）与配图
 ├── nway-system-service/                  # 后端 Maven 多模块工程
 │   ├── nway-system-server/               # 唯一可部署应用：启动、装配、HTTP 适配、打包
 │   │   └── src/main/java/com/nway/system/
@@ -960,12 +960,10 @@ nway-system/
 │   ├── nway-system-message-api/          # 消息发送契约（按 Java 8 编译）
 │   ├── nway-system-authz-sdk/            # 对外鉴权 SDK（功能权限 + 数据权限）
 │   ├── db/                               # 建库脚本 01~12（必需）+ 20~30（可选 / AI）
-│   ├── docs/                             # 开放平台、身份认证、文件管理对接文档
 │   ├── Dockerfile                        # 后端多阶段构建
 │   └── pom.xml
 ├── nway-system-web/                      # 前端 Vue 3 工程
 │   ├── packages/file/                    # @nway/file 文件中心前端 SDK
-│   ├── docs/                             # 子应用页签、文件上传与预览
 │   ├── public/empty.html                 # micro-app 沙箱同源空白页
 │   ├── src/
 │   │   ├── api/                          # 按模块拆分的接口封装
