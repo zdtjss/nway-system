@@ -50,10 +50,8 @@ public class AuthzInterceptor implements HandlerInterceptor {
         }
         boolean allowed = client.allows(employeeId, required.resource(), required.action());
         if (!allowed) {
-            response.setHeader(REASON_HEADER,
-                    required.resource() + ":" + required.action());
-            log.debug("接口授权拒绝: employee={}, resource={}, action={}",
-                    employeeId, required.resource(), required.action());
+            response.setHeader(REASON_HEADER,required.resource() + ":" + required.action());
+            log.debug("接口授权拒绝: employee={}, resource={}, action={}", employeeId, required.resource(), required.action());
             response.sendError(HttpServletResponse.SC_FORBIDDEN, "无权限访问");
             return false;
         }

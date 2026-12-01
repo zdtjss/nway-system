@@ -45,13 +45,11 @@ public class MyBatisAuthzInterceptor implements Interceptor {
     private final Map<String, String> mapperResources;
     private final boolean failOnMissingSubject;
 
-    public MyBatisAuthzInterceptor(AuthzBundleClient client, SubjectResolver subjectResolver,
-                                   Map<String, String> mapperResources) {
+    public MyBatisAuthzInterceptor(AuthzBundleClient client, SubjectResolver subjectResolver, Map<String, String> mapperResources) {
         this(client, subjectResolver, mapperResources, true);
     }
 
-    public MyBatisAuthzInterceptor(AuthzBundleClient client, SubjectResolver subjectResolver,
-                                   Map<String, String> mapperResources, boolean failOnMissingSubject) {
+    public MyBatisAuthzInterceptor(AuthzBundleClient client, SubjectResolver subjectResolver, Map<String, String> mapperResources, boolean failOnMissingSubject) {
         this.client = client;
         this.subjectResolver = subjectResolver;
         this.mapperResources = mapperResources == null ? Map.of() : Map.copyOf(mapperResources);
@@ -81,8 +79,7 @@ public class MyBatisAuthzInterceptor implements Interceptor {
             if (failOnMissingSubject) {
                 // 无主体不得放行：追加恒假条件（P1-11）
                 appendWhere(boundSql, DENY);
-                log.warn("MyBatis 数据权限无主体，已注入 1=0：statement={}, resource={}",
-                        statement.getId(), resource);
+                log.warn("MyBatis 数据权限无主体，已注入 1=0：statement={}, resource={}", statement.getId(), resource);
             }
             return invocation.proceed();
         }

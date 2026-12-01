@@ -5,14 +5,14 @@
             :name="currentApp.name" :url="currentApp.host" :default-page="currentApp.defaultPage" keep-alive keep-router-state
             :data="microAppData"
             @error="onMicroAppError"
-            @mounted="onSubAppReady"
-            @aftershow="onSubAppReady"></micro-app>
+            @mounted="onMicroAppReady"
+            @aftershow="onMicroAppReady"></micro-app>
 
         <WujieVue v-if="renderTypePrefix === 'wujie'" :name="currentApp.name" :url="currentApp.host"
             :degrade="currentApp.renderType.indexOf('-iframe') > 0" alive :sync="true"
             :props="wujieProps"
             :loadError="onWujieLoadError"
-            :afterMount="onSubAppReady"
+            :afterMount="onWujieReady"
             :activated="onWujieActivated"></WujieVue>
     </div>
     <div id="currentMainIframe" v-show="!!currentApp && !!currentApp.host && currentApp.renderType === 'iFrame'">
@@ -24,10 +24,15 @@
     </div>
     <!-- 默认兜底页：无匹配页面时展示欢迎页 -->
     <SystemHomeWelcomePage v-if="(!currentApp || !currentApp.host) && !currentComp" />
+    <!-- 子应用等待遮罩：micro-app / wujie / iframe 首载或实例重建期间避免空白页。
+         fixed 定位但 z-index 低于工具栏，加载中仍可切换/关闭页签 -->
+    <div v-if="showSubAppLoading" class="subapp-loading-mask">
+        <PageLoading />
+    </div>
 </template>
 
 <script setup>
-import { onMounted, onUnmounted, watch, computed } from 'vue'
+import { onMounted, onUnmounted, watch, computed, ref } from 'vue'
 import { storeToRefs } from 'pinia'
 import { useCurrentPageStore } from '@/stores/menuStore'
 import { useIframeAppStore } from '@/stores/iframeAppStore'
@@ -37,6 +42,7 @@ import { bus } from 'wujie'
 import { ElMessage } from 'element-plus'
 import { RENDERER_CAPS } from '@/microfront/capabilities'
 import { notifyPageActivated } from '@/js/subAppBridge'
+import PageLoading from '@/components/PageLoading.vue'
 
 const currentPageStore = useCurrentPageStore()
 const { currentApp, currentComp, currentUrl, showIndex, pageList, favorite } = storeToRefs(currentPageStore)
@@ -95,42 +101,127 @@ const wujieProps = computed(() => ({
 
 // 加载守卫：多渲染器门户的主要排障手段——超时未就绪时给出可操作提示，而不是只留一句"请稍后重试"。
 // 就绪时机：micro-app 的 mounted/aftershow（首载与保活重显）、wujie 的 afterMount/activated。
-const LOAD_TIMEOUT = 8000
+const LOAD_TIMEOUT = 10000
+// 等待遮罩延迟：保活实例切换（aftershow/activated）几乎同步完成，延迟显示避免遮罩一闪而过；
+// 只有真正进入慢加载时才出现等待效果
+const LOADING_SHOW_DELAY = 150
 let loadTimer = null
+let loadingTimer = null
 let subAppReady = false
+// 当前正在等待就绪的实例标识：用于识别「同一实例仍在首载时被重复打开」
+let waitIdentity = ''
+// micro-app / wujie 子应用首载或实例重建期间的内容区等待遮罩
+const subAppLoading = ref(false)
 
-// 按渲染器能力给出可操作建议（能力表见 src/microfront/capabilities.ts）
-function rendererHint() {
-    const cap = RENDERER_CAPS[currentApp.value?.renderType]
-    if (!cap) return ''
-    return cap.embedableWhenFrameDenied
-        ? '请检查目标站点是否放行跨域（CORS）且静态资源可达'
-        : '若目标站点禁止被嵌入（X-Frame-Options / CSP frame-ancestors），请把该菜单渲染类型改为 microApp 或 wujie'
+/**
+ * 子应用实例标识。
+ * 同一 url 跨租户切换会复用同一 wujie/micro-app 实例（不触发生命周期钩子），
+ * 据此区分「实例已在展示」与「实例需要首载」，避免误显示遮罩与误报超时。
+ */
+function appIdentity(app) {
+    return app && app.host ? `${app.renderType || ''}|${app.name || ''}|${app.host}` : ''
 }
 
-function armLoadGuard() {
+/** 就绪/激活回调是否属于当前展示的应用：快速切换页签时，旧实例的迟到回调不能关闭新实例的遮罩 */
+function isCurrentAppName(name) {
+    return !name || !currentApp.value || name === currentApp.value.name
+}
+
+// 纯 iFrame 没有就绪回调，等待状态由 iframeAppStore 的 load 状态驱动（打开时登记、load 后移除）
+const iframeLoading = computed(() => {
+    const app = currentApp.value
+    return !!(app && app.renderType === 'iFrame' && app.host && iframeAppStore.loadingHosts.includes(app.host))
+})
+
+const showSubAppLoading = computed(() => subAppLoading.value || iframeLoading.value)
+
+// 提示中使用菜单名称而非技术地址：用户对 host / 渲染类型无感，排障信息只写控制台
+function currentMenuName() {
+    const app = currentApp.value
+    if (!app) return '页面'
+    const menu = pageList.value.find(m => m.url === app.url || m.url === currentUrl.value)
+    return (menu && menu.name) || '该页面'
+}
+
+// 按渲染器能力给出面向使用者的处置建议（能力表见 src/microfront/capabilities.ts）：
+// 只说明可以怎么做，提示文案中不出现 X-Frame-Options / CSP / CORS 等技术名词
+function rendererHint() {
+    const cap = RENDERER_CAPS[currentApp.value?.renderType]
+    if (!cap) return '请稍后重试，若持续失败请联系管理员'
+    return cap.embedableWhenFrameDenied
+        ? '请稍后重试，若持续失败请联系管理员检查该应用的访问配置'
+        : '该应用可能不允许在当前系统中打开，请联系管理员调整该菜单的打开方式'
+}
+
+// 同一时刻只保留一条加载异常提示：超时提示展示期间应用最终加载失败时，
+// 先关闭超时提示再展示失败提示（失败信息更明确），避免同一故障叠加两条提示。
+// 两类提示的内容都保留，各自场景仍会使用，不做删减。
+let activeLoadIssue = null
+
+function notifyLoadIssue(message, type) {
+    const identity = appIdentity(currentApp.value)
+    if (activeLoadIssue) {
+        // 同一实例的同类提示正在展示，不重复弹
+        if (activeLoadIssue.identity === identity && activeLoadIssue.type === type) return
+        activeLoadIssue.close()
+    }
+    let handle = null
+    handle = ElMessage({
+        message,
+        type,
+        showClose: true,
+        duration: type === 'warning' ? 30000 : 10000,
+        onClose: () => {
+            // 只有仍是本次提示时才清空，避免迟到的关闭回调误清新提示
+            if (activeLoadIssue && activeLoadIssue.close === handle) activeLoadIssue = null
+        }
+    })
+    activeLoadIssue = { identity, type, close: handle }
+}
+
+function armLoadGuard(alreadyMounted = false) {
+    const identity = appIdentity(currentApp.value)
+    // 同一实例仍在首载中（如慢加载期间重复点击同一菜单）：保持现有等待状态，
+    // 不能重置计时/遮罩，否则会提前撤掉等待效果并丢失超时提示
+    if (identity && identity === waitIdentity && !subAppReady) return
     clearTimeout(loadTimer)
+    clearTimeout(loadingTimer)
+    subAppLoading.value = false
     subAppReady = false
+    waitIdentity = identity
     const prefix = currentApp.value?.renderType ? currentApp.value.renderType.split('-')[0] : ''
     // 纯 iFrame 通道没有就绪回调，不参与守卫（避免误报）；native 本地页无 host，也不参与
     if (prefix !== 'microApp' && prefix !== 'wujie') {
         subAppReady = true
         return
     }
+    // 同一实例复用（如相同 url 跨租户切换）：实例已处于展示状态，不存在首载白屏，
+    // 也不会再触发生命周期钩子，计时会误显示遮罩并误报超时
+    if (alreadyMounted) {
+        subAppReady = true
+        return
+    }
+    // 延迟显示等待遮罩：就绪事件先到则遮罩始终不出现，避免快速切换时闪烁
+    loadingTimer = setTimeout(() => {
+        if (!subAppReady) subAppLoading.value = true
+    }, LOADING_SHOW_DELAY)
     loadTimer = setTimeout(() => {
         if (subAppReady) return
-        ElMessage({
-            type: 'warning',
-            showClose: true,
-            duration: 30000,
-            message: `子应用 ${currentApp.value?.host || ''} 30 秒未完成加载：${rendererHint()}`
-        })
+        notifyLoadIssue(`「${currentMenuName()}」加载超时（${LOAD_TIMEOUT / 1000} 秒）：${rendererHint()}`, 'warning')
     }, LOAD_TIMEOUT)
 }
 
-function onSubAppReady() {
+/** 结束等待状态（就绪或加载失败） */
+function stopSubAppLoading() {
     subAppReady = true
+    waitIdentity = ''
     clearTimeout(loadTimer)
+    clearTimeout(loadingTimer)
+    subAppLoading.value = false
+}
+
+function onSubAppReady() {
+    stopSubAppLoading()
     syncAuthToSubApps()
     // 页签重新显示后通知该子应用：保活实例在隐藏期间会被清空数据/事件监听，
     // 必须在 aftershow / activated 之后发送，来源页签（如流程待办列表）才能收到并刷新
@@ -139,22 +230,45 @@ function onSubAppReady() {
     }
 }
 
-// micro-app 加载失败兜底：给出用户提示，避免白屏无反馈
+// micro-app 就绪（首载 mounted / 保活重显 aftershow），事件 detail 携带应用名
+function onMicroAppReady(e) {
+    const name = e && e.detail && e.detail.name
+    if (!isCurrentAppName(name)) return
+    onSubAppReady()
+}
+
+// wujie 就绪（首载 afterMount / 保活重显 activated）：子应用 iframe 的 window.__WUJIE.id 即实例名
+function wujieAppName(appWindow) {
+    return (appWindow && appWindow.__WUJIE && appWindow.__WUJIE.id) || ''
+}
+
+function onWujieReady(appWindow) {
+    if (!isCurrentAppName(wujieAppName(appWindow))) return
+    onSubAppReady()
+}
+
+// micro-app 加载失败兜底：给出用户提示并结束等待，避免白屏无反馈
 function onMicroAppError(e) {
-    console.error('[micro-app] 应用加载失败:', currentApp.value.name, currentApp.value.host, e)
-    const hint = rendererHint()
-    ElMessage({ message: hint ? `应用加载失败：${hint}` : '应用加载失败，请稍后重试', type: 'error' })
+    // 旧实例（页签已切换）的失败回调不影响当前实例
+    if (!isCurrentAppName(e && e.detail && e.detail.name)) return
+    stopSubAppLoading()
+    console.error('[micro-app] 应用加载失败:', currentApp.value.name, currentApp.value.host, rendererHint(), e)
+    notifyLoadIssue(`「${currentMenuName()}」加载失败：${rendererHint()}`, 'error')
 }
 
 // wujie 加载失败兜底
 function onWujieLoadError(url, e) {
-    console.error('[wujie] 应用加载失败:', currentApp.value?.name, url, e)
-    const hint = rendererHint()
-    ElMessage({ message: hint ? `应用加载失败：${hint}` : '应用加载失败，请稍后重试', type: 'error' })
+    // 旧实例（页签已切换）的失败回调不影响当前实例
+    if (url && currentApp.value?.host && url !== currentApp.value.host) return
+    stopSubAppLoading()
+    console.error('[wujie] 应用加载失败:', currentApp.value?.name, url, rendererHint(), e)
+    notifyLoadIssue(`「${currentMenuName()}」加载失败：${rendererHint()}`, 'error')
 }
 
 // wujie alive 模式重新激活回调（degrade 降级 iframe 需重新校正尺寸）
 function onWujieActivated(appWindow) {
+    // 旧实例的迟到回调不影响当前页签的遮罩/守卫状态
+    if (!isCurrentAppName(wujieAppName(appWindow))) return
     // 重新激活即视为就绪（清除加载守卫计时器，并向当前实例重推最新鉴权信息）
     onSubAppReady()
     const wujieInstance = appWindow && appWindow.__WUJIE
@@ -215,6 +329,7 @@ onMounted(() => {
 
 onUnmounted(() => {
     clearTimeout(loadTimer)
+    clearTimeout(loadingTimer)
     if (stopAuthSync) {
         stopAuthSync()
         stopAuthSync = null
@@ -225,12 +340,13 @@ onUnmounted(() => {
     }
 })
 
-watch(() => currentApp.value, (newApp) => {
+watch(() => currentApp.value, (newApp, oldApp) => {
     if (newApp && newApp.renderType === 'iFrame') {
         iframeAppStore.open(newApp)
     }
-    // 渲染目标变化即重新计时：新目标 8s 内未就绪给出可操作提示
-    armLoadGuard()
+    // 渲染目标变化即重新计时：新目标未就绪时给出等待效果，超时给出可操作提示。
+    // 同一实例（如相同 url 跨租户切换）已在展示，不会再触发生命周期钩子，无需等待。
+    armLoadGuard(!!appIdentity(newApp) && appIdentity(newApp) === appIdentity(oldApp))
     // 菜单切换时向当前子应用按实例重推：同 url 跨租户会复用同一个 wujie 实例（不触发 activated），
     // 只有此处能刷新其工作租户；切到非子应用页面（native/iFrame）时无接收方，各存活实例保留自身租户，
     // 不做跨实例清空（各实例租户本就应各自独立，强行清空会使其后台请求落到错误租户）。
@@ -250,4 +366,14 @@ function adjustWujieIframe(wujieId) {
 }
 
 </script>
+
+<style scoped lang="scss">
+/* 子应用等待遮罩：铺满内容区；z-index 低于工具栏(99999999)与全局弹层，
+   加载期间仍可切换/关闭页签，不遮挡宿主交互入口 */
+.subapp-loading-mask {
+    position: fixed;
+    inset: 0;
+    z-index: 100;
+}
+</style>
 
