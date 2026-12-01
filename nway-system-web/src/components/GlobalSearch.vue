@@ -267,8 +267,18 @@ onBeforeUnmount(() => {
     transition: transform 0.18s, background-color 0.18s, color 0.18s, border-color 0.18s, box-shadow 0.18s;
 }
 
+/* 图标 12px，与 20px 内容区形成上下左右各 4px 的整数留白，避免半像素偏移 */
 .gs-action .el-icon {
-    font-size: 11px;
+    width: 12px;
+    height: 12px;
+    font-size: 12px;
+    line-height: 0;
+}
+
+.gs-action .el-icon svg {
+    display: block;
+    width: 12px;
+    height: 12px;
 }
 
 .gs-action:hover {
@@ -279,19 +289,9 @@ onBeforeUnmount(() => {
     box-shadow: 0 5px 14px rgba(0, 120, 215, 0.32);
 }
 
+/* 与菜单按钮统一为白底灰边，仅用图标颜色区分 AI 入口 */
 .gs-action-ai {
-    border-color: #e3e9ff;
-    background: linear-gradient(135deg, #eef2ff 0%, #f2ecff 100%);
     color: #5b6cff;
-    box-shadow: 0 2px 8px rgba(99, 91, 255, 0.14);
-}
-
-.gs-action-ai:hover {
-    background: linear-gradient(135deg, #e2e9ff 0%, #e9ddff 100%);
-    border-color: #c9d4ff;
-    color: #4353f5;
-    transform: translateY(-1px);
-    box-shadow: 0 4px 12px rgba(99, 91, 255, 0.28);
 }
 
 .gs-actions-enter-active,
