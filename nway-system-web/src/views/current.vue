@@ -247,6 +247,82 @@ function onWujieReady(appWindow) {
     onSubAppReady()
 }
 
+// ===== 子应用打印修复 =====
+/**
+ * micro-app（iframe 沙箱）与 wujie 的子应用 JS 运行在 display:none 的空白沙箱 iframe 中：
+ * micro-app 沙箱文档是 iframeSrc（empty.html），wujie 沙箱以 srcdoc 空白文档启动。
+ * 子应用调用 window.print() 时打印的是这个空白文档，打印预览即为空白页。
+ *
+ * 子应用真实内容渲染在宿主文档（micro-app / wujie，微前端注入 DOM）或独立的渲染 iframe
+ * （wujie 降级）中，因此在沙箱窗口上接管 print：
+ *  - micro-app / wujie：打印宿主文档（配合 base.css 的 @media print 只输出当前页面）；
+ *  - wujie 降级：打印 data-wujie-id 对应的真实渲染 iframe 自身（内容与样式都在其中）。
+ * 纯 iFrame 子应用运行在自己的真实 iframe 里，window.print() 打印自身内容，无需处理。
+ *
+ * 沙箱 iframe 由框架动态创建，且 wujie 的 afterMount 只有子应用改造了 __WUJIE_MOUNT 才会触发，
+ * 故不依赖生命周期回调，统一在 DOM 插入时接管（并在每次 load 后重打，导航会重建 window）。
+ */
+let sandboxPrintObserver = null
+
+function installSandboxPrintPatch() {
+    if (sandboxPrintObserver || typeof MutationObserver === 'undefined') return
+    sandboxPrintObserver = new MutationObserver((records) => {
+        records.forEach((record) => {
+            record.addedNodes.forEach((node) => {
+                if (node && node.nodeName === 'IFRAME') bindSandboxPrint(node)
+            })
+        })
+    })
+    sandboxPrintObserver.observe(document.body, { childList: true, subtree: true })
+    // 首屏恢复页签时，沙箱可能在监听安装前就已创建
+    document.querySelectorAll('iframe').forEach(bindSandboxPrint)
+}
+
+function bindSandboxPrint(frame) {
+    const isMicroSandbox = frame.getAttribute('powered-by') === 'micro-app'
+    const isWujieSandbox = !isMicroSandbox && frame.hasAttribute('data-wujie-flag')
+    if (!isMicroSandbox && !isWujieSandbox) return
+    // 每个 iframe 只绑定一次 load：后续导航（load）会重建 window，需重新接管
+    if (!frame.__nwayPrintBound) {
+        frame.__nwayPrintBound = true
+        frame.addEventListener('load', () => patchSandboxWindow(frame))
+    }
+    patchSandboxWindow(frame)
+}
+
+function patchSandboxWindow(frame) {
+    const sandboxWindow = frame && frame.contentWindow
+    if (!sandboxWindow) return
+    if (frame.getAttribute('powered-by') === 'micro-app') {
+        setSandboxPrint(sandboxWindow, () => window.print())
+        return
+    }
+    const appName = frame.name
+    setSandboxPrint(sandboxWindow, () => {
+        // 降级模式的渲染 iframe 会随路由刷新重建，调用时再查找
+        const renderFrame = appName
+            ? document.querySelector(`iframe[data-wujie-id="${cssEscape(appName)}"]`)
+            : null
+        if (renderFrame && renderFrame.contentWindow) {
+            renderFrame.contentWindow.print()
+        } else {
+            window.print()
+        }
+    })
+}
+
+function cssEscape(value) {
+    return typeof CSS !== 'undefined' && CSS.escape ? CSS.escape(value) : value
+}
+
+function setSandboxPrint(sandboxWindow, handler) {
+    try {
+        sandboxWindow.print = handler
+    } catch (e) {
+        console.warn('[print] 接管子应用打印失败:', e)
+    }
+}
+
 // micro-app 加载失败兜底：给出用户提示并结束等待，避免白屏无反馈
 function onMicroAppError(e) {
     // 旧实例（页签已切换）的失败回调不影响当前实例
@@ -320,6 +396,8 @@ onMounted(() => {
     stopAuthSync = auth.onTokenChange(() => syncAuthToSubApps(false))
     // 登出/登录失效：告知子应用移除自身 token（同源实例的存储已由 auth.clearUser 清理）
     stopLogoutSync = auth.onLogout(() => broadcastLogout())
+    // 子应用沙箱 window.print 接管（打印空白页修复）
+    installSandboxPrintPatch()
     // 首屏已恢复页签时，同样需要计时（否则刷新后直接白屏不会提示）
     armLoadGuard()
     if (currentApp.value && currentApp.value.renderType === 'iFrame') {
@@ -330,6 +408,10 @@ onMounted(() => {
 onUnmounted(() => {
     clearTimeout(loadTimer)
     clearTimeout(loadingTimer)
+    if (sandboxPrintObserver) {
+        sandboxPrintObserver.disconnect()
+        sandboxPrintObserver = null
+    }
     if (stopAuthSync) {
         stopAuthSync()
         stopAuthSync = null

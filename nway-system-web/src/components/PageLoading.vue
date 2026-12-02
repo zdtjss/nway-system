@@ -6,34 +6,44 @@
                 <path class="trail" pathLength="100"
                     d="M30 83 q9 -6 18 0 t18 0 t18 0 t18 0 t18 0 t18 0 t18 0 t18 0 t18 0" />
                 <g class="snail">
-                    <g class="dash">
-                        <g class="bob">
-                            <path class="body"
-                                d="M46 70 C46 59 53 52 65 52 L108 52 C120 52 126 47 130 39 C133 30 140 24 149 24 C159 24 166 32 166 43 C166 53 162 63 154 68 C140 75 72 77 54 74 C49 73 46 72 46 70 Z" />
-                            <g class="shell">
-                                <circle class="shell-fill" cx="88" cy="32" r="24" />
-                                <path class="spiral" d="M88 32 a3 3 0 1 1 -6 0 a6 6 0 0 1 12 0 a9 9 0 0 1 -18 0 a12 12 0 0 1 24 0" />
-                                <ellipse class="gloss" cx="80" cy="20" rx="6" ry="4" transform="rotate(-32 80 20)" />
-                            </g>
-                            <g class="eyes">
-                                <g class="eye">
-                                    <circle class="eye-white" cx="139" cy="18" r="8.5" />
-                                    <g class="gaze">
-                                        <circle class="pupil" cx="141.4" cy="18.8" r="3.2" />
-                                        <circle class="sparkle" cx="142.6" cy="17.4" r="1.1" />
+                    <!-- 以底部中点为锚点整体缩小蜗牛：路显得更长，也更像在慢慢赶路 -->
+                    <g class="snail-scale" transform="translate(106 77) scale(0.65) translate(-106 -77)">
+                        <g class="dash">
+                            <g class="bob">
+                                <path class="body"
+                                    d="M46 70 C46 59 53 52 65 52 L108 52 C120 52 126 47 130 39 C133 30 140 24 149 24 C159 24 166 32 166 43 C166 53 162 63 154 68 C140 75 72 77 54 74 C49 73 46 72 46 70 Z" />
+                                <g class="shell">
+                                    <circle class="shell-fill" cx="88" cy="32" r="24" />
+                                    <path class="spiral" d="M88 32 a3 3 0 1 1 -6 0 a6 6 0 0 1 12 0 a9 9 0 0 1 -18 0 a12 12 0 0 1 24 0" />
+                                    <ellipse class="gloss" cx="80" cy="20" rx="6" ry="4" transform="rotate(-32 80 20)" />
+                                </g>
+                                <g class="eyes">
+                                    <g class="eye">
+                                        <circle class="eye-white" cx="139" cy="18" r="8.5" />
+                                        <g class="gaze">
+                                            <circle class="pupil" cx="141.4" cy="18.8" r="3.2" />
+                                            <circle class="sparkle" cx="142.6" cy="17.4" r="1.1" />
+                                        </g>
+                                    </g>
+                                    <g class="eye">
+                                        <circle class="eye-white" cx="154" cy="20" r="8.5" />
+                                        <g class="gaze">
+                                            <circle class="pupil" cx="156.4" cy="20.8" r="3.2" />
+                                            <circle class="sparkle" cx="157.6" cy="19.4" r="1.1" />
+                                        </g>
                                     </g>
                                 </g>
-                                <g class="eye">
-                                    <circle class="eye-white" cx="154" cy="20" r="8.5" />
-                                    <g class="gaze">
-                                        <circle class="pupil" cx="156.4" cy="20.8" r="3.2" />
-                                        <circle class="sparkle" cx="157.6" cy="19.4" r="1.1" />
-                                    </g>
-                                </g>
+                                <ellipse class="blush" cx="157" cy="51" rx="4.6" ry="2.7" transform="rotate(-8 157 51)" />
+                                <path class="tongue" d="M149 41.4 C149.4 50 152 51.6 153.6 51.2 C155.6 50.7 156.8 46 156.4 41.6 Z" />
+                                <path class="mouth" d="M146 40 Q151.5 44.5 157 41" />
                             </g>
-                            <ellipse class="blush" cx="157" cy="51" rx="4.6" ry="2.7" transform="rotate(-8 157 51)" />
-                            <path class="tongue" d="M149 41.4 C149.4 50 152 51.6 153.6 51.2 C155.6 50.7 156.8 46 156.4 41.6 Z" />
-                            <path class="mouth" d="M146 40 Q151.5 44.5 157 41" />
+                            <!-- 冲刺时甩出的汗珠，显得很卖力 -->
+                            <g class="sweat">
+                                <path class="sweat-drop"
+                                    d="M172 24 q-5 7 -5 10.5 a5 5 0 0 0 10 0 q0 -3.5 -5 -10.5 Z" />
+                                <path class="sweat-drop"
+                                    d="M183 32 q-3.3 4.6 -3.3 6.9 a3.3 3.3 0 0 0 6.6 0 q0 -2.3 -3.3 -6.9 Z" />
+                            </g>
                         </g>
                     </g>
                 </g>
@@ -139,6 +149,14 @@
     opacity: 0.8;
 }
 
+/* 汗珠：只在冲刺阶段甩出，表现卖力 */
+.sweat-drop {
+    fill: #a9def0;
+    stroke: #4b3327;
+    stroke-width: 1.6;
+    opacity: 0;
+}
+
 .loading-text {
     display: inline-flex;
     align-items: center;
@@ -207,10 +225,10 @@
         transform: rotate(0deg);
     }
     48% {
-        transform: rotate(-1deg);
+        transform: rotate(-1.4deg);
     }
     62% {
-        transform: rotate(2deg);
+        transform: rotate(2.6deg);
     }
     76% {
         transform: rotate(0deg);
@@ -222,7 +240,7 @@
         transform: translateY(0) rotate(0deg);
     }
     50% {
-        transform: translateY(-3px) rotate(-1.2deg);
+        transform: translateY(-4.5px) rotate(-1.2deg);
     }
 }
 
@@ -250,23 +268,28 @@
     }
 }
 
+/* 线条尖端始终贴着蜗牛头部走：起步时不落后，冲刺时也不会成片突然冒出 */
 @keyframes trail-grow {
     0% {
-        stroke-dashoffset: 100;
+        stroke-dashoffset: 57;
         opacity: 0;
     }
     8% {
         opacity: 0.8;
     }
-    40% {
-        stroke-dashoffset: 56;
+    30% {
+        stroke-dashoffset: 38;
     }
-    /* 冲刺时痕迹同步拉长，与蜗牛的加速节奏一致 */
+    40% {
+        stroke-dashoffset: 35;
+        animation-timing-function: cubic-bezier(0.5, 0.05, 0.6, 0.95);
+    }
     53% {
-        stroke-dashoffset: 30;
+        stroke-dashoffset: 23;
+        animation-timing-function: cubic-bezier(0.3, 0.4, 0.4, 1);
     }
     66% {
-        stroke-dashoffset: 0;
+        stroke-dashoffset: 9;
     }
     82% {
         stroke-dashoffset: 0;
@@ -301,6 +324,26 @@
     }
     72%, 78% {
         transform: scaleY(1);
+    }
+}
+
+/* 汗珠被甩出去：短促、只有一次，强化"冲刺很费劲"的观感 */
+@keyframes sweat-fly {
+    0%, 40%, 100% {
+        opacity: 0;
+        transform: translate(0, 0);
+    }
+    46% {
+        opacity: 1;
+        transform: translate(1px, -3px);
+    }
+    60% {
+        opacity: 0.9;
+        transform: translate(4px, -10px);
+    }
+    72% {
+        opacity: 0;
+        transform: translate(7px, -16px);
     }
 }
 
@@ -356,6 +399,14 @@
 
     .tongue {
         animation: blep 4.4s ease-in-out infinite;
+    }
+
+    .sweat-drop {
+        animation: sweat-fly 4.4s ease-in-out infinite;
+    }
+
+    .sweat-drop:nth-child(2) {
+        animation-delay: 0.2s;
     }
 
     .trail {

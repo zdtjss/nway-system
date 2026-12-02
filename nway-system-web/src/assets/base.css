@@ -96,3 +96,35 @@ body {
     background-size: 36px;
     background-image: url("@/assets/icon/avatar.png");
 }
+
+/*
+ * 打印：子应用（micro-app / wujie）的 window.print 在 current.vue 中被重定向到宿主窗口，
+ * 这里隐藏平台框架（工具栏、页签、浮动搜索），并解除滚动容器的高度/裁剪限制——
+ * 否则浏览器只会打印内容区的可视部分，长表单被截断。
+ */
+@media print {
+    .trigger-zone,
+    .toolbar-panel,
+    .gs-root,
+    .subapp-loading-mask {
+        display: none !important;
+    }
+
+    .layout-wrap {
+        width: auto !important;
+        height: auto !important;
+        overflow: visible !important;
+    }
+
+    .content-wrap {
+        position: static !important;
+        inset: auto !important;
+        overflow: visible !important;
+        height: auto !important;
+    }
+
+    micro-app,
+    wujie-app {
+        display: block !important;
+    }
+}
