@@ -40,6 +40,9 @@ public class AiUserContext {
     /** 本轮用户原始消息，供接口检索兜底，避免模型改写或翻译导致词面召回失败 */
     private String currentMessage;
 
+    /** 用户从候选卡片中明确选择的接口编码：检索时直接读取该接口，跳过再次匹配 */
+    private String selectedInterfaceCode;
+
     /** 实际业务租户：管理员切到工作租户后以工作租户为准 */
     public String effectiveTenantCode() {
         return workTenantCode == null || workTenantCode.isBlank() ? tenantCode : workTenantCode;

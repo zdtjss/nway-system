@@ -38,7 +38,8 @@
           <AiChatMessage v-for="msg in messages" :key="msg.id" :msg="msg" :thinking-open="thinkingOpen"
                          :tool-collapsed="toolCollapsed" :speaking-id="speakingId" :tts-supported="ttsSupported"
                          @toggle-thinking="toggleThinking" @toggle-tool="toggleTool" @speak="speakAiMessage"
-                         @preview-file="previewFile" @scroll-follow="trackFollowScroll" />
+                         @preview-file="previewFile" @scroll-follow="trackFollowScroll"
+                         @select-candidate="onSelectCandidate" />
         </div>
       </div>
 
@@ -99,7 +100,9 @@ import { useAiChatHistory } from '@/composables/useAiChatHistory'
 import { useAiVoice } from '@/composables/useAiVoice'
 import { useAiChatHandoffStore } from '@/stores/aiChatStore'
 import {
-  appendText, buildToolViews, INVOKE_TOOL, isConfigTool, restoreCompletedTools
+  appendText, buildInterfaceSelectionMessage, buildToolViews, INVOKE_TOOL, isConfigTool,
+  markResolvedCandidates, parseInterfaceSelection, restoreCompletedTools,
+  type AiInterfaceCandidate
 } from '@/utils/aiTool'
 import { inputFieldLabel, rememberInterfaceConfig, splitViewSegments } from '@/utils/aiView'
 import { followBottom, followLast, trackFollowScroll } from '@/utils/scrollFollow'
@@ -309,6 +312,10 @@ function toHandoffMessage(raw: any): UiMessage {
     // 按已结束状态重新分段，避免把面板流式中的占位段带过来
     segments: splitViewSegments(raw.text || '', false),
     attachments: raw.attachments || [],
+    candidates: raw.candidates || [],
+    candidateQuery: raw.candidateQuery || '',
+    selectedCandidateCode: raw.selectedCandidateCode || '',
+    candidateResolved: !!raw.candidateResolved,
     streaming: false,
     // 「请到完整对话确认」的提示只在面板内展示，完整对话页直接弹出确认表单
     error: raw.needFullChat ? undefined : raw.error || undefined
@@ -329,6 +336,7 @@ async function openConversation(conv: AiConversationVo) {
     const res = await getMessages(conv.id)
     const list = mergeAssistantMessages(res.data || []).map(toUiMessage)
     restoreCompletedTools(list)
+    markResolvedCandidates(list)
     messages.value = list
     scrollToBottom(true)
   } catch (e) {
@@ -358,6 +366,11 @@ function toUiMessage(message: AiMessage): UiMessage {
         // 查询接口配置不再单独占用工具卡片，并入思考过程展示
         rememberInterfaceConfig(block.result)
         ui.thinking = appendText(ui.thinking, buildConfigThinking(block.result))
+        const selection = parseInterfaceSelection(block.result)
+        if (selection) {
+          ui.candidates = selection.candidates
+          ui.candidateQuery = selection.query
+        }
         return
       }
       const toolName = block.name || INVOKE_TOOL
@@ -417,7 +430,7 @@ async function onConvCommand(command: string, conv: AiConversationVo) {
 
 // ==================== 发送 ====================
 
-async function send() {
+async function send(options: { selectedInterfaceCode?: string } = {}) {
   if (!canSend.value || streaming.value) return
   stopAiVoice()
   stopAiSpeaking()
@@ -450,7 +463,8 @@ async function send() {
       conversationId: activeId.value,
       message: text,
       fileIds: files.map((f) => f.fileId),
-      modelId: selectedModelId.value || undefined
+      modelId: selectedModelId.value || undefined,
+      selectedInterfaceCode: options.selectedInterfaceCode
     }, onEvent, signal),
     assistant
   )
@@ -569,6 +583,11 @@ function handleEvent(event: ChatEvent, target: UiMessage) {
         pendingConfigResults.delete(key)
         rememberInterfaceConfig(raw)
         target.thinking = appendText(target.thinking, buildConfigThinking(raw))
+        const selection = parseInterfaceSelection(raw)
+        if (selection) {
+          target.candidates = selection.candidates
+          target.candidateQuery = selection.query
+        }
         followStreamTail('.thinking-text')
         break
       }
@@ -657,6 +676,15 @@ async function onConfirmSubmit({ confirmed, replyId, decisions }: ConfirmSubmitP
   if (!confirmed && !assistant.text && !assistant.error) {
     assistant.text = '已取消本次操作。'
   }
+}
+
+/** 候选卡片点选：把 interfaceCode 作为明确的续聊指令发回，避免模型再次自由追问。 */
+function onSelectCandidate(msg: UiMessage, candidate: AiInterfaceCandidate) {
+  if (streaming.value || msg.candidateResolved || msg.selectedCandidateCode) return
+  msg.selectedCandidateCode = candidate.interfaceCode
+  input.value = buildInterfaceSelectionMessage(candidate, msg.candidateQuery)
+  // 同时把选择结果作为请求字段下发，后端检索时直接锁定该接口
+  nextTick(() => send({ selectedInterfaceCode: candidate.interfaceCode }))
 }
 
 // ==================== 附件 ====================

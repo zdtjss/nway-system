@@ -34,6 +34,11 @@
                         </div>
                     </div>
                 </template>
+                <AiInterfaceCandidates v-if="msg.candidates && msg.candidates.length"
+                    :candidates="msg.candidates"
+                    :disabled="!!msg.streaming || !!msg.candidateResolved || !!msg.selectedCandidateCode"
+                    :selected-code="msg.selectedCandidateCode" compact
+                    @select="emit('select-candidate', msg, $event)" />
                 <template v-for="(segment, index) in msg.segments" :key="index">
                     <AiMarkdown v-if="segment.type === 'text' && segment.text" class="gs-ai-text" :text="segment.text" :streaming="msg.streaming" />
                     <AiViewBlock v-else-if="segment.type === 'view' && segment.view" class="gs-ai-view" :view="segment.view" compact />
@@ -84,6 +89,7 @@ import { computed } from 'vue'
 import { ArrowRight, Document, Headset, Mute, TopRight } from '@element-plus/icons-vue'
 import AiMarkdown from '@/components/ai/AiMarkdown.vue'
 import AiViewBlock from '@/components/ai/AiViewBlock.vue'
+import AiInterfaceCandidates from '@/components/ai/AiInterfaceCandidates.vue'
 import { formatFileSize } from '@/utils/fileSize'
 
 const props = defineProps({
@@ -94,7 +100,10 @@ const props = defineProps({
     ttsSupported: { type: Boolean, default: false }
 })
 
-const emit = defineEmits(['toggle-thinking', 'toggle-tool', 'speak', 'open-full-chat', 'preview-file', 'scroll-follow'])
+const emit = defineEmits([
+    'toggle-thinking', 'toggle-tool', 'speak', 'open-full-chat', 'preview-file', 'scroll-follow',
+    'select-candidate'
+])
 
 // 消息中是否包含结构化视图，面板内视图块需要占满气泡宽度
 const hasView = computed(() => {
@@ -102,7 +111,9 @@ const hasView = computed(() => {
         && props.msg.segments.some((segment) => segment.type === 'view')
     const hasToolView = Array.isArray(props.msg.tools)
         && props.msg.tools.some((tool) => !!(tool.view || (tool.views && tool.views.length)))
-    return hasSegmentView || hasToolView
+    // 低置信度候选卡片需要完整宽度，避免窄面板内按钮被挤压
+    const hasCandidates = Array.isArray(props.msg.candidates) && props.msg.candidates.length > 0
+    return hasSegmentView || hasToolView || hasCandidates
 })
 
 /** 批量查询等场景一个工具会有多个结果视图，统一按列表渲染。 */

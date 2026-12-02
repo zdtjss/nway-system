@@ -48,7 +48,8 @@
             <AiMessageItem v-for="msg in aiMessages" :key="msg.id" :msg="msg" :thinking-open="aiThinkingOpen"
                 :tool-collapsed="aiToolCollapsed" :speaking-id="speakingId" :tts-supported="ttsSupported"
                 @toggle-thinking="toggleAiThinking" @toggle-tool="toggleAiTool" @speak="speakAiMessage"
-                @open-full-chat="openFullChat" @preview-file="previewAiFile" @scroll-follow="trackFollowScroll" />
+                @open-full-chat="openFullChat" @preview-file="previewAiFile" @scroll-follow="trackFollowScroll"
+                @select-candidate="selectAiCandidate" />
         </div>
 
         <AiComposer v-show="!aiHistoryOpen" ref="composerRef" v-model:input="input"
@@ -138,6 +139,7 @@ const {
     toggleAiThinking,
     toggleAiTool,
     sendAi,
+    selectAiCandidate,
     stopAi,
     openConversation,
     newAiChat,

@@ -24,4 +24,7 @@ public class AiChatRequest {
 
     /** 当前页面上下文（可选）：由前端在发送时提取的页面文本快照 */
     private AiPageContext pageContext;
+
+    /** 用户从低置信度候选卡片中明确选择的接口编码（可选） */
+    private String selectedInterfaceCode;
 }

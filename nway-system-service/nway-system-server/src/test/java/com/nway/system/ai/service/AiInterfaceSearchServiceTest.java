@@ -6,7 +6,9 @@ import com.nway.system.ai.domain.AiUserContext;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 
+import java.util.ArrayList;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -126,6 +128,35 @@ class AiInterfaceSearchServiceTest {
     @DisplayName("空查询不返回候选，避免误导模型")
     void ignoresBlankQuery() {
         assertThat(searchService.search(user, "  ", null, 5)).isEmpty();
+    }
+
+    @Test
+    @DisplayName("低置信度时只把规则预筛的 top N 交给大模型路由")
+    @SuppressWarnings("unchecked")
+    void routesWithPrefilteredCandidates() {
+        List<AiInterfaceConfig> configs = new ArrayList<>();
+        configs.add(mockSubmitInterface());
+        for (int i = 0; i < 40; i++) {
+            AiInterfaceConfig config = new AiInterfaceConfig();
+            config.setInterfaceCode("other_" + i);
+            config.setName("其他接口" + i);
+            config.setDescription("无关业务");
+            config.setAppCode("other");
+            configs.add(config);
+        }
+        when(interfaceService.getPublishedConfigs("default")).thenReturn(configs);
+        when(intentRouter.route(any(), anyString(), anyList(), anyInt())).thenReturn(List.of());
+
+        searchService.search(user, "我要办个进厂参观的事", null, 5);
+
+        ArgumentCaptor<List<AiInterfaceConfig>> captor = ArgumentCaptor.forClass(List.class);
+        verify(intentRouter).route(any(), anyString(), captor.capture(), anyInt());
+        List<AiInterfaceConfig> routed = captor.getValue();
+        assertThat(routed).hasSize(30);
+        // 规则排序更靠前的候选优先进入模型目录，目录尾部不再被硬塞给模型
+        assertThat(routed.get(0).getInterfaceCode()).isEqualTo("ai_mock_submit");
+        assertThat(routed).extracting(AiInterfaceConfig::getInterfaceCode)
+                .doesNotContain("other_29");
     }
 
     @Test

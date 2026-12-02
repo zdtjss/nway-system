@@ -4,9 +4,12 @@ import { getMessages, mergeAssistantMessages, streamChat, uploadChatFile } from 
 import { rememberInterfaceConfig, splitViewSegments } from '@/utils/aiView'
 import {
     INVOKE_TOOL,
+    buildInterfaceSelectionMessage,
     buildToolViews,
     isConfigTool,
     isResultTool,
+    markResolvedCandidates,
+    parseInterfaceSelection,
     restoreCompletedTools
 } from '@/utils/aiTool'
 import { buildPageTextSnapshot, capturePageScreenshot } from '@/utils/pageContext'
@@ -143,8 +146,14 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
                 target.toolTip = ''
                 if (isConfigTool(event.name)) {
                     const key = event.toolCallId || ''
-                    rememberInterfaceConfig(aiPendingConfig.get(key) || '')
+                    const raw = aiPendingConfig.get(key) || ''
+                    rememberInterfaceConfig(raw)
                     aiPendingConfig.delete(key)
+                    const selection = parseInterfaceSelection(raw)
+                    if (selection) {
+                        target.candidates = selection.candidates
+                        target.candidateQuery = selection.query
+                    }
                 } else if (isResultTool(event.name)) {
                     const tool = target.tools.find((item) => item.id === event.toolCallId)
                     if (tool) {
@@ -194,7 +203,7 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
         scrollToBottom()
     }
 
-    async function sendAi() {
+    async function sendAi(options = {}) {
         const text = input.value.trim()
         const files = attachments.value.filter((file) => !file.error && !file.uploading)
         if ((!text && files.length === 0) || aiStreaming.value) return
@@ -285,7 +294,8 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
                 conversationId: aiConversationId.value,
                 message: text,
                 fileIds,
-                pageContext
+                pageContext,
+                selectedInterfaceCode: options.selectedInterfaceCode
             }, (event) => handleAiEvent(event, target), controller.signal)
         } catch (e) {
             if (e?.name === 'AbortError') {
@@ -304,6 +314,15 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
             }
             scrollToBottom()
         }
+    }
+
+    /** 候选卡片点选：把 interfaceCode 作为明确的续聊指令发回，避免模型再次自由追问。 */
+    function selectAiCandidate(msg, candidate) {
+        if (aiStreaming.value || msg.candidateResolved || msg.selectedCandidateCode) return
+        msg.selectedCandidateCode = candidate.interfaceCode
+        input.value = buildInterfaceSelectionMessage(candidate, msg.candidateQuery)
+        // 同时把选择结果作为请求字段下发，后端检索时直接锁定该接口
+        sendAi({ selectedInterfaceCode: candidate.interfaceCode })
     }
 
     function stopAi() {
@@ -336,6 +355,7 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
             if (seq !== aiMessageSeq) return
             const list = mergeAssistantMessages(res.data || []).map(toPanelMessage)
             restoreCompletedTools(list)
+            markResolvedCandidates(list)
             aiMessages.value = list
             scrollToBottom(true)
         } catch (e) {
@@ -374,6 +394,11 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
                 const name = block.name || INVOKE_TOOL
                 if (isConfigTool(name)) {
                     rememberInterfaceConfig(block.result)
+                    const selection = parseInterfaceSelection(block.result)
+                    if (selection) {
+                        ui.candidates = selection.candidates
+                        ui.candidateQuery = selection.query
+                    }
                     return
                 }
                 const result = block.result || ''
@@ -458,6 +483,7 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
         toggleAiThinking,
         toggleAiTool,
         sendAi,
+        selectAiCandidate,
         stopAi,
         openConversation,
         newAiChat,

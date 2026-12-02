@@ -42,6 +42,87 @@ export function isResultTool(name?: string): boolean {
   return name === INVOKE_TOOL || (!!name && QUERY_TOOLS.has(name)) || (!!name && EXPORT_TOOLS.has(name))
 }
 
+/** 低置信度检索返回的候选接口：用于前端候选确认卡片 */
+export interface AiInterfaceCandidate {
+  interfaceCode: string
+  name: string
+  description?: string
+  appCode?: string
+  riskLevel?: string
+  score?: number
+  inputSchema?: any[]
+}
+
+export interface AiInterfaceSelection {
+  query: string
+  candidates: AiInterfaceCandidate[]
+}
+
+/**
+ * 解析 search_interfaces 的低置信度结果。
+ * 仅当后端明确标记 lowConfidence / selectionRequired 时返回候选，避免把正常结果误渲染成选择卡片。
+ */
+export function parseInterfaceSelection(raw?: string | null): AiInterfaceSelection | null {
+  if (!raw) return null
+  let data: any
+  try {
+    data = JSON.parse(raw)
+  } catch (e) {
+    return null
+  }
+  if (!data || (data.lowConfidence !== true && data.selectionRequired !== true)) return null
+  const list = Array.isArray(data.candidates) ? data.candidates : []
+  const candidates = list
+    .filter((item: any) => item && typeof item.interfaceCode === 'string' && item.interfaceCode.trim())
+    .map((item: any): AiInterfaceCandidate => {
+      const code = item.interfaceCode.trim()
+      const score = Number(item.score)
+      return {
+        interfaceCode: code,
+        name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : code,
+        description: typeof item.description === 'string' ? item.description : '',
+        appCode: typeof item.appCode === 'string' ? item.appCode : '',
+        riskLevel: typeof item.riskLevel === 'string' ? item.riskLevel : '',
+        score: Number.isFinite(score) ? score : undefined,
+        inputSchema: Array.isArray(item.inputSchema) ? item.inputSchema : []
+      }
+    })
+  if (!candidates.length) return null
+  return {
+    query: typeof data.query === 'string' ? data.query : '',
+    candidates
+  }
+}
+
+/** 用户点选候选后发送的续聊指令：带 interfaceCode，后端提示词据此直接读取该接口。 */
+export function buildInterfaceSelectionMessage(candidate: AiInterfaceCandidate, question?: string): string {
+  const name = candidate.name || candidate.interfaceCode
+  const base = `已选择接口「${name}」（${candidate.interfaceCode}），请直接使用该接口继续处理`
+  const query = (question || '').trim()
+  return query ? `${base}原问题：${query}` : `${base}上一轮请求。`
+}
+
+interface CandidateCarrier {
+  role?: string
+  text?: string
+  candidates?: AiInterfaceCandidate[]
+  candidateResolved?: boolean
+}
+
+/** 历史消息中，后续用户消息已明确选择接口时，旧候选卡片不再允许点击。 */
+export function markResolvedCandidates(messages: CandidateCarrier[]): void {
+  messages.forEach((message, index) => {
+    if (!message.candidates?.length || message.candidateResolved) return
+    const laterUserTexts = messages.slice(index + 1)
+      .filter((item) => item.role === 'user')
+      .map((item) => item.text || '')
+    if (!laterUserTexts.length) return
+    const codes = message.candidates.map((candidate) => candidate.interfaceCode)
+    message.candidateResolved = laterUserTexts.some((text) =>
+      text.includes('已选择接口') || codes.some((code) => code && text.includes(code)))
+  })
+}
+
 /** 工具结果视图：导出工具渲染为文件卡片，批量查询渲染为多个结果卡片，其余按出参结构渲染。 */
 export function buildToolView(name?: string, result?: string): AiView | null {
   const views = buildToolViews(name, result)

@@ -1,13 +1,13 @@
 <template>
     <div class="page-loading">
         <div class="snail-wrap">
-            <!-- x 起点取 -14：蜗牛本体中心(106)对齐画布中心(120)，爬行 ±46 相对文字居中对称 -->
-            <svg class="snail-svg" viewBox="-14 0 240 94" role="presentation" focusable="false">
+            <!-- x 起点取 -14：蜗牛本体中心(138)对齐画布中心(138)，爬行 ±60 保持左右对称 -->
+            <svg class="snail-svg" viewBox="-14 0 304 94" role="presentation" focusable="false">
                 <path class="trail" pathLength="100"
-                    d="M30 83 q9 -6 18 0 t18 0 t18 0 t18 0 t18 0 t18 0 t18 0 t18 0 t18 0" />
+                    d="M30 83 q9 -6 18 0 t18 0 t18 0 t18 0 t18 0 t18 0 t18 0 t18 0 t18 0 t18 0 t18 0" />
                 <g class="snail">
                     <!-- 以底部中点为锚点整体缩小蜗牛：路显得更长，也更像在慢慢赶路 -->
-                    <g class="snail-scale" transform="translate(106 77) scale(0.65) translate(-106 -77)">
+                    <g class="snail-scale" transform="translate(138 77) scale(0.65) translate(-106 -77)">
                         <g class="dash">
                             <g class="bob">
                                 <path class="body"
@@ -68,7 +68,7 @@
 }
 
 .snail-wrap {
-    width: 320px;
+    width: 405px;
     max-width: 76vw;
 }
 
@@ -181,40 +181,20 @@
     background-color: #e2763c;
 }
 
+/* 全程匀速：位移线性推进，只保留首尾淡入淡出，避免末尾突然加速 */
 @keyframes crawl {
     0% {
-        transform: translateX(-46px);
+        transform: translateX(-60px);
         opacity: 0;
     }
-    8% {
+    12% {
         opacity: 1;
     }
-    /* 慢慢蹭过去，像在偷偷摸摸 */
-    30% {
-        transform: translateX(-14px);
-    }
-    /* 短暂蓄力 */
-    40% {
-        transform: translateX(-10px);
-        /* 从慢到快，进入冲刺时速度不再归零 */
-        animation-timing-function: cubic-bezier(0.5, 0.05, 0.6, 0.95);
-    }
-    /* 冲刺中段保持速度 */
-    53% {
-        transform: translateX(10px);
-        animation-timing-function: cubic-bezier(0.3, 0.4, 0.4, 1);
-    }
-    /* 冲刺收尾自然减速 */
-    66% {
-        transform: translateX(32px);
-        animation-timing-function: ease-out;
-    }
-    82% {
-        transform: translateX(46px);
+    88% {
         opacity: 1;
     }
-    90%, 100% {
-        transform: translateX(46px);
+    100% {
+        transform: translateX(60px);
         opacity: 0;
     }
 }
@@ -268,34 +248,19 @@
     }
 }
 
-/* 线条尖端始终贴着蜗牛头部走：起步时不落后，冲刺时也不会成片突然冒出 */
+/* 路与蜗牛同速：从蜗牛头部前方起步，匀速延伸到路线终点 */
 @keyframes trail-grow {
     0% {
-        stroke-dashoffset: 57;
+        stroke-dashoffset: 55;
         opacity: 0;
     }
-    8% {
+    12% {
         opacity: 0.8;
     }
-    30% {
-        stroke-dashoffset: 38;
-    }
-    40% {
-        stroke-dashoffset: 35;
-        animation-timing-function: cubic-bezier(0.5, 0.05, 0.6, 0.95);
-    }
-    53% {
-        stroke-dashoffset: 23;
-        animation-timing-function: cubic-bezier(0.3, 0.4, 0.4, 1);
-    }
-    66% {
-        stroke-dashoffset: 9;
-    }
-    82% {
-        stroke-dashoffset: 0;
+    88% {
         opacity: 0.8;
     }
-    90%, 100% {
+    100% {
         stroke-dashoffset: 0;
         opacity: 0;
     }
@@ -327,21 +292,33 @@
     }
 }
 
-/* 汗珠被甩出去：短促、只有一次，强化"冲刺很费劲"的观感 */
+/* 汗珠被甩出去：一个周期内分两次短促甩出，显得一路都很卖力 */
 @keyframes sweat-fly {
-    0%, 40%, 100% {
+    0%, 26%, 62%, 100% {
         opacity: 0;
         transform: translate(0, 0);
     }
-    46% {
+    32% {
         opacity: 1;
         transform: translate(1px, -3px);
     }
-    60% {
+    38% {
         opacity: 0.9;
         transform: translate(4px, -10px);
     }
-    72% {
+    44% {
+        opacity: 0;
+        transform: translate(7px, -16px);
+    }
+    68% {
+        opacity: 1;
+        transform: translate(1px, -3px);
+    }
+    74% {
+        opacity: 0.9;
+        transform: translate(4px, -10px);
+    }
+    80% {
         opacity: 0;
         transform: translate(7px, -16px);
     }
@@ -361,13 +338,13 @@
 /* 全部动效只用 transform / opacity / stroke-dashoffset，避免加载期间触发重排 */
 @media (prefers-reduced-motion: no-preference) {
     .snail {
-        animation: crawl 4.4s ease-in-out infinite;
+        animation: crawl 8.8s linear infinite;
     }
 
     .dash {
         transform-box: fill-box;
         transform-origin: center bottom;
-        animation: dash-lean 4.4s ease-in-out infinite;
+        animation: dash-lean 8.8s ease-in-out infinite;
     }
 
     .bob {
@@ -394,15 +371,15 @@
     }
 
     .gaze {
-        animation: gaze 4.4s ease-in-out infinite;
+        animation: gaze 8.8s ease-in-out infinite;
     }
 
     .tongue {
-        animation: blep 4.4s ease-in-out infinite;
+        animation: blep 8.8s ease-in-out infinite;
     }
 
     .sweat-drop {
-        animation: sweat-fly 4.4s ease-in-out infinite;
+        animation: sweat-fly 8.8s ease-in-out infinite;
     }
 
     .sweat-drop:nth-child(2) {
@@ -412,7 +389,7 @@
     .trail {
         stroke-dasharray: 100;
         stroke-dashoffset: 100;
-        animation: trail-grow 4.4s ease-in-out infinite;
+        animation: trail-grow 8.8s linear infinite;
     }
 
     .dot {

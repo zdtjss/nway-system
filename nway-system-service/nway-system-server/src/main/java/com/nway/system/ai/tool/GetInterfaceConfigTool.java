@@ -83,6 +83,11 @@ public class GetInterfaceConfigTool extends ToolBase {
         }
         Map<String, Object> input = param.getInput() == null ? Map.of() : param.getInput();
         String interfaceCode = string(input.get("interfaceCode"));
+        // 用户已从候选卡片明确选择接口：忽略模型本次的 query/interfaceCode，直接读取所选接口
+        String selectedInterfaceCode = StringUtils.trimToEmpty(user.getSelectedInterfaceCode());
+        if (StringUtils.isNotBlank(selectedInterfaceCode)) {
+            interfaceCode = selectedInterfaceCode;
+        }
         if (StringUtils.isNotBlank(interfaceCode)) {
             AiInterfaceConfig config = interfaceService.getPublishedByCode(user.effectiveTenantCode(), interfaceCode);
             AiPermissionService.PermissionDecision permission = config == null ? null : permissionService.evaluate(user, config);
@@ -131,7 +136,10 @@ public class GetInterfaceConfigTool extends ToolBase {
         body.put("candidates", candidates);
         if (lowConfidence) {
             body.put("lowConfidence", true);
-            body.put("next", "候选置信度低，不要调用 query_interfaces、invoke_interface 或 export_query_data；先向用户确认业务对象，或说明暂未找到对应接口");
+            // 前端据此渲染候选确认卡片；query 用于用户点选后继续原问题
+            body.put("selectionRequired", true);
+            body.put("query", StringUtils.defaultIfBlank(user.getCurrentMessage(), searchText));
+            body.put("next", "候选置信度低，已向用户展示候选卡片：不要重复罗列候选，只提示用户从卡片选择或补充业务对象；不要调用 query_interfaces、invoke_interface 或 export_query_data");
         } else {
             body.put("next", "选择最匹配的 interfaceCode，补充用户已明确的信息后调用：只看结果用 query_interfaces；需要分析、多步调用或写操作用 invoke_interface；导出原始数据用 export_query_data；缺失必填字段时先向用户追问");
         }

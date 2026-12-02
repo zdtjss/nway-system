@@ -25,24 +25,32 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 @DisplayName("GetInterfaceConfigTool：原话检索与低置信提示")
 class GetInterfaceConfigToolTest {
 
+    private AiInterfaceService interfaceService;
+    private AiPermissionService permissionService;
     private AiInterfaceSearchService searchService;
     private GetInterfaceConfigTool tool;
     private AiUserContext user;
 
     @BeforeEach
     void setUp() {
+        interfaceService = mock(AiInterfaceService.class);
+        permissionService = mock(AiPermissionService.class);
         searchService = mock(AiInterfaceSearchService.class);
         tool = new GetInterfaceConfigTool(
-                mock(AiInterfaceService.class),
+                interfaceService,
                 searchService,
-                mock(AiPermissionService.class),
+                permissionService,
                 mock(AiSchemaCompiler.class));
+        when(permissionService.evaluate(any(), any())).thenReturn(
+                new AiPermissionService.PermissionDecision(true, "allowed", "decision-1",
+                        "ai:interface", "PUBLIC", List.of()));
         user = new AiUserContext();
         user.setEmployeeId("admin");
         user.setTenantCode("default");
@@ -73,7 +81,25 @@ class GetInterfaceConfigToolTest {
         JSONObject body = invoke("list pending tasks for current user");
 
         assertThat(body.getBooleanValue("lowConfidence")).isTrue();
+        assertThat(body.getBooleanValue("selectionRequired")).isTrue();
+        assertThat(body.getString("query")).isEqualTo("我有待办事项吗");
         assertThat(body.getString("next")).contains("不要调用");
+    }
+
+    @Test
+    @DisplayName("用户已从候选卡片选择接口时直接读取该接口，不再重新检索")
+    void usesSelectedInterfaceCodeFirst() {
+        AiInterfaceConfig config = interfaceConfig();
+        when(interfaceService.getPublishedByCode("default", "nway_system_user_query_page"))
+                .thenReturn(config);
+        user.setSelectedInterfaceCode("nway_system_user_query_page");
+
+        JSONObject body = invoke("我的待办");
+
+        assertThat(body.getJSONArray("candidates")).hasSize(1);
+        assertThat(body.getJSONArray("candidates").getJSONObject(0).getString("interfaceCode"))
+                .isEqualTo("nway_system_user_query_page");
+        verify(searchService, never()).search(any(), anyString(), any(), anyInt());
     }
 
     @Test

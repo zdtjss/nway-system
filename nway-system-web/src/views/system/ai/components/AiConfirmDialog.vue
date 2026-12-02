@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" title="确认执行" width="640px" :close-on-click-modal="false"
+  <el-dialog v-model="visible" title="确认执行" width="min(1040px, 94vw)" :close-on-click-modal="false"
              class="confirm-dialog" @closed="onConfirmClosed">
     <div class="confirm-body">
       <div class="confirm-tip">以下操作会修改业务数据，请核对参数后执行。</div>
@@ -35,6 +35,49 @@
               <el-tag v-if="form.args[field.key]" type="info">{{ form.args[field.key] }}</el-tag>
               <span class="hint">请先在对话中上传附件，由助手填入文件 ID</span>
             </div>
+            <template v-else-if="isTableField(form, field)">
+              <div class="table-field">
+                <div class="table-toolbar">
+                  <span class="table-count">共 {{ form.args[field.key].length }} 行</span>
+                  <el-button size="small" :icon="Plus" @click="addTableRow(form, field)" />
+                </div>
+                <el-table :data="form.args[field.key]" size="small" border
+                          empty-text="暂无数据，可点击“添加一行”">
+                  <el-table-column type="index" label="#" width="46" align="center" />
+                  <el-table-column v-for="col in tableColumns(field) || []" :key="col.key"
+                                   :label="col.label || col.key" :min-width="tableColumnMinWidth(col)">
+                    <template #default="{ row }">
+                      <el-select v-if="isEnum(col)" v-model="row[col.key]" size="small" clearable
+                                 style="width: 100%">
+                        <el-option v-for="opt in col.options || []" :key="String(opt.value)"
+                                   :label="opt.label" :value="opt.value" />
+                      </el-select>
+                      <el-select v-else-if="cellType(col) === 'BOOLEAN'" v-model="row[col.key]" size="small"
+                                 style="width: 100%">
+                        <el-option label="是" :value="true" />
+                        <el-option label="否" :value="false" />
+                      </el-select>
+                      <el-input-number v-else-if="cellType(col) === 'INTEGER' || cellType(col) === 'NUMBER'"
+                                       v-model="row[col.key]" size="small" :controls="false"
+                                       style="width: 100%"
+                                       :precision="cellType(col) === 'INTEGER' ? 0 : undefined" />
+                      <el-date-picker v-else-if="cellType(col) === 'DATE'" v-model="row[col.key]" size="small"
+                                      type="date" value-format="YYYY-MM-DD" style="width: 100%" />
+                      <el-date-picker v-else-if="cellType(col) === 'DATETIME'" v-model="row[col.key]"
+                                      size="small" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
+                                      style="width: 100%" />
+                      <el-input v-else v-model="row[col.key]" size="small" />
+                    </template>
+                  </el-table-column>
+                  <el-table-column label="操作" width="70" align="center" fixed="right">
+                    <template #default="{ $index }">
+                      <el-button link type="danger" size="small"
+                                 @click="removeTableRow(form, field, $index)">删除</el-button>
+                    </template>
+                  </el-table-column>
+                </el-table>
+              </div>
+            </template>
             <el-input v-else-if="field.type === 'OBJECT' || field.type === 'ARRAY'"
                       type="textarea" :rows="3"
                       :model-value="jsonText(form, field)"
@@ -65,9 +108,14 @@
 
 <script setup lang="ts">
 import { ref } from 'vue'
+import { Plus } from '@element-plus/icons-vue'
 import type { AiFieldDef, ChatEvent } from '@/api/ai'
 import { toolLabel } from '@/utils/aiTool'
-import { rememberedInterfaceFields, rememberedInterfaceName } from '@/utils/aiView'
+import {
+  rememberInterfaceFields,
+  rememberedInterfaceFields,
+  rememberedInterfaceName
+} from '@/utils/aiView'
 import type { ConfirmSubmitPayload } from './types'
 
 interface ConfirmForm {
@@ -152,6 +200,7 @@ function open(event: ChatEvent) {
     // 写接口通常只提交变更字段：有值的字段才展示，避免用户误以为空字段是数据缺失
     const submittedFields = fields.filter((field) => field.required
       || Object.prototype.hasOwnProperty.call(args, field.key))
+    normalizeTableArgs(submittedFields, args)
     return {
       toolCallId: call.id,
       name: call.name,
@@ -197,6 +246,148 @@ function onConfirmClosed() {
 
 function isEnum(field: AiFieldDef) {
   return field.type === 'ENUM' && !!field.options?.length
+}
+
+/** 表格单元格支持编辑的标量类型，其余类型仍退回 JSON 文本编辑 */
+const TABLE_CELL_TYPES = new Set([
+  '', 'STRING', 'TEXT', 'NUMBER', 'INTEGER', 'DATE', 'DATETIME', 'BOOLEAN', 'ENUM'
+])
+
+/**
+ * 二维表格字段：ARRAY 的元素声明了完整子字段，且子字段均为可编辑标量时按表格编辑。
+ * 子字段来源兼容 items.properties、items 数组与 properties 三种声明方式。
+ */
+function tableColumns(field: AiFieldDef): AiFieldDef[] | null {
+  if (String(field.type || '').toUpperCase() !== 'ARRAY') return null
+  const items = field.items
+  let properties: any[] | null = null
+  if (Array.isArray(items)) {
+    properties = items
+  } else if (items && typeof items === 'object') {
+    const itemType = cellType(items)
+    if ((!itemType || itemType === 'OBJECT') && Array.isArray(items.properties)) {
+      properties = items.properties
+    }
+  }
+  if (!properties || !properties.length) {
+    properties = Array.isArray(field.properties) ? field.properties : null
+  }
+  if (!properties || !properties.length) return null
+  const editable = properties.every((prop: any) => prop && typeof prop.key === 'string' && prop.key
+    && TABLE_CELL_TYPES.has(String(prop.type || '').toUpperCase()))
+  return editable ? properties : null
+}
+
+function cellType(column: AiFieldDef): string {
+  return String(column.type || '').toUpperCase()
+}
+
+function isTableField(form: ConfirmForm, field: AiFieldDef): boolean {
+  return !!tableColumns(field) && Array.isArray(form.args[field.key])
+}
+
+function tableColumnMinWidth(column: AiFieldDef): number {
+  const type = cellType(column)
+  if (type === 'DATETIME') return 200
+  if (type === 'DATE') return 160
+  if (type === 'NUMBER' || type === 'INTEGER') return 130
+  if (type === 'BOOLEAN') return 100
+  return 150
+}
+
+/** 表格行归一化：对象原样保留（不丢未声明字段），数组按列顺序转对象。 */
+function toTableRow(item: any, columns: AiFieldDef[]): Record<string, any> {
+  if (item && typeof item === 'object' && !Array.isArray(item)) return { ...item }
+  const row: Record<string, any> = {}
+  if (Array.isArray(item)) {
+    columns.forEach((column, index) => {
+      if (item[index] !== undefined) row[column.key] = item[index]
+    })
+    return row
+  }
+  if (columns.length && item !== undefined && item !== null) {
+    row[columns[0].key] = item
+  }
+  return row
+}
+
+/** 表格字段入参归一化：JSON 字符串解析为数组，缺失的必填表格初始化为空表。 */
+function normalizeTableArgs(fields: AiFieldDef[], args: Record<string, any>) {
+  fields.forEach((field) => {
+    const raw = args[field.key]
+    let value = raw
+    if (typeof value === 'string') {
+      try {
+        value = JSON.parse(value)
+      } catch (e) {
+        value = undefined
+      }
+    }
+    let columns = tableColumns(field)
+    // 接口未声明数组元素结构时，按实际数据的字段与类型推断表格列
+    if (!columns && Array.isArray(value)) {
+      const inferred = inferTableColumns(value)
+      if (inferred) {
+        field.items = { type: 'OBJECT', properties: inferred }
+        columns = inferred
+      }
+    }
+    if (!columns) return
+    if (raw === undefined || raw === null || raw === '') {
+      if (field.required) args[field.key] = []
+      return
+    }
+    if (!Array.isArray(value)) return
+    args[field.key] = value.map((item: any) => toTableRow(item, columns))
+  })
+}
+
+/** 从数据行推断表格列：仅支持数字、文本、日期等标量列，存在嵌套值时退回 JSON 编辑。 */
+function inferTableColumns(rows: any[]): AiFieldDef[] | null {
+  if (!rows.length) return null
+  if (rows.some((row) => !row || typeof row !== 'object' || Array.isArray(row))) return null
+  const keys: string[] = []
+  rows.forEach((row) => {
+    Object.keys(row).forEach((key) => {
+      if (keys.length < 20 && !keys.includes(key)) keys.push(key)
+    })
+  })
+  if (!keys.length) return null
+  const columns: AiFieldDef[] = []
+  for (const key of keys) {
+    const sample = rows.map((row) => row[key])
+      .find((item) => item !== null && item !== undefined && item !== '')
+    const type = inferCellType(sample)
+    if (!type) return null
+    columns.push({ key, label: key, type })
+  }
+  return columns
+}
+
+function inferCellType(value: any): string | null {
+  if (value === undefined || value === null || value === '') return 'STRING'
+  if (typeof value === 'number') return 'NUMBER'
+  if (typeof value === 'boolean') return 'BOOLEAN'
+  if (typeof value !== 'string') return null
+  if (/^\d{4}-\d{2}-\d{2}$/.test(value)) return 'DATE'
+  if (/^\d{4}-\d{2}-\d{2}[ T]\d{2}:\d{2}(:\d{2})?/.test(value)) return 'DATETIME'
+  return 'STRING'
+}
+
+function addTableRow(form: ConfirmForm, field: AiFieldDef) {
+  const columns = tableColumns(field)
+  if (!columns) return
+  if (!Array.isArray(form.args[field.key])) form.args[field.key] = []
+  const row: Record<string, any> = {}
+  columns.forEach((column) => {
+    if (column.default !== undefined) row[column.key] = column.default
+  })
+  form.args[field.key].push(row)
+}
+
+function removeTableRow(form: ConfirmForm, field: AiFieldDef, index: number) {
+  const rows = form.args[field.key]
+  if (Array.isArray(rows)) rows.splice(index, 1)
 }
 
 function jsonText(form: ConfirmForm, field: AiFieldDef) {
@@ -320,6 +511,46 @@ defineExpose({ open, close })
 .file-field .hint {
   color: #a9aeb8;
   font-size: 12px;
+}
+
+/* ---------- 二维表格编辑 ---------- */
+.table-field {
+  width: 100%;
+  min-width: 0;
+}
+
+.table-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 6px;
+}
+
+.table-count {
+  color: #8f959e;
+  font-size: 12px;
+}
+
+.table-field :deep(.el-table) {
+  font-size: 12px;
+}
+
+.table-field :deep(.el-table .cell) {
+  padding: 0 6px;
+}
+
+.table-field :deep(.el-table td.el-table__cell) {
+  padding: 4px 0;
+}
+
+.table-field :deep(.el-table .el-input__wrapper),
+.table-field :deep(.el-table .el-select__wrapper) {
+  min-height: 24px;
+}
+
+.table-field :deep(.el-table .el-date-editor .el-input__wrapper) {
+  padding-left: 24px;
 }
 
 .confirm-body::-webkit-scrollbar,

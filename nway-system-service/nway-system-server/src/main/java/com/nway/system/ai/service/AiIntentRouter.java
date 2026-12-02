@@ -38,6 +38,7 @@ import java.util.stream.Collectors;
 @Service
 public class AiIntentRouter {
 
+    /** 目录硬上限：正常调用方会先用规则预筛，只有异常大目录才会触发截断 */
     private static final int MAX_CATALOG_SIZE = 200;
     private static final int MAX_QUERY_CHARS = 500;
     private static final int MAX_DESCRIPTION_CHARS = 100;
@@ -85,6 +86,10 @@ public class AiIntentRouter {
             return List.of();
         }
         long start = System.currentTimeMillis();
+        if (configs.size() > MAX_CATALOG_SIZE) {
+            log.warn("LLM 意图路由候选超过上限，仅使用前 {} 个 candidates={}",
+                    MAX_CATALOG_SIZE, configs.size());
+        }
         try {
             AiModel modelEntity = modelService.getRoutingModel(user.effectiveTenantCode(), routingModelName);
             Model model = modelService.buildModel(modelEntity);

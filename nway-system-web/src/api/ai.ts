@@ -591,6 +591,8 @@ export const streamChat = (
     /** 用户选择的模型配置 ID；为空时后端使用默认模型 */
     modelId?: string | null
     pageContext?: AiPageContext | null
+    /** 用户从低置信度候选卡片中明确选择的接口编码 */
+    selectedInterfaceCode?: string | null
   },
   onEvent: (event: ChatEvent) => void,
   signal?: AbortSignal

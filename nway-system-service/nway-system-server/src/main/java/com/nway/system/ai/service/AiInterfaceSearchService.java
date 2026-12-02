@@ -23,7 +23,7 @@ import java.util.regex.Pattern;
  * 接口检索：规则召回 + 大模型语义路由的两级检索。
  * <p>
  * 第一级用字段加权、IDF 与中文二元组做低成本召回；当最高分低于阈值时，
- * 说明词面匹配不可靠，再让大模型在「当前用户可见」的接口目录中做语义路由。
+ * 说明词面匹配不可靠，再让大模型在「规则预筛后的候选接口」中做语义路由。
  * 模型只参与排序，结果仍要经过发布态与接口权限过滤，不直接执行任何操作。
  *
  * @author nway
@@ -41,6 +41,12 @@ public class AiInterfaceSearchService {
     private static final int DEFAULT_TOP_K = 5;
     private static final int MAX_TOP_K = 10;
     private static final int MAX_OPTION_LABELS = 20;
+
+    /**
+     * 大模型路由的候选上限：先用规则排序预筛，避免把整个接口目录塞给模型。
+     * 接口目录超过该值时，仅把词面最相关的候选交给模型做语义重排。
+     */
+    private static final int ROUTER_CANDIDATE_LIMIT = 30;
 
     /**
      * 中文近义词归一化：用户口语与接口元数据用词常常不同（员工/人员/用户），
@@ -107,14 +113,22 @@ public class AiInterfaceSearchService {
             return List.of();
         }
 
-        List<ScoredConfig> lexical = rank(configs, canonicalize(text));
+        // 保留全部规则得分用于预筛；对外结果仍只保留达到最低分的候选
+        List<ScoredConfig> ranked = rank(configs, canonicalize(text));
+        List<ScoredConfig> lexical = ranked.stream()
+                .filter(scored -> scored.score() >= MIN_SCORE)
+                .toList();
         double best = lexical.isEmpty() ? 0 : lexical.get(0).score();
         if (best >= CONFIDENT_SCORE) {
             return limit(lexical, limit);
         }
 
-        // 词面召回不可靠：让模型在已授权目录中按语义重新路由，失败时保留规则结果
-        List<String> routed = intentRouter.route(user, text, configs, Math.max(limit, 3));
+        // 词面召回不可靠：只把规则预筛出的 top N 交给模型语义重排，避免目录截断
+        List<AiInterfaceConfig> routerCandidates = ranked.stream()
+                .limit(ROUTER_CANDIDATE_LIMIT)
+                .map(ScoredConfig::config)
+                .toList();
+        List<String> routed = intentRouter.route(user, text, routerCandidates, Math.max(limit, 3));
         if (routed.isEmpty()) {
             return limit(lexical, limit);
         }
@@ -194,9 +208,8 @@ public class AiInterfaceSearchService {
             }
             score = Math.max(score, doc.exactBoost(parsed));
             score = Math.min(1.0, score);
-            if (score >= MIN_SCORE) {
-                scored.add(new ScoredConfig(doc.config, score));
-            }
+            // 保留包括弱命中在内的全部得分，供大模型路由前做候选预筛
+            scored.add(new ScoredConfig(doc.config, score));
         }
         scored.sort(Comparator.comparingDouble(ScoredConfig::score).reversed());
         return scored;

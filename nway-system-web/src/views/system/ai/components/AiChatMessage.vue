@@ -67,6 +67,12 @@
         </div>
       </div>
 
+      <AiInterfaceCandidates v-if="msg.candidates && msg.candidates.length"
+                             :candidates="msg.candidates"
+                             :disabled="!!msg.streaming || !!msg.candidateResolved || !!msg.selectedCandidateCode"
+                             :selected-code="msg.selectedCandidateCode"
+                             @select="emit('select-candidate', msg, $event)" />
+
       <template v-for="(segment, index) in msg.segments" :key="index">
         <AiMarkdown v-if="segment.type === 'text' && segment.text" class="assistant-text"
                     :text="segment.text" :streaming="msg.streaming" />
@@ -98,8 +104,9 @@
 import { ArrowRight, ChatDotRound, Document, Headset, Mute } from '@element-plus/icons-vue'
 import AiMarkdown from '@/components/ai/AiMarkdown.vue'
 import AiViewBlock from '@/components/ai/AiViewBlock.vue'
+import AiInterfaceCandidates from '@/components/ai/AiInterfaceCandidates.vue'
 import type { AiFileVo } from '@/api/ai'
-import { toolLabel } from '@/utils/aiTool'
+import { toolLabel, type AiInterfaceCandidate } from '@/utils/aiTool'
 import { toolResultText } from '@/utils/aiView'
 import { formatFileSize } from '@/utils/fileSize'
 import type { UiMessage, UiTool } from './types'
@@ -118,6 +125,7 @@ const emit = defineEmits<{
   (e: 'speak', message: UiMessage): void
   (e: 'preview-file', file: AiFileVo): void
   (e: 'scroll-follow', event: Event): void
+  (e: 'select-candidate', message: UiMessage, candidate: AiInterfaceCandidate): void
 }>()
 
 function hasToolBody(tool: UiTool) {
