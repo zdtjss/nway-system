@@ -62,8 +62,8 @@ nway:
       auto-provision: ${EXTERNAL_AUTH_AUTO_PROVISION:true}
       # 外部认证判定账号不存在时回退平台本地密码认证（保留平台管理员登录入口）
       local-fallback: ${EXTERNAL_AUTH_LOCAL_FALLBACK:true}
-      connect-timeout-millis: ${EXTERNAL_AUTH_CONNECT_TIMEOUT:1000}
-      read-timeout-millis: ${EXTERNAL_AUTH_READ_TIMEOUT:3000}
+      connect-timeout-millis: ${EXTERNAL_AUTH_CONNECT_TIMEOUT:3000}
+      read-timeout-millis: ${EXTERNAL_AUTH_READ_TIMEOUT:30000}
   security:
     # 可信反向代理地址（精确 IP / CIDR / 前缀通配，逗号分隔）。
     # 仅填写真实入口代理/Ingress 的地址或精确网段，禁止填整个私网段；
