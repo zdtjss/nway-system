@@ -196,7 +196,7 @@ function cleanupAllMenu() {
 
 function openMenu(menu) {
     currentPageStore.justCloseUserMenu()
-    currentPageStore.showPage(menu)
+    if (!currentPageStore.showPage(menu)) return
     currentPageStore.setShowIndex(false)
     router.push("/main")
 }

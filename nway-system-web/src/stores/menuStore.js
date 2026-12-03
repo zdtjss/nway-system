@@ -4,7 +4,10 @@ import { defineStore } from 'pinia'
 import { destroyApp as destroyAppWujie } from "wujie";
 import microApp from '@micro-zoe/micro-app'
 import { useIframeAppStore } from '@/stores/iframeAppStore'
+import { ElMessage } from 'element-plus'
 
+// 已打开菜单数量上限：超限时不再新增页签，并提示用户先关闭部分菜单
+export const MAX_OPEN_TABS = 12
 
 // 布局偏好 localStorage key
 const LAYOUT_POS_KEY = 'nway_layout_position'
@@ -99,7 +102,13 @@ export const useCurrentPageStore = defineStore('currentPage', {
       // 添加参数检查，这是必要的修改
       if (!menu || !menu.url) {
         console.warn('Invalid menu provided to currentPageStore.showPage');
-        return;
+        return false;
+      }
+
+      const opened = this.pageList.some(item => item.url === menu.url)
+      if (!opened && !isHomePage && this.pageList.length >= MAX_OPEN_TABS) {
+        ElMessage.warning(`已打开菜单数量已达上限（${MAX_OPEN_TABS} 个），请先关闭部分菜单后再打开`)
+        return false
       }
 
       console.log("showPage", menu)
@@ -111,13 +120,20 @@ export const useCurrentPageStore = defineStore('currentPage', {
 
       this.currentComp = buildCompName(menu.url) || ""
 
-      if (!this.pageList.find(item => item.url === menu.url) && !isHomePage) {
+      if (!opened && !isHomePage) {
         this.pageList.push(menu)
       }
 
       this.saveOpenTabs()
+      return true
     },
     showUserMenu() {
+      // 确保 allMenu 页签已加入 pageList：currentUrl 不在列表（如初始首页）时也能插入，且避免重复插入
+      const exists = this.pageList.some(m => m.url === this.userMenuFull.url && m.name === this.userMenuFull.name)
+      if (!exists && this.pageList.length >= MAX_OPEN_TABS) {
+        ElMessage.warning(`已打开菜单数量已达上限（${MAX_OPEN_TABS} 个），请先关闭部分菜单后再打开`)
+        return false
+      }
 
       this.lastMenuOnShowMenu = this.currentUrl
 
@@ -125,8 +141,6 @@ export const useCurrentPageStore = defineStore('currentPage', {
 
       this.currentComp = buildCompName(this.userMenuFull.url)
 
-      // 确保 allMenu 页签已加入 pageList：currentUrl 不在列表（如初始首页）时也能插入，且避免重复插入
-      const exists = this.pageList.some(m => m.url === this.userMenuFull.url && m.name === this.userMenuFull.name)
       if (!exists) {
         let inserted = false
         for (let i = 0; i < this.pageList.length; i++) {
@@ -142,6 +156,7 @@ export const useCurrentPageStore = defineStore('currentPage', {
       }
 
       this.saveOpenTabs()
+      return true
     },
     justCloseUserMenu() {
       for (let i = 0; i < this.pageList.length; i++) {

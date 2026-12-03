@@ -105,7 +105,7 @@ function openMenu(menu) {
     if (currentPageStore.currentComp === 'SystemMenuAllMenu') {
         currentPageStore.justCloseUserMenu()
     }
-    currentPageStore.showPage(menu)
+    if (!currentPageStore.showPage(menu)) return
     currentPageStore.setShowIndex(false)
     router.push({ path: '/main' })
     closeAll()

@@ -25,7 +25,7 @@ installSubAppBridge((menu) => {
   const exist = currentPageStore.pageList.find((m) => m.url === menu.url)
   if (exist) exist.openedFrom = openedFrom
 
-  currentPageStore.showPage({ ...menu, openedFrom })
+  if (!currentPageStore.showPage({ ...menu, openedFrom })) return
   currentPageStore.setShowIndex(false)
   router.push({ path: '/main' })
 }, (menu) => {

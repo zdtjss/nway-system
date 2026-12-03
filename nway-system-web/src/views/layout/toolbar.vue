@@ -22,7 +22,8 @@
       <div class="h-tool-btn" @click="showHome" title="首页"><i class="icon16 icon_home"></i></div>
       <div class="h-tool-btn" @click="showAllMenu" title="所有菜单"><i class="icon16 icon_menu"></i></div>
 
-      <div class="h-favorites" v-if="showIndex">
+      <!-- 已打开为空时回退显示常用列表 -->
+      <div class="h-favorites" v-if="pageList.length === 0">
         <div class="h-fav-item" v-for="menu in favorite.favorite" @click="openMenu(menu)" :key="menu.url">
           <i class="icon websql" :class="menu.icon"></i><span class="title_opened">{{ menu.name }}</span>
         </div>
@@ -39,7 +40,8 @@
         </template>
       </el-dropdown>
 
-      <template v-if="!showIndex">
+      <!-- 无论是否在首页，已打开列表始终来自 pageList -->
+      <div v-if="pageList.length > 0" class="h-tabs">
         <div class="h-tab" :class="{ 'current': !!currentUrl && currentUrl === menu.url }"
           v-for="menu in pageList" :key="menu.url">
           <div @click="changeTab(menu)" class="h-tab-click">
@@ -48,7 +50,7 @@
           </div>
           <div class="h-tab-close" @click.stop="close(menu)"><i class="icon8 icon_close"></i></div>
         </div>
-      </template>
+      </div>
 
       <!-- User area: avatar is the ONLY right-side entry -->
       <div class="h-user-area">
@@ -81,7 +83,7 @@
       <!-- Sidebar body -->
       <div class="v-body">
         <div class="v-section-title">
-          <span>{{ showIndex ? '常用' : '已打开' }}</span>
+          <span>{{ pageList.length > 0 ? '已打开' : '常用' }}</span>
           <el-dropdown v-if="pageList.length > 0" @command="openFav" @visible-change="onDropdownToggle" size="small" trigger="hover" popper-class="v-toolbar-popper" style="margin-left:auto;">
             <span class="el-dropdown-link" style="font-size:12px;color:#0078d7;cursor:pointer;">常用<el-icon class="el-icon--right"><arrow-down /></el-icon></span>
             <template #dropdown>
@@ -94,21 +96,20 @@
           </el-dropdown>
         </div>
 
-        <template v-if="showIndex">
+        <!-- 无论是否在首页，已打开列表始终来自 pageList；为空时回退显示常用列表 -->
+        <template v-if="pageList.length > 0">
+          <div v-for="menu in pageList" :key="menu.url" class="v-tab" :class="{ 'current': !!currentUrl && currentUrl === menu.url }">
+            <div @click="changeTab(menu)" class="v-tab-click">
+              <i class="icon8" :class="menu.icon"></i>
+              <span class="v-tab-name" :title="menu.name">{{ menu.name }}</span>
+            </div>
+            <div class="v-tab-close" @click.stop="close(menu)"><i class="icon8 icon_close"></i></div>
+          </div>
+        </template>
+        <template v-else>
           <div class="v-fav-item" v-for="menu in favorite.favorite" @click="openMenu(menu)" :key="menu.url">
             <i class="icon websql" :class="menu.icon"></i>
             <span class="v-fav-name">{{ menu.name }}</span>
-          </div>
-        </template>
-
-        <template v-if="!showIndex">
-          <div class="v-tab" :class="{ 'current': !!currentUrl && currentUrl === menu.url }"
-            v-for="menu in pageList" :key="menu.url">
-            <div @click="changeTab(menu)" class="v-tab-click">
-              <i class="icon8" :class="menu.icon"></i>
-              <span class="v-tab-name">{{ menu.name }}</span>
-            </div>
-            <div class="v-tab-close" @click.stop="close(menu)"><i class="icon8 icon_close"></i></div>
           </div>
         </template>
       </div>
@@ -304,8 +305,8 @@ async function pollingMsg() {
 }
 function showAllMsg() { openMenu({ "name": "消息列表", "url": "/views/system/message/messageList", "type": "PAGE", "renderType": "native" }) }
 function msgRead(receiveId) { const f = new FormData(); f.append('receiveId', receiveId); http.post("/message/read", f) }
-function showAllMenu() { currentPageStore.showUserMenu(); currentPageStore.setShowIndex(false); router.push({ path: "/main" }) }
-function openMenu(menu) { currentPageStore.showPage(menu); currentPageStore.setShowIndex(false); router.push({ path: "/main" }) }
+function showAllMenu() { if (!currentPageStore.showUserMenu()) return; currentPageStore.setShowIndex(false); router.push({ path: "/main" }) }
+function openMenu(menu) { if (!currentPageStore.showPage(menu)) return; currentPageStore.setShowIndex(false); router.push({ path: "/main" }) }
 function openFav(command) { const menu = favorite.value.favorite.find(item => item.url === command); if (menu) { currentPageStore.showPage(menu) } }
 function loadMenu() {
   http.get("/myMenu/userFav").then((resp) => {
@@ -440,6 +441,20 @@ function userPreference(command) {
 .h-fav-item:hover { color: #0078d7; }
 .title_opened { margin: 0 4px; font-size: 13px; }
 .h-fav-dropdown { flex-shrink: 0; margin: 0 8px; cursor: pointer; white-space: nowrap; }
+/* 已打开菜单超出可用宽度时横向滚动 */
+.h-tabs {
+  display: flex; align-items: center;
+  flex: 1; min-width: 0;
+  overflow-x: auto; overflow-y: hidden;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(0, 0, 0, 0.06) transparent;
+}
+.h-tabs:hover { scrollbar-color: rgba(0, 0, 0, 0.18) transparent; }
+.h-tabs::-webkit-scrollbar { height: 3px; }
+.h-tabs::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.06); border-radius: 2px; }
+.h-tabs:hover::-webkit-scrollbar-thumb { background: rgba(0, 0, 0, 0.18); }
+.h-tabs::-webkit-scrollbar-thumb:hover { background: rgba(0, 0, 0, 0.28); }
+.h-tabs::-webkit-scrollbar-track { background: transparent; }
 .h-tab {
   cursor: pointer; display: flex; align-items: center;
   white-space: nowrap; flex-shrink: 0;
