@@ -1,7 +1,8 @@
 package com.nway.system.tenant.support;
 
+import com.nway.system.configcenter.NwayConfigService;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.util.Map;
@@ -19,7 +20,7 @@ import java.util.concurrent.atomic.AtomicLong;
  *       —— 权限与租户隔离由 TenantPermissionStrategy / PermissionInterceptor 保证</li>
  *   <li>多实例部署时集群总配额 ≈ 实例数 × 配置值，如需精确全局配额应改用集中式限流</li>
  * </ul>
- * 配置项 {@code nway.tenant.quota.internal-qps}：≤0 表示不限制（默认 1000）。
+ * 配置项 {@code nway.tenant.quota.internal-qps}：≤0 表示不限制（默认 1000），每次请求读取，支持热更。
  *
  * @author nway
  */
@@ -27,18 +28,29 @@ import java.util.concurrent.atomic.AtomicLong;
 @Component
 public class TenantQuotaGuard {
 
+    private static final String KEY_INTERNAL_QPS = "nway.tenant.quota.internal-qps";
+
+    private static final int DEFAULT_QPS = 1000;
+
     /** 一分钟窗口的秒数 */
     private static final long WINDOW_MILLIS = 1000L;
 
-    private final int qpsLimit;
+    private final NwayConfigService configService;
+
+    /** 测试用固定配额；生产为 null，按配置实时读取 */
+    private final Integer fixedLimit;
 
     private final Map<String, Window> windows = new ConcurrentHashMap<>();
 
-    public TenantQuotaGuard(@Value("${nway.tenant.quota.internal-qps:1000}") int qpsLimit) {
-        this.qpsLimit = qpsLimit;
-        if (qpsLimit <= 0) {
-            log.info("租户级 QPS 配额未启用（nway.tenant.quota.internal-qps<=0）");
-        }
+    @Autowired
+    public TenantQuotaGuard(NwayConfigService configService) {
+        this.configService = configService;
+        this.fixedLimit = null;
+    }
+
+    TenantQuotaGuard(int fixedLimit) {
+        this.configService = null;
+        this.fixedLimit = fixedLimit;
     }
 
     /**
@@ -48,6 +60,7 @@ public class TenantQuotaGuard {
      * @return true 允许；false 超出配额
      */
     public boolean tryAcquire(String tenantCode) {
+        int qpsLimit = currentLimit();
         if (qpsLimit <= 0 || tenantCode == null || tenantCode.isBlank()) {
             return true;
         }
@@ -59,6 +72,13 @@ public class TenantQuotaGuard {
             log.warn("租户配额检查异常，放行请求 tenantCode={}", tenantCode, e);
             return true;
         }
+    }
+
+    private int currentLimit() {
+        if (fixedLimit != null) {
+            return fixedLimit;
+        }
+        return configService.getInt(KEY_INTERNAL_QPS, DEFAULT_QPS);
     }
 
     /**

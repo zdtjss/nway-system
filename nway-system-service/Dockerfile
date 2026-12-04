@@ -10,12 +10,11 @@ COPY . .
 RUN mvn -pl nway-system-server -am clean package -DskipTests -B
 
 # ====== 第二阶段：JRE 运行 ======
-FROM eclipse-temurin:21-jre-noble
+FROM docker.io/library/eclipse-temurin:25-jdk
 LABEL maintainer="nway-system"
 # 时区 Asia/Shanghai + 安装 wget 用于健康检查
 ENV TZ=Asia/Shanghai
-RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone \
-    && apt-get update && apt-get install -y --no-install-recommends wget && rm -rf /var/lib/apt/lists/*
+RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
 # JVM 参数：限制容器内存占用百分比并使用 G1GC
 ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC"
 WORKDIR /app

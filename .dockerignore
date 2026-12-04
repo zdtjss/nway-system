@@ -1,0 +1,10 @@
+# 构建上下文精简：镜像只使用前端 dist 与后端 server jar
+.git
+.idea
+**/node_modules
+docs
+scripts
+contracts
+data
+logs
+*.md

@@ -48,6 +48,8 @@ public final class ApiResourceRegistry {
             Map.entry("message", "message"),
             Map.entry("onlineUser", "online_user"),
             Map.entry("sysConfig", "sys_config"),
+            Map.entry("configCenter", "config_center"),
+            Map.entry("security", "sys_jwt_key"),
             Map.entry("auditLog", "audit_log"),
             Map.entry("openApp", "open_app"),
             Map.entry("openWebhook", "open_webhook"),
@@ -97,7 +99,14 @@ public final class ApiResourceRegistry {
             // 高危接口：导出/导入/发布/下线必须独立授权，不能由 view/create/edit 顺带放行
             Map.entry("/ai/interfaces/export", List.of("export")),
             Map.entry("/ai/interfaces/import", List.of("import")),
-            Map.entry("/dict/importItems", List.of("import")));
+            Map.entry("/dict/importItems", List.of("import")),
+            // JWT 密钥轮换：独立动作，禁止由 create/edit 顺带放行
+            Map.entry("/security/jwt/keys/prepare", List.of("prepare")),
+            Map.entry("/security/jwt/keys/activate", List.of("activate")),
+            Map.entry("/security/jwt/keys/retire", List.of("retire")),
+            Map.entry("/security/jwt/keys/emergency-rotate", List.of("emergency_rotate")),
+            Map.entry("/security/jwt/keys/rollback", List.of("rollback")),
+            Map.entry("/security/jwt/keys/status", List.of("view")));
 
     private ApiResourceRegistry() {
     }

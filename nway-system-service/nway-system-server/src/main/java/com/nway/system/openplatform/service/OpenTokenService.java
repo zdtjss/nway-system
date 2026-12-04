@@ -2,7 +2,6 @@ package com.nway.system.openplatform.service;
 
 import com.alibaba.fastjson2.JSON;
 import com.nway.system.authorization.service.policy.PolicyService;
-import com.nway.system.config.properties.JwtProperties;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.JwtUtil;
 import com.nway.system.common.tenant.TenantUtil;
@@ -12,6 +11,7 @@ import com.nway.system.identity.dao.UserDao;
 import com.nway.system.identity.dao.UserLoginKeyDao;
 import com.nway.system.identity.entity.User;
 import com.nway.system.identity.entity.UserLoginKey;
+import com.nway.system.jwt.JwtTokenService;
 import com.nway.system.tenant.support.TenantStatusCache;
 import io.jsonwebtoken.Claims;
 import lombok.extern.slf4j.Slf4j;
@@ -62,7 +62,7 @@ public class OpenTokenService {
     private OpenSsoService openSsoService;
 
     @Autowired
-    private JwtProperties jwtProperties;
+    private JwtTokenService jwtTokenService;
 
     @Autowired
     private OpenTenantScopeResolver openTenantScopeResolver;
@@ -128,7 +128,7 @@ public class OpenTokenService {
                 if (!StringUtils.hasText(userToken)) {
                     throw new NwaySystemException("user_delegate 模式需要 userToken");
                 }
-                Claims userClaims = JwtUtil.parseToken(userToken, jwtProperties.getSecret());
+                Claims userClaims = jwtTokenService.parseUserToken(userToken);
                 if (userClaims == null) {
                     throw new NwaySystemException("用户 Token 无效或已过期");
                 }
@@ -214,7 +214,7 @@ public class OpenTokenService {
         // 5. 签发开放平台 Token（使用独立密钥，与用户 Token 隔离）
         //    tenantCode = 数据作用域租户（跨租户代办时 ≠ 凭据应用租户），开放端 ORM 隔离收敛到该租户
         List<String> dataScopeDeptIds = parseDeptIds(app.getDataScopeDeptIds());
-        String token = JwtUtil.generateOpenAppToken(
+        String token = jwtTokenService.generateOpenAppToken(
                 appCode,
                 scopeTenantCode,
                 grantedScopes,
@@ -222,8 +222,7 @@ public class OpenTokenService {
                 dataScopeDeptIds,
                 employeeId,
                 app.getSecretVersion() == null ? 1 : app.getSecretVersion(),
-                userTokenVersion,
-                jwtProperties.getEffectiveOpenSecret()
+                userTokenVersion
         );
 
         // 6. 构建响应
@@ -252,7 +251,7 @@ public class OpenTokenService {
      * @return Claims；无效返回 null
      */
     public Claims verifyToken(String token) {
-        Claims claims = JwtUtil.parseToken(token, jwtProperties.getEffectiveOpenSecret());
+        Claims claims = jwtTokenService.parseOpenToken(token);
         if (claims == null) {
             return null;
         }

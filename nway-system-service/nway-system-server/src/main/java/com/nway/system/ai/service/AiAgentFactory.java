@@ -13,6 +13,8 @@ import com.nway.system.ai.tool.QueryInterfaceTool;
 import com.nway.system.ai.tool.QueryInterfacesTool;
 import com.nway.system.ai.tool.ReadFileTool;
 import com.nway.system.ai.entity.AiModel;
+import com.nway.system.configcenter.ConfigChangedEvent;
+import com.nway.system.configcenter.NwayConfigService;
 import io.agentscope.core.permission.PermissionContextState;
 import io.agentscope.core.permission.PermissionMode;
 import io.agentscope.core.state.AgentStateStore;
@@ -25,6 +27,7 @@ import io.agentscope.harness.agent.memory.compaction.CompactionConfig;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Service;
 
 import java.nio.charset.StandardCharsets;
@@ -63,8 +66,7 @@ public class AiAgentFactory {
     private final ExportToolResultTool exportToolResultTool;
     private final ExportAnalysisTool exportAnalysisTool;
     private final AiLimits limits;
-    private final boolean lookupOptionsEnabled;
-    private final boolean readFileEnabled;
+    private final NwayConfigService configService;
     private final Path workspace;
     private final DistributedStore distributedStore;
 
@@ -83,9 +85,8 @@ public class AiAgentFactory {
                           ExportToolResultTool exportToolResultTool,
                           ExportAnalysisTool exportAnalysisTool,
                           AiLimits limits,
+                          NwayConfigService configService,
                           DistributedStore distributedStore,
-                          @Value("${nway.ai.tools.lookup-options-enabled:false}") boolean lookupOptionsEnabled,
-                          @Value("${nway.ai.tools.read-file-enabled:false}") boolean readFileEnabled,
                           @Value("${nway.ai.workspace:./data/ai-workspace}") String workspaceDir) {
         this.stateStore = stateStore;
         this.modelService = modelService;
@@ -100,8 +101,7 @@ public class AiAgentFactory {
         this.exportToolResultTool = exportToolResultTool;
         this.exportAnalysisTool = exportAnalysisTool;
         this.limits = limits;
-        this.lookupOptionsEnabled = lookupOptionsEnabled;
-        this.readFileEnabled = readFileEnabled;
+        this.configService = configService;
         this.workspace = Path.of(workspaceDir).toAbsolutePath().normalize();
         this.distributedStore = distributedStore;
         try {
@@ -122,9 +122,13 @@ public class AiAgentFactory {
      */
     public HarnessAgent getAgent(AiUserContext user, String systemPrompt, String modelId) {
         AiModel modelEntity = modelService.getChatModel(user.effectiveTenantCode(), modelId);
-        String prompt = systemPrompt + optionalToolHint();
+        boolean lookupOptionsEnabled = configService.getBoolean("nway.ai.tools.lookup-options-enabled", false);
+        boolean readFileEnabled = configService.getBoolean("nway.ai.tools.read-file-enabled", true);
+        String prompt = systemPrompt + optionalToolHint(lookupOptionsEnabled, readFileEnabled);
         String promptHash = sha256(prompt);
-        String key = modelEntity.getId() + ":" + modelEntity.getModifiedTime() + ":" + promptHash;
+        // 工具开关纳入缓存键：开关变更后必须重建 Toolkit，不能复用旧 Agent
+        String key = modelEntity.getId() + ":" + modelEntity.getModifiedTime() + ":" + promptHash
+                + ":" + lookupOptionsEnabled + ":" + readFileEnabled;
         HarnessAgent cached = agentCache.getIfPresent(key);
         if (cached != null) {
             log.debug("复用 AI Agent 缓存 model={} promptHash={}", modelEntity.getModelName(),
@@ -134,7 +138,15 @@ public class AiAgentFactory {
         log.info("AI Agent 缓存未命中 model={} modelId={} promptHash={} tenant={}",
                 modelEntity.getModelName(), modelEntity.getId(), promptHash.substring(0, 8),
                 user.effectiveTenantCode());
-        return agentCache.get(key, k -> build(prompt, modelEntity));
+        return agentCache.get(key, k -> build(prompt, modelEntity, lookupOptionsEnabled, readFileEnabled));
+    }
+
+    /**
+     * 配置变更后清空 Agent 缓存，确保工具开关与提示词立即生效。
+     */
+    @EventListener
+    public void onConfigChanged(ConfigChangedEvent event) {
+        agentCache.invalidateAll();
     }
 
     /**
@@ -145,7 +157,7 @@ public class AiAgentFactory {
                 modelService.getChatModel(user.effectiveTenantCode(), modelId));
     }
 
-    private String optionalToolHint() {
+    private String optionalToolHint(boolean lookupOptionsEnabled, boolean readFileEnabled) {
         StringBuilder sb = new StringBuilder();
         if (!limits.isQueryBatchEnabled()) {
             sb.append("\n补充：批量查询不可用，只读查询请使用 query_interface 单次调用。");
@@ -163,7 +175,8 @@ public class AiAgentFactory {
         return sb.toString();
     }
 
-    private HarnessAgent build(String systemPrompt, AiModel modelEntity) {
+    private HarnessAgent build(String systemPrompt, AiModel modelEntity,
+                               boolean lookupOptionsEnabled, boolean readFileEnabled) {
         Toolkit toolkit = new Toolkit();
         toolkit.registerAgentTool(getInterfaceConfigTool);
         if (limits.isQueryBatchEnabled()) {

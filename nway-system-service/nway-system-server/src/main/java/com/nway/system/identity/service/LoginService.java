@@ -21,6 +21,7 @@ import com.nway.system.identity.domain.auth.AuthorizationService;
 import com.nway.system.identity.domain.auth.AuthorizationServiceRegistry;
 import com.nway.system.identity.domain.auth.external.ExternalPasswordAuthenticator;
 import com.nway.system.identity.web.model.LoginDto;
+import com.nway.system.jwt.JwtTokenService;
 import com.nway.system.tenant.support.TenantStatusCache;
 import com.nway.system.common.util.ClientIpResolver;
 
@@ -51,6 +52,9 @@ public class LoginService {
 
     @Autowired
     private JwtProperties jwtProperties;
+
+    @Autowired
+    private JwtTokenService jwtTokenService;
 
     @Autowired
     private UserService userService;
@@ -139,14 +143,13 @@ public class LoginService {
         String sessionId = JwtUtil.generateSessionId();
         boolean pwdResetRequired = TenantUtil.callAsSystem(
                 () -> loginKeyService.isPwdResetRequired(loginUser.getEmployeeId()));
-        String token = JwtUtil.generateToken(
+        String token = jwtTokenService.generateUserToken(
                 loginUser.getEmployeeId(),
                 loginUser.getTenantCode(),
                 loginUser.getRealName(),
                 loginUser.getMainDeptCode(),
                 loginUser.isSuperAdmin(),
                 loginUser.getRoleList() != null ? loginUser.getRoleList() : List.of(),
-                jwtProperties.getSecret(),
                 jwtProperties.getExpireMillis(),
                 tokenVersion,
                 0,
@@ -229,7 +232,7 @@ public class LoginService {
      * 登出。JWT 无状态，前端清除 Token 即可；后端仅移除当前会话的在线记录。
      */
     public boolean logout(String token) {
-        Claims claims = JwtUtil.parseToken(token, jwtProperties.getSecret());
+        Claims claims = jwtTokenService.parseUserToken(token);
         if (claims != null) {
             String employeeId = JwtUtil.getEmployeeId(claims);
             String sessionId = JwtUtil.getSessionId(claims);
@@ -253,7 +256,7 @@ public class LoginService {
      * @return 新 JWT；不满足续期条件返回 null
      */
     public String refreshToken(String oldToken) {
-        Claims claims = JwtUtil.parseToken(oldToken, jwtProperties.getSecret());
+        Claims claims = jwtTokenService.parseUserToken(oldToken);
         if (claims == null) {
             // 已过期或无效，不能续期
             return null;
@@ -281,14 +284,13 @@ public class LoginService {
         }
         // 签发新 JWT（携带当前版本号 + 续期计数 +1 + 保持原 sessionId）
         int currentVersion = TenantUtil.callAsSystem(() -> userDao.getTokenVersion(employeeId));
-        return JwtUtil.generateToken(
+        return jwtTokenService.generateUserToken(
                 employeeId,
                 JwtUtil.getTenantCode(claims),
                 JwtUtil.getName(claims),
                 JwtUtil.getDeptCode(claims),
                 JwtUtil.isSuperAdmin(claims),
                 JwtUtil.getRoles(claims),
-                jwtProperties.getSecret(),
                 jwtProperties.getExpireMillis(),
                 currentVersion,
                 currentRefreshCount + 1,
@@ -310,7 +312,7 @@ public class LoginService {
      * （{@code getLoginUser}、{@code validateToken}、开放端用户校验）复用。
      */
     public TokenValidation validateTokenFully(String token) {
-        Claims claims = JwtUtil.parseToken(token, jwtProperties.getSecret());
+        Claims claims = jwtTokenService.parseUserToken(token);
         if (claims == null) {
             return new TokenValidation(false, "invalid");
         }
@@ -349,7 +351,7 @@ public class LoginService {
         if (!validateTokenFully(token).valid()) {
             return null;
         }
-        String employeeId = JwtUtil.getEmployeeId(JwtUtil.parseToken(token, jwtProperties.getSecret()));
+        String employeeId = JwtUtil.getEmployeeId(jwtTokenService.parseUserToken(token));
         // 从 DB 加载完整用户信息（含部门、角色等）；匿名路径无上下文，显式声明系统上下文
         LoginUser loginUser = TenantUtil.callAsSystem(() -> userService.getByEmployeeId(employeeId));
         if (loginUser != null) {
@@ -367,7 +369,7 @@ public class LoginService {
      * @return LoginUser（仅含 JWT 载荷信息），无效返回 null
      */
     public LoginUser parseLoginUserFromJwt(String token) {
-        Claims claims = JwtUtil.parseToken(token, jwtProperties.getSecret());
+        Claims claims = jwtTokenService.parseUserToken(token);
         if (claims == null) {
             return null;
         }

@@ -7,6 +7,7 @@ import com.nway.system.ai.domain.AiFieldDef;
 import com.nway.system.ai.domain.AiInterfaceConfig;
 import com.nway.system.ai.domain.AiUserContext;
 import com.nway.system.ai.entity.AiModel;
+import com.nway.system.configcenter.NwayConfigService;
 import io.agentscope.core.message.ContentBlock;
 import io.agentscope.core.message.Msg;
 import io.agentscope.core.message.MsgRole;
@@ -16,7 +17,6 @@ import io.agentscope.core.model.GenerateOptions;
 import io.agentscope.core.model.Model;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 
 import java.time.Duration;
@@ -62,18 +62,11 @@ public class AiIntentRouter {
             """;
 
     private final AiModelService modelService;
-    private final boolean enabled;
-    private final long timeoutMs;
-    private final String routingModelName;
+    private final NwayConfigService configService;
 
-    public AiIntentRouter(AiModelService modelService,
-                          @Value("${nway.ai.search.llm-routing-enabled:true}") boolean enabled,
-                          @Value("${nway.ai.search.llm-routing-timeout-ms:3000}") long timeoutMs,
-                          @Value("${nway.ai.search.routing-model:}") String routingModelName) {
+    public AiIntentRouter(AiModelService modelService, NwayConfigService configService) {
         this.modelService = modelService;
-        this.enabled = enabled;
-        this.timeoutMs = Math.max(MIN_TIMEOUT_MS, timeoutMs);
-        this.routingModelName = routingModelName;
+        this.configService = configService;
     }
 
     /**
@@ -81,10 +74,14 @@ public class AiIntentRouter {
      */
     public List<String> route(AiUserContext user, String query,
                               List<AiInterfaceConfig> configs, int maxResults) {
+        boolean enabled = configService.getBoolean("nway.ai.search.llm-routing-enabled", true);
         if (!enabled || user == null || configs == null || configs.isEmpty()
                 || StringUtils.isBlank(query)) {
             return List.of();
         }
+        long timeoutMs = Math.max(MIN_TIMEOUT_MS,
+                configService.getLong("nway.ai.search.llm-routing-timeout-ms", 3000));
+        String routingModelName = configService.getString("nway.ai.search.routing-model", "");
         long start = System.currentTimeMillis();
         if (configs.size() > MAX_CATALOG_SIZE) {
             log.warn("LLM 意图路由候选超过上限，仅使用前 {} 个 candidates={}",

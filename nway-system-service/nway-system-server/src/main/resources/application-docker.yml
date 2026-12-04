@@ -1,10 +1,13 @@
+server:
+  port: 9081 #端口
+  
 # Docker 部署专用配置（通过 SPRING_PROFILES_ACTIVE=docker 激活）
 # 数据源与 Redis 连接信息均通过环境变量注入，便于容器化编排
 spring:
   datasource:
     druid:
-      url: ${SPRING_DATASOURCE_URL:jdbc:mariadb://mariadb:3306/nway_system?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true}
-      username: ${SPRING_DATASOURCE_USERNAME:nway_system}
+      url: ${SPRING_DATASOURCE_URL:jdbc:mariadb://192.168.56.105:3306/nway_system_docker?useUnicode=true&characterEncoding=UTF-8&useSSL=false&allowPublicKeyRetrieval=true}
+      username: ${SPRING_DATASOURCE_USERNAME:nway_system_docker}
       password: ${SPRING_DATASOURCE_PASSWORD:Nway123}
       initialSize: 5
       maxActive: ${DB_MAX_ACTIVE:50}
@@ -15,5 +18,11 @@ spring:
       logAbandoned: true
   data:
     redis:
-      host: ${SPRING_DATA_REDIS_HOST:redis}
+      host: ${SPRING_DATA_REDIS_HOST:192.168.56.105}
       port: ${SPRING_DATA_REDIS_PORT:6379}
+
+nway:
+  login:
+      external:
+        enabled: ${EXTERNAL_AUTH_ENABLED:true}
+        base-url: ${EXTERNAL_AUTH_BASE_URL:http://localhost:8085/eccp-portal2}

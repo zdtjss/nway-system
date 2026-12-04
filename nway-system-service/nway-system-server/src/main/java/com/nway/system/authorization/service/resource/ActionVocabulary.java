@@ -23,12 +23,15 @@ public final class ActionVocabulary {
             // 安全修复引入的独立动作
             "rollback", "assign", "grant_global", "scope", "test", "test_draft", "test_high_risk",
             // 高危数据类动作：敏感配置导出、跨用户读取
-            "export_secret", "read_any");
+            "export_secret", "read_any",
+            // JWT 密钥轮换
+            "prepare", "activate", "retire", "rotate", "emergency_rotate");
 
     /** 高危动作：管理端需要显式确认，策略页面应给出风险提示 */
     public static final Set<String> HIGH_RISK_ACTIONS = Set.of(
             "delete", "reset", "grant", "revoke", "export", "export_secret", "read_any",
-            "rollback", "assign", "grant_global", "scope", "approve", "test_high_risk");
+            "rollback", "assign", "grant_global", "scope", "approve", "test_high_risk",
+            "prepare", "activate", "retire", "rotate", "emergency_rotate");
 
     /** 中危动作：可执行但影响面小于删除/授权（如发布/下线、接口测试） */
     public static final Set<String> MEDIUM_RISK_ACTIONS = Set.of(

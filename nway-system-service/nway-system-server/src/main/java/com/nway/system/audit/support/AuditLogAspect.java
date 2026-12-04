@@ -3,6 +3,7 @@ package com.nway.system.audit.support;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
 import com.nway.system.common.tenant.TenantUtil;
+import com.nway.system.config.properties.AuditProperties;
 import com.nway.system.audit.dao.AuditLogDao;
 import com.nway.system.audit.entity.AuditLog;
 import jakarta.servlet.http.HttpServletRequest;
@@ -17,6 +18,7 @@ import org.springframework.web.context.request.RequestContextHolder;
 import org.springframework.web.context.request.ServletRequestAttributes;
 
 import java.time.LocalDateTime;
+import java.util.Set;
 import java.util.regex.Pattern;
 
 /**
@@ -46,9 +48,11 @@ public class AuditLogAspect {
     private static final int MAX_UA_LENGTH = 200;
 
     private final AuditLogDao auditLogDao;
+    private final AuditProperties auditProperties;
 
-    public AuditLogAspect(AuditLogDao auditLogDao) {
+    public AuditLogAspect(AuditLogDao auditLogDao, AuditProperties auditProperties) {
         this.auditLogDao = auditLogDao;
+        this.auditProperties = auditProperties;
     }
 
     @Around("@within(org.springframework.web.bind.annotation.RestController) && ("
@@ -82,6 +86,10 @@ public class AuditLogAspect {
         if (request == null) {
             return;
         }
+        // 高频轮询等噪音接口按配置排除（nway.audit.exclude-paths，支持热更）
+        if (excluded(request)) {
+            return;
+        }
         MethodSignature signature = (MethodSignature) pjp.getSignature();
         String operation = signature.getDeclaringType().getSimpleName() + "." + signature.getName();
 
@@ -104,6 +112,34 @@ public class AuditLogAspect {
     private static HttpServletRequest currentRequest() {
         var attrs = RequestContextHolder.getRequestAttributes();
         return attrs instanceof ServletRequestAttributes servletAttrs ? servletAttrs.getRequest() : null;
+    }
+
+    /**
+     * 请求路径是否在审计排除列表中；配置值与请求路径都按 context-path 归一化。
+     */
+    private boolean excluded(HttpServletRequest request) {
+        Set<String> patterns = auditProperties.getExcludePaths();
+        if (patterns == null || patterns.isEmpty()) {
+            return false;
+        }
+        String contextPath = request.getContextPath() == null ? "" : request.getContextPath();
+        String path = request.getRequestURI();
+        if (!contextPath.isEmpty() && path.startsWith(contextPath)) {
+            path = path.substring(contextPath.length());
+        }
+        for (String pattern : patterns) {
+            if (pattern == null || pattern.isBlank()) {
+                continue;
+            }
+            String configured = pattern.trim();
+            if (!contextPath.isEmpty() && configured.startsWith(contextPath)) {
+                configured = configured.substring(contextPath.length());
+            }
+            if (path.equals(configured) || path.startsWith(configured.endsWith("/") ? configured : configured + "/")) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static String clientIp(HttpServletRequest request) {

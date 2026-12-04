@@ -3,10 +3,12 @@ package com.nway.system.identity.domain.auth.external;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import com.nway.system.common.exception.NwaySystemException;
+import com.nway.system.configcenter.ConfigChangedEvent;
 import lombok.Data;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.event.EventListener;
 import org.springframework.stereotype.Component;
 
 import java.net.URI;
@@ -50,6 +52,14 @@ public class ExternalAuthClient {
     @Autowired
     public ExternalAuthClient(ExternalAuthProperties properties) {
         this.properties = properties;
+    }
+
+    /**
+     * 外部认证配置变更后重建 HttpClient（连接超时等参数随之生效）。
+     */
+    @EventListener
+    public void onConfigChanged(ConfigChangedEvent event) {
+        httpClient = null;
     }
 
     /**

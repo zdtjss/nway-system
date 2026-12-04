@@ -38,7 +38,7 @@ public class SpringMvcConfig implements WebMvcConfigurer {
         //    /file/ticketDownload 为票据直链：匿名进入并由 Controller 校验票据，不经过登录态权限判定
         registry.addInterceptor(permissionInterceptor)
                 .excludePathPatterns("/open/**", "/internal/**", "/actuator/**", "/login/**", "/myMenu/**", "/error",
-                        "/file/ticketDownload",
+                        "/file/ticketDownload", "/.well-known/**",
                         "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**");
 
         // 3. 开放平台拦截器（AppKey+Secret 鉴权）

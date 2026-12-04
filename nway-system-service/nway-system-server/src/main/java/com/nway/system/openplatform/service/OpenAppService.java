@@ -1,6 +1,7 @@
 package com.nway.system.openplatform.service;
 
 import com.alibaba.fastjson2.JSON;
+import com.nway.system.configcenter.NwayConfigService;
 import com.nway.system.tenant.service.TenantNameResolver;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.util.ConverterUtil;
@@ -13,7 +14,6 @@ import com.nway.system.authorization.entity.SysResource;
 import com.nway.system.authorization.entity.SysResourceAction;
 import com.nway.system.authorization.service.grant.AuthorizationGuard;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -66,9 +66,8 @@ public class OpenAppService {
     @Autowired
     private AuthorizationGuard authorizationGuard;
 
-    /** SSO 回调是否允许 http（仅本地联调开启；生产默认拒绝） */
-    @Value("${nway.open.sso.allow-http-redirect:false}")
-    private boolean allowHttpRedirect;
+    @Autowired
+    private NwayConfigService configService;
 
     /**
      * 创建应用，自动生成 appSecret（明文仅返回一次，DB 存 BCrypt 哈希）。
@@ -430,6 +429,7 @@ public class OpenAppService {
             }
             boolean loopback = "localhost".equalsIgnoreCase(parsed.getHost())
                     || "127.0.0.1".equals(parsed.getHost()) || "::1".equals(parsed.getHost());
+            boolean allowHttpRedirect = configService.getBoolean("nway.open.sso.allow-http-redirect", false);
             if ("http".equals(scheme) && !allowHttpRedirect && !loopback) {
                 throw new NwaySystemException("生产环境禁止 http 回调地址（仅本地联调可开启 allow-http-redirect）：" + uri);
             }

@@ -19,6 +19,10 @@ spring:
       host: 192.168.56.105
 
 nway:
+  jwt:
+    # 本地开发 JWT 私钥加密主密钥：与本地库 sys_jwt_key.private_key_cipher 的密文对应，
+    # 保证本地 RS256 密钥可解密；生产环境必须用 JWT_CRYPTO_KEY 覆盖。
+    crypto-key: ${JWT_CRYPTO_KEY:local-jwt-crypto-key-for-rotation-test-2026}
   internal:
     service:
       # 本地联调：与 workflow-engine application-local.yml 的

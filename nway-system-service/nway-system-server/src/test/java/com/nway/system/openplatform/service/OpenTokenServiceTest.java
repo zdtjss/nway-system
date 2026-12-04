@@ -10,6 +10,8 @@ import com.nway.system.authorization.entity.PermissionPolicy;
 import com.nway.system.identity.dao.UserDao;
 import com.nway.system.identity.dao.UserLoginKeyDao;
 import com.nway.system.identity.entity.User;
+import com.nway.system.jwt.JwtKeyProvider;
+import com.nway.system.jwt.JwtTokenService;
 import com.nway.system.tenant.support.TenantStatusCache;
 import io.jsonwebtoken.Claims;
 import org.junit.jupiter.api.BeforeEach;
@@ -54,7 +56,10 @@ class OpenTokenServiceTest {
         service = new OpenTokenService();
         ReflectionTestUtils.setField(service, "openAppService", openAppService);
         ReflectionTestUtils.setField(service, "openSsoService", openSsoService);
-        ReflectionTestUtils.setField(service, "jwtProperties", jwtProperties);
+        JwtKeyProvider keyProvider = mock(JwtKeyProvider.class);
+        when(keyProvider.legacyHmacSecrets(any())).thenReturn(List.of(SECRET));
+        ReflectionTestUtils.setField(service, "jwtTokenService",
+                new JwtTokenService(jwtProperties, keyProvider));
         ReflectionTestUtils.setField(service, "openTenantScopeResolver", scopeResolver);
         ReflectionTestUtils.setField(service, "policyService", policyService);
         ReflectionTestUtils.setField(service, "userDao", userDao);
