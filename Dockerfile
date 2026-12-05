@@ -5,8 +5,10 @@
 # 约定：
 #   1. 前后端产物均在宿主机打包完成后 COPY 进镜像，镜像内不执行 mvn / npm 构建；
 #   2. Nginx 通过 Ubuntu APT 源安装；
-#   3. 运行时只对外暴露 Nginx 的 80 端口，后端仅在容器内 127.0.0.1:9081 监听；
-#   4. 后端固定以 docker profile 启动。
+#   3. 运行时对外暴露 Nginx 的 80/443：80 仅保留 /health 并跳转 HTTPS，443 为正式入口；
+#   4. HTTPS 证书来自 certs/nway.top.crt|key（自签 10 年，CN/SAN=nway.top）；
+#      生产建议通过卷挂载 /app/certs 替换为 CA 签发证书，不要把私钥提交到代码库；
+#   5. 后端固定以 docker profile 启动，仅在容器内 127.0.0.1:9081 监听。
 #
 # 宿主机打包：
 #   cd nway-system-service && mvn -pl nway-system-server -am clean package -DskipTests
@@ -16,7 +18,7 @@
 #   docker build -t nway-system .
 #
 # 运行：
-#   docker run -d -p 80:80 --name nway-system nway-system
+#   docker run -d -p 80:80 -p 443:443 --name nway-system nway-system
 
 # ====== 运行时镜像：Nginx + Spring Boot 后端 ======
 FROM eclipse-temurin:21-jdk-resolute
@@ -58,10 +60,13 @@ WORKDIR /app
 COPY nway-system-service/nway-system-server/target/nway-system-server-1.0.0.jar /app/nway-system-server.jar
 COPY nway-system-web/dist /app/web
 
+# HTTPS 证书：自签 10 年，CN/SAN=nway.top；生产可用同路径卷挂载覆盖
+COPY certs /app/certs
+
 # 文件中心、后端日志与 AI 工作目录（可作为卷挂载持久化）
 RUN mkdir -p /app/data/files /app/logs/nginx /root/.nway/ai-workspace
 
-# Nginx 配置：静态资源 + /nway-system 反向代理，仅监听 80
+# Nginx 配置：静态资源 + /nway-system 反向代理；HTTP 80 保留 /health 并跳转 HTTPS 443
 RUN cat > /etc/nginx/nginx.conf <<'NGINX'
 user  root;
 worker_processes  auto;
@@ -98,9 +103,32 @@ http {
     gzip_min_length 1024;
     gzip_types      text/plain text/css application/json application/javascript text/xml application/xml application/xml+rss text/javascript image/svg+xml;
 
+    # HTTP：/health 保留 200，其余请求跳转 HTTPS
     server {
         listen       80;
         server_name  _;
+
+        location = /health {
+            access_log off;
+            default_type text/plain;
+            return 200 'OK';
+        }
+
+        location / {
+            return 301 https://$host$request_uri;
+        }
+    }
+
+    # HTTPS：正式入口（证书 CN/SAN=nway.top，自签 10 年）
+    server {
+        listen       443 ssl;
+        server_name  _;
+
+        ssl_certificate     /app/certs/nway.top.crt;
+        ssl_certificate_key /app/certs/nway.top.key;
+        ssl_protocols       TLSv1.2 TLSv1.3;
+        ssl_session_cache   shared:SSL:10m;
+        ssl_session_timeout 1h;
 
         root   /app/web;
         index  index.html;
@@ -132,7 +160,7 @@ http {
             proxy_cache         off;
         }
 
-        # Actuator 不通过 80 端口对外转发（容器内可直连 9081 检查）
+        # Actuator 不通过对外端口转发（容器内可直连 9081 检查）
         location ^~ /nway-system/actuator/ {
             access_log off;
             return 403;
@@ -211,10 +239,10 @@ ENTRYPOINT
 
 RUN chmod +x /app/entrypoint.sh
 
-# 仅对外暴露 Nginx 的 80 端口，后端 9081 不暴露
-EXPOSE 80
+# 对外暴露 Nginx 的 HTTP（跳转）与 HTTPS 端口；后端 9081 不暴露
+EXPOSE 80 443
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=60s --retries=3 \
-    CMD curl -fsS http://127.0.0.1/health || exit 1
+    CMD curl -fsS http://127.0.0.1/health && curl -fsSk https://127.0.0.1/health || exit 1
 
 ENTRYPOINT ["/app/entrypoint.sh"]

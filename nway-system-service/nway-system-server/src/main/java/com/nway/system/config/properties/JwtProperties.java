@@ -166,8 +166,8 @@ public class JwtProperties {
         /** 旧密钥停止签发后仍可验签的宽限期（小时） */
         private int graceHours = 26;
 
-        /** prepare 到 activate 的最小传播等待（秒） */
-        private int propagationWaitSeconds = 300;
+        /** prepare 到 activate 的最小传播等待（秒）；默认 390 = JWKS 缓存 300 × 1.1 + 轮询 60 */
+        private int propagationWaitSeconds = 390;
 
         /** 是否允许定时任务自动 retire 到期密钥 */
         private boolean autoRetire = true;

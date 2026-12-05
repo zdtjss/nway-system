@@ -12,3 +12,5 @@ data/
 logs/
 scripts/mock-business-api/__pycache__/
 nway-system-web/dist/
+# HTTPS 私钥不入库；构建时由部署环境提供 certs/nway.top.key
+certs/*.key

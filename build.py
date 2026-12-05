@@ -6,6 +6,12 @@
   - 全量发布：重建目标数据库并执行 db 初始化脚本，再打包前后端、构建镜像并重启容器；
   - 非全量构建：跳过数据库重建，仅打包并构建镜像（可选择是否重启容器）。
 
+容器通过 Nginx 同时提供 HTTP 80（/health 与 HTTPS 跳转）和 HTTPS 443；
+HTTPS 使用 certs/nway.top.crt|key（自签 10 年，CN/SAN=nway.top），构建前必须存在。
+
+重启容器后通过容器内 Actuator 健康检查（/nway-system/actuator/health）确认启动成功；
+3 分钟内未通过则报错退出，容器保留不清理，便于执行 docker logs 查看完整日志。
+
 若脚本所在目录存在 application-docker.yml，会自动将其复制到后端 resources 目录参与构建；
 该替换仅在本次构建中生效，构建结束（无论成功失败）都会自动还原源文件。
 
@@ -17,10 +23,12 @@
 """
 
 import argparse
+import json
 import os
 import shutil
 import subprocess
 import sys
+import time
 from pathlib import Path
 from typing import List, Optional, Sequence
 
@@ -41,11 +49,26 @@ DB_USER = "nway_system_docker"
 DB_PASSWORD = "Nway123"
 DB_ROOT_USER = "root"
 DB_ROOT_PASSWORD = "Nway123"
-MYSQL_CLIENT_IMAGE = "mariadb:11"
+# docker ps 中运行 MariaDB 的容器名与镜像（本机无 mysql 客户端时复用该容器执行 SQL）
+DB_CONTAINER_NAME = "mysql"
+MYSQL_CLIENT_IMAGE = "mariadb:12"
 
 CONTAINER_NAME = "nway-system"
-CONTAINER_PORT = 80
-HOST_PORT = 80
+HTTP_HOST_PORT = 80
+HTTP_CONTAINER_PORT = 80
+HTTPS_HOST_PORT = 443
+HTTPS_CONTAINER_PORT = 443
+
+# HTTPS 证书：自签 10 年，CN/SAN=nway.top；缺失时构建直接失败
+CERT_DIR = ROOT / "certs"
+CERT_FILE = CERT_DIR / "nway.top.crt"
+CERT_KEY_FILE = CERT_DIR / "nway.top.key"
+
+# 后端 Actuator 健康检查仅在容器内 127.0.0.1:9081 提供（context-path=/nway-system），
+# 宿主机通过 docker exec 调用容器内 curl 检查；3 分钟内未通过则报错退出并保留容器
+HEALTH_URL = "http://127.0.0.1:9081/nway-system/actuator/health"
+HEALTH_TIMEOUT_SECONDS = 180
+HEALTH_INTERVAL_SECONDS = 3
 
 
 def log(message: str) -> None:
@@ -112,6 +135,14 @@ def build_backend(local_config: Optional[Path]) -> None:
         log("已还原 application-docker.yml 源文件")
 
 
+def container_running(docker: str, name: str) -> bool:
+    result = subprocess.run(
+        [docker, "inspect", "-f", "{{.State.Running}}", name],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+    return result.returncode == 0 and result.stdout.strip() == "true"
+
+
 def mysql_command(root: bool) -> List[str]:
     user = DB_ROOT_USER if root else DB_USER
     args = ["-h", DB_HOST, "-P", str(DB_PORT), "-u", user,
@@ -119,10 +150,14 @@ def mysql_command(root: bool) -> List[str]:
     client = shutil.which("mysql") or shutil.which("mariadb")
     if client:
         return [client] + args
-    # 本机未安装 mysql 客户端时，复用 Docker 中的 mariadb 客户端执行 SQL
     docker = find_tool("docker")
-    return [docker, "run", "--rm", "-i", "-e", "MYSQL_PWD",
-            MYSQL_CLIENT_IMAGE, "mysql"] + args
+    # 本机未安装 mysql 客户端时，优先复用已在运行的 MariaDB 容器（docker ps 中的 mysql），
+    # 通过容器内的客户端与本地 socket 执行 SQL，无需额外镜像和网络配置
+    if container_running(docker, DB_CONTAINER_NAME):
+        return [docker, "exec", "-i", "-e", "MYSQL_PWD", DB_CONTAINER_NAME,
+                "mariadb", "-u", user, "--default-character-set=utf8mb4"]
+    # 未找到运行中的数据库容器时，临时启动 mariadb 客户端容器直连 DB_HOST
+    return [docker, "run", "--rm", "-i", "-e", "MYSQL_PWD", MYSQL_CLIENT_IMAGE, "mariadb"] + args
 
 
 def mysql_env(root: bool) -> dict:
@@ -175,8 +210,7 @@ def init_database() -> None:
     else:
         log("root 远程连接不可用，尝试使用业务账号 {} 重建数据库".format(DB_USER))
         if not mysql_can_connect(False):
-            sys.exit("[build] root 与业务账号均无法连接 {}:{}，请检查数据库地址、root 远程访问权限与密码".format(
-                DB_HOST, DB_PORT))
+            sys.exit("[build] root 与业务账号均无法连接 {}:{}，请检查数据库地址、root 远程访问权限与密码".format(DB_HOST, DB_PORT))
         reset_sql = (
             "DROP DATABASE IF EXISTS `{db}`;\n"
             "CREATE DATABASE `{db}` DEFAULT CHARACTER SET utf8mb4 COLLATE utf8mb4_general_ci;\n"
@@ -198,6 +232,12 @@ def build_frontend() -> None:
     run([npm, "run", "build"], WEB_DIR)
 
 
+def check_certs() -> None:
+    if not CERT_FILE.is_file() or not CERT_KEY_FILE.is_file():
+        sys.exit("[build] 缺少 HTTPS 证书：{} / {}（CN/SAN=nway.top，请先放入 certs 目录）".format(
+            CERT_FILE, CERT_KEY_FILE))
+
+
 def build_image(image: str, no_cache: bool) -> None:
     if not BACKEND_JAR.is_file():
         sys.exit("[build] 缺少后端产物：{}（请先构建后端）".format(BACKEND_JAR))
@@ -212,6 +252,37 @@ def build_image(image: str, no_cache: bool) -> None:
     run(command, ROOT)
 
 
+def container_health_ok(docker: str) -> bool:
+    # 1) 后端 Actuator（容器内直连 9081）
+    result = subprocess.run(
+        [docker, "exec", CONTAINER_NAME, "curl", "-fsS", "--max-time", "5", HEALTH_URL],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+    if result.returncode != 0:
+        return False
+    try:
+        if json.loads(result.stdout).get("status") != "UP":
+            return False
+    except ValueError:
+        return False
+    # 2) Nginx HTTPS 入口（自签证书，-k 跳过链校验但校验 TLS 握手）
+    frontend = subprocess.run(
+        [docker, "exec", CONTAINER_NAME, "curl", "-fsSk", "--max-time", "5", "https://127.0.0.1/health"],
+        stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True,
+    )
+    return frontend.returncode == 0 and frontend.stdout.strip() == "OK"
+
+
+def print_container_logs(docker: str, tail: int = 50) -> None:
+    result = subprocess.run(
+        [docker, "logs", "--tail", str(tail), CONTAINER_NAME],
+        stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+        text=True, encoding="utf-8", errors="replace",
+    )
+    if result.returncode == 0 and result.stdout.strip():
+        log("容器最近 {} 行日志：\n{}".format(tail, result.stdout.rstrip()))
+
+
 def restart_container(image: str) -> None:
     docker = find_tool("docker")
     exists = subprocess.run(
@@ -222,9 +293,11 @@ def restart_container(image: str) -> None:
         log("移除已有容器：{}".format(CONTAINER_NAME))
         run([docker, "rm", "-f", CONTAINER_NAME], ROOT)
 
-    log("启动容器：{}（端口 {} -> {}）".format(CONTAINER_NAME, HOST_PORT, CONTAINER_PORT))
+    log("启动容器：{}（HTTP {}->{}，HTTPS {}->{}）".format(
+        CONTAINER_NAME, HTTP_HOST_PORT, HTTP_CONTAINER_PORT, HTTPS_HOST_PORT, HTTPS_CONTAINER_PORT))
     run([docker, "run", "-d", "--name", CONTAINER_NAME, "--restart", "unless-stopped",
-         "-p", "{}:{}".format(HOST_PORT, CONTAINER_PORT), image], ROOT)
+         "-p", "{}:{}".format(HTTP_HOST_PORT, HTTP_CONTAINER_PORT),
+         "-p", "{}:{}".format(HTTPS_HOST_PORT, HTTPS_CONTAINER_PORT), image], ROOT)
 
     status = subprocess.run(
         [docker, "inspect", "-f", "{{.State.Status}}", CONTAINER_NAME],
@@ -232,9 +305,22 @@ def restart_container(image: str) -> None:
     )
     state = status.stdout.strip() if status.returncode == 0 else "unknown"
     if state != "running":
-        sys.exit("[build] 容器未处于 running 状态（当前：{}），请执行 docker logs {} 查看".format(
+        print_container_logs(docker)
+        sys.exit("[build] 容器未处于 running 状态（当前：{}），容器已保留，请执行 docker logs {} 查看".format(
             state, CONTAINER_NAME))
-    log("容器已启动：http://localhost:{}".format(HOST_PORT))
+
+    log("容器已启动：https://localhost:{}（HTTP {} 自动跳转 HTTPS），开始健康检查".format(
+        HTTPS_HOST_PORT, HTTP_HOST_PORT))
+    deadline = time.monotonic() + HEALTH_TIMEOUT_SECONDS
+    while time.monotonic() < deadline:
+        if container_health_ok(docker):
+            log("健康检查通过，服务启动成功：https://localhost:{}".format(HTTPS_HOST_PORT))
+            return
+        time.sleep(HEALTH_INTERVAL_SECONDS)
+
+    log("健康检查在 {} 秒内未通过".format(HEALTH_TIMEOUT_SECONDS))
+    print_container_logs(docker)
+    sys.exit("[build] 服务启动失败，容器已保留，请执行 docker logs {} 查看完整日志".format(CONTAINER_NAME))
 
 
 def main() -> None:
@@ -261,6 +347,8 @@ def main() -> None:
 
     if args.skip_backend and args.local_config:
         parser.error("--local-config 需要执行后端打包，不能与 --skip-backend 同时使用")
+
+    check_certs()
 
     local_config = args.local_config.resolve() if args.local_config else None
     if local_config is None and AUTO_DOCKER_CONFIG.is_file():
