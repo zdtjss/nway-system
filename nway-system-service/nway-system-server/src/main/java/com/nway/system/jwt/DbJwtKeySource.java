@@ -64,7 +64,7 @@ public class DbJwtKeySource implements JwtKeySource {
             }
         }
         localCache.save(scope, version, rows);
-        return new JwtKeySet(version, List.copyOf(keys), List.of());
+        return new JwtKeySet(version, List.copyOf(keys));
     }
 
     @Override

@@ -45,7 +45,7 @@ class JwksControllerTest {
         addKey(keys, JwtKeyStatus.PREPARED);
         addKey(keys, JwtKeyStatus.PREVIOUS);
         retiredKid = addKey(keys, JwtKeyStatus.RETIRED);
-        JwtKeyProvider provider = new JwtKeyProvider(List.of(source(new JwtKeySet(7, keys, List.of()))),
+        JwtKeyProvider provider = new JwtKeyProvider(List.of(source(new JwtKeySet(7, keys))),
                 properties);
         provider.initialize();
 

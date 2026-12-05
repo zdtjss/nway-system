@@ -17,7 +17,7 @@ import java.time.LocalDateTime;
 /**
  * JWT 密钥操作审计。
  * <p>
- * 只记录动作、scope、kid、版本、操作人与 IP，绝不记录私钥或 HMAC 密钥。
+ * 只记录动作、scope、kid、版本、操作人与 IP，绝不记录私钥。
  *
  * @author nway
  */

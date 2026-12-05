@@ -6,8 +6,8 @@
   - 全量发布：重建目标数据库并执行 db 初始化脚本，再打包前后端、构建镜像并重启容器；
   - 非全量构建：跳过数据库重建，仅打包并构建镜像（可选择是否重启容器）。
 
-容器通过 Nginx 同时提供 HTTP 80（/health 与 HTTPS 跳转）和 HTTPS 443；
-HTTPS 使用 certs/nway.top.crt|key（自签 10 年，CN/SAN=nway.top），
+容器内 Nginx 同时监听 HTTP 80（/health 与 HTTPS 跳转）和 HTTPS 443，
+宿主机仅发布 443；HTTPS 使用 certs/nway.top.crt|key（自签 10 年，CN/SAN=nway.top），
 缺失时会自动生成（优先宿主机 openssl，未安装时回退到 docker），证书不入库。
 
 重启容器后通过容器内 Actuator 健康检查（/nway-system/actuator/health）确认启动成功；
@@ -55,8 +55,6 @@ DB_CONTAINER_NAME = "mysql"
 MYSQL_CLIENT_IMAGE = "mariadb:12"
 
 CONTAINER_NAME = "nway-system"
-HTTP_HOST_PORT = 80
-HTTP_CONTAINER_PORT = 80
 HTTPS_HOST_PORT = 443
 HTTPS_CONTAINER_PORT = 443
 
@@ -314,10 +312,9 @@ def restart_container(image: str) -> None:
         log("移除已有容器：{}".format(CONTAINER_NAME))
         run([docker, "rm", "-f", CONTAINER_NAME], ROOT)
 
-    log("启动容器：{}（HTTP {}->{}，HTTPS {}->{}）".format(
-        CONTAINER_NAME, HTTP_HOST_PORT, HTTP_CONTAINER_PORT, HTTPS_HOST_PORT, HTTPS_CONTAINER_PORT))
+    log("启动容器：{}（HTTPS {}->{}）".format(
+        CONTAINER_NAME, HTTPS_HOST_PORT, HTTPS_CONTAINER_PORT))
     run([docker, "run", "-d", "--name", CONTAINER_NAME, "--restart", "unless-stopped",
-         "-p", "{}:{}".format(HTTP_HOST_PORT, HTTP_CONTAINER_PORT),
          "-p", "{}:{}".format(HTTPS_HOST_PORT, HTTPS_CONTAINER_PORT), image], ROOT)
 
     status = subprocess.run(
@@ -330,8 +327,7 @@ def restart_container(image: str) -> None:
         sys.exit("[build] 容器未处于 running 状态（当前：{}），容器已保留，请执行 docker logs {} 查看".format(
             state, CONTAINER_NAME))
 
-    log("容器已启动：https://localhost:{}（HTTP {} 自动跳转 HTTPS），开始健康检查".format(
-        HTTPS_HOST_PORT, HTTP_HOST_PORT))
+    log("容器已启动：https://localhost:{}，开始健康检查".format(HTTPS_HOST_PORT))
     deadline = time.monotonic() + HEALTH_TIMEOUT_SECONDS
     while time.monotonic() < deadline:
         if container_health_ok(docker):

@@ -3,7 +3,6 @@ package com.nway.system.configcenter;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
-import com.nway.system.config.properties.JwtProperties;
 import com.nway.system.configcenter.web.model.ConfigImportResult;
 import com.nway.system.configcenter.web.model.ConfigItemVo;
 import com.nway.system.configcenter.web.model.ConfigSaveRequest;
@@ -40,7 +39,6 @@ public class ConfigCenterService {
     private final ConfigValueValidator configValueValidator;
     private final ConfigChangeAudit configChangeAudit;
     private final JwtKeyProvider jwtKeyProvider;
-    private final JwtProperties jwtProperties;
 
     public ConfigCenterService(NwayConfigService configService,
                                ConfigSourceManager sourceManager,
@@ -48,8 +46,7 @@ public class ConfigCenterService {
                                ConfigCipher configCipher,
                                ConfigValueValidator configValueValidator,
                                ConfigChangeAudit configChangeAudit,
-                               JwtKeyProvider jwtKeyProvider,
-                               JwtProperties jwtProperties) {
+                               JwtKeyProvider jwtKeyProvider) {
         this.configService = configService;
         this.sourceManager = sourceManager;
         this.configItemDao = configItemDao;
@@ -57,7 +54,6 @@ public class ConfigCenterService {
         this.configValueValidator = configValueValidator;
         this.configChangeAudit = configChangeAudit;
         this.jwtKeyProvider = jwtKeyProvider;
-        this.jwtProperties = jwtProperties;
     }
 
     /**
@@ -122,7 +118,7 @@ public class ConfigCenterService {
         }
         configValueValidator.validate(definition, raw);
         if ("nway.jwt.signing-alg".equals(definition.key())) {
-            assertSigningKeyReady(raw);
+            assertSigningKeyAlg(raw);
         }
         String oldValue = effectiveValue(definition);
         String stored = definition.sensitive() ? configCipher.encrypt(raw) : raw;
@@ -180,7 +176,7 @@ public class ConfigCenterService {
      * 将当前 Environment 中的值导入 DB，作为后续热更的基线。
      * <p>
      * 默认只插入缺失的非敏感 key；{@code force=true} 时才覆盖已有值并包含非 JWT 敏感项。
-     * JWT 密钥类配置（secret/open-secret/legacy-hs256-secrets/key-set）始终跳过。
+     * JWT 环境密钥集（key-set，含私钥）始终跳过。
      */
     @Transactional(rollbackFor = Exception.class)
     public ConfigImportResult importEnv(boolean force) {
@@ -191,7 +187,7 @@ public class ConfigCenterService {
         List<String> skippedKeys = new ArrayList<>();
         LocalDateTime now = LocalDateTime.now();
         for (ConfigKeyDefinition definition : ConfigKeyRegistry.all()) {
-            if (isJwtSecret(definition.key())) {
+            if (isJwtKeySet(definition.key())) {
                 skipped++;
                 skippedKeys.add(definition.key());
                 continue;
@@ -303,50 +299,35 @@ public class ConfigCenterService {
     }
 
     /**
-     * HS → 非对称切换前检查 ACTIVE 签名密钥，避免一次误操作让所有登录/续期失败。
+     * 切换签名算法前检查 ACTIVE 密钥，避免配置与密钥算法不一致导致签发失败。
      * <p>
-     * 开放平台是否启用没有独立开关，以 {@code open-secret} 已配置或 OPEN scope 已存在密钥为准。
+     * 开放平台是否启用没有独立开关，以 OPEN scope 是否已存在密钥为准。
      */
-    private void assertSigningKeyReady(String newAlg) {
-        if (newAlg == null) {
+    private void assertSigningKeyAlg(String newAlg) {
+        if (newAlg == null || newAlg.isBlank()) {
             return;
         }
         String alg = newAlg.trim().toUpperCase(java.util.Locale.ROOT);
-        boolean asymmetric = alg.startsWith("RS") || alg.startsWith("ES");
-        if (!asymmetric) {
-            return;
-        }
-        String current = jwtProperties.getSigningAlg();
-        if (current != null && (current.startsWith("RS") || current.startsWith("ES"))) {
-            return;
-        }
-        assertActiveKey(JwtKeyScope.USER, "USER");
+        assertActiveKey(JwtKeyScope.USER, "USER", alg);
         if (openPlatformEnabled()) {
-            assertActiveKey(JwtKeyScope.OPEN, "OPEN");
+            assertActiveKey(JwtKeyScope.OPEN, "OPEN", alg);
         }
     }
 
-    private void assertActiveKey(JwtKeyScope scope, String label) {
+    private void assertActiveKey(JwtKeyScope scope, String label, String alg) {
         JwtKeyMaterial active = jwtKeyProvider.signingKey(scope);
-        if (active == null || active.privateKey() == null) {
-            throw new NwaySystemException("切换到非对称签发前，请先为 " + label
-                    + " 作用域 prepare 并 activate 可用私钥的密钥");
+        if (active == null || active.privateKey() == null || !alg.equals(active.alg())) {
+            throw new NwaySystemException("切换 JWT 签发算法前，请先为 " + label
+                    + " 作用域 prepare 并 activate 算法为 " + alg + " 的密钥");
         }
     }
 
     private boolean openPlatformEnabled() {
-        String openSecret = jwtProperties.getOpenSecret();
-        if (openSecret != null && !openSecret.isBlank()) {
-            return true;
-        }
         return !jwtKeyProvider.keySet(JwtKeyScope.OPEN).keys().isEmpty();
     }
 
-    private static boolean isJwtSecret(String configKey) {
-        return "nway.jwt.secret".equals(configKey)
-                || "nway.jwt.open-secret".equals(configKey)
-                || "nway.jwt.legacy-hs256-secrets".equals(configKey)
-                || "nway.jwt.key-set".equals(configKey);
+    private static boolean isJwtKeySet(String configKey) {
+        return "nway.jwt.key-set".equals(configKey);
     }
 
     private static void fillDefinition(SysConfigItem item, ConfigKeyDefinition definition) {

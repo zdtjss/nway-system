@@ -867,7 +867,7 @@ docker run -d --name nway-system-service \
   -e SPRING_DATASOURCE_USERNAME=nway_system \
   -e SPRING_DATASOURCE_PASSWORD=<password> \
   -e SPRING_DATA_REDIS_HOST=redis \
-  -e JWT_SECRET=<at-least-32-characters> \
+  -e JWT_CRYPTO_KEY=<jwt-private-key-master-key> \
   -e AI_CRYPTO_KEY=<your-ai-master-key> \
   -p 8081:8081 nway-system-service
 ```
@@ -1089,8 +1089,9 @@ nway-system/
 
 | 变量 | 说明 |
 | --- | --- |
-| `JWT_SECRET` | 用户 JWT 签名密钥，至少 32 字符，生产必须覆盖 |
-| `JWT_OPEN_SECRET` | 开放平台独立签名密钥；为空时降级使用 `JWT_SECRET` |
+| `JWT_CRYPTO_KEY` | JWT 签名私钥的 AES-GCM 主密钥，非开发环境必填，多实例必须一致 |
+| `JWT_KEY_SOURCE` | 密钥源：`db`（默认）/ `env` / `apollo` / `nacos` |
+| `JWT_SIGNING_ALG` | 签发算法：`RS256`（默认）/ `ES256` |
 | `JWT_EXPIRE_MILLIS` | Token 有效期，默认 `86400000`（24 小时） |
 | `JWT_REFRESH_THRESHOLD_MILLIS` | 续期阈值，默认 `300000`（5 分钟） |
 | `JWT_MAX_REFRESH_COUNT` | 单 Token 最大续期次数，默认 `30` |
@@ -1122,7 +1123,7 @@ nway-system/
 | `ACTUATOR_TOKEN` | 空 | Actuator 访问令牌；配置后 `/actuator/**` 必须携带 `X-Actuator-Token` |
 | `TRUSTED_PROXIES` | `127.0.0.0/8,::1` | 可信反向代理地址；必须按真实入口代理/Ingress 配置，禁止填整个私网段 |
 
-> **生产部署必改**：`admin` 初始密码、`JWT_SECRET`、`JWT_OPEN_SECRET`、`AI_CRYPTO_KEY`、数据库与 Redis 密码。生产环境建议设置 `EXTERNAL_AUTH_LOCAL_FALLBACK=false`，关闭外部认证失败后的本地密码回退。
+> **生产部署必改**：`admin` 初始密码、`JWT_CRYPTO_KEY`、`AI_CRYPTO_KEY`、数据库与 Redis 密码。JWT 签名密钥在首次启动时自动生成并加密入库，也可先 `prepare/activate` 后再发布。生产环境建议设置 `EXTERNAL_AUTH_LOCAL_FALLBACK=false`，关闭外部认证失败后的本地密码回退。
 >
 > **Actuator 暴露检查**：网关 / Ingress 必须禁止转发 `/actuator/**`；如必须暴露指标，使用独立管理端口并配置 `ACTUATOR_TOKEN`，不要直接暴露在业务端口。
 

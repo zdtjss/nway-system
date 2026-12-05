@@ -1,7 +1,6 @@
 package com.nway.system.openplatform.service;
 
 import com.nway.system.authorization.service.policy.PolicyService;
-import com.nway.system.config.properties.JwtProperties;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.JwtUtil;
 import com.nway.system.common.tenant.TenantUtil;
@@ -10,8 +9,8 @@ import com.nway.system.authorization.entity.PermissionPolicy;
 import com.nway.system.identity.dao.UserDao;
 import com.nway.system.identity.dao.UserLoginKeyDao;
 import com.nway.system.identity.entity.User;
-import com.nway.system.jwt.JwtKeyProvider;
 import com.nway.system.jwt.JwtTokenService;
+import com.nway.system.jwt.TestJwtTokens;
 import com.nway.system.tenant.support.TenantStatusCache;
 import io.jsonwebtoken.Claims;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,8 +34,6 @@ import static org.mockito.Mockito.when;
 @DisplayName("OpenTokenService：targetTenantCode 作用域签发")
 class OpenTokenServiceTest {
 
-    private static final String SECRET = "nway-system-open-secret-key-for-unit-test-0123456789";
-
     private final OpenAppService openAppService = mock(OpenAppService.class);
     private final OpenSsoService openSsoService = mock(OpenSsoService.class);
     private final OpenTenantScopeResolver scopeResolver = mock(OpenTenantScopeResolver.class);
@@ -45,21 +42,16 @@ class OpenTokenServiceTest {
     private final UserLoginKeyDao userLoginKeyDao = mock(UserLoginKeyDao.class);
     private final TenantStatusCache tenantStatusCache = mock(TenantStatusCache.class);
 
-    private JwtProperties jwtProperties;
+    private JwtTokenService jwtTokenService;
     private OpenTokenService service;
 
     @BeforeEach
     void setUp() {
-        jwtProperties = new JwtProperties();
-        jwtProperties.setSecret(SECRET);
-        jwtProperties.setOpenSecret(SECRET);
+        jwtTokenService = TestJwtTokens.service();
         service = new OpenTokenService();
         ReflectionTestUtils.setField(service, "openAppService", openAppService);
         ReflectionTestUtils.setField(service, "openSsoService", openSsoService);
-        JwtKeyProvider keyProvider = mock(JwtKeyProvider.class);
-        when(keyProvider.legacyHmacSecrets(any())).thenReturn(List.of(SECRET));
-        ReflectionTestUtils.setField(service, "jwtTokenService",
-                new JwtTokenService(jwtProperties, keyProvider));
+        ReflectionTestUtils.setField(service, "jwtTokenService", jwtTokenService);
         ReflectionTestUtils.setField(service, "openTenantScopeResolver", scopeResolver);
         ReflectionTestUtils.setField(service, "policyService", policyService);
         ReflectionTestUtils.setField(service, "userDao", userDao);
@@ -85,8 +77,9 @@ class OpenTokenServiceTest {
         return app;
     }
 
-    private static String userToken(String employeeId) {
-        return JwtUtil.generateToken(employeeId, "a", false, List.of(), SECRET);
+    private String userToken(String employeeId) {
+        return jwtTokenService.generateUserToken(employeeId, "a", null, null, false, List.of(),
+                60_000L, 0, 0, JwtUtil.generateSessionId(), false);
     }
 
     private String issuedTenant(SysOpenApp app, String targetTenantCode) {
@@ -94,7 +87,7 @@ class OpenTokenServiceTest {
         when(openAppService.verifySecret(any(), any())).thenReturn(true);
         Map<String, Object> result = service.issueToken(app.getAppCode(), "secret", "user_delegate",
                 userToken("e001"), null, targetTenantCode, null);
-        Claims claims = JwtUtil.parseToken((String) result.get("access_token"), SECRET);
+        Claims claims = jwtTokenService.parseOpenToken((String) result.get("access_token"));
         assertThat(claims).isNotNull();
         return JwtUtil.getTenantCode(claims);
     }
@@ -208,7 +201,7 @@ class OpenTokenServiceTest {
 
         Map<String, Object> result = service.issueToken("wform", "secret", "client_credentials",
                 null, null, null, null);
-        Claims claims = JwtUtil.parseToken((String) result.get("access_token"), SECRET);
+        Claims claims = jwtTokenService.parseOpenToken((String) result.get("access_token"));
         assertThat(JwtUtil.getTenantCode(claims)).isEqualTo("a");
         assertThat(JwtUtil.getDelegateEmployeeId(claims)).isNull();
     }
@@ -239,7 +232,7 @@ class OpenTokenServiceTest {
         when(openAppService.verifySecret(any(), any())).thenReturn(true);
         Map<String, Object> result = service.issueToken(app.getAppCode(), "secret", "client_credentials",
                 null, null, null, null);
-        Claims claims = JwtUtil.parseToken((String) result.get("access_token"), SECRET);
+        Claims claims = jwtTokenService.parseOpenToken((String) result.get("access_token"));
         assertThat(claims).isNotNull();
         return JwtUtil.getGrantedScopes(claims);
     }

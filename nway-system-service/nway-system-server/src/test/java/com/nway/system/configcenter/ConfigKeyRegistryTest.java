@@ -30,10 +30,10 @@ class ConfigKeyRegistryTest {
                 .filter(definition -> ConfigKeyRegistry.GROUP_STARTUP.equals(definition.group()))
                 .forEach(definition -> assertThat(definition.editable()).isFalse());
 
-        assertThat(ConfigKeyRegistry.get("nway.jwt.secret").editable()).isFalse();
-        assertThat(ConfigKeyRegistry.get("nway.jwt.secret").sensitive()).isTrue();
-        assertThat(ConfigKeyRegistry.get("nway.jwt.open-secret").editable()).isFalse();
-        assertThat(ConfigKeyRegistry.get("nway.jwt.open-secret").sensitive()).isTrue();
+        assertThat(ConfigKeyRegistry.get("nway.jwt.key-source").editable()).isFalse();
+        assertThat(ConfigKeyRegistry.get("nway.jwt.key-set").editable()).isFalse();
+        assertThat(ConfigKeyRegistry.get("nway.jwt.key-set").sensitive()).isTrue();
+        assertThat(ConfigKeyRegistry.get("nway.jwt.signing-alg").defaultValue()).isEqualTo("RS256");
     }
 
     @Test

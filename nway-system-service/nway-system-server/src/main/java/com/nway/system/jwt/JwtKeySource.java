@@ -14,9 +14,6 @@ public interface JwtKeySource {
 
     /**
      * 加载指定作用域的密钥快照。
-     * <p>
-     * 返回的 {@link JwtKeySet#legacyHmacSecrets()} 可为空，由
-     * {@link JwtKeyProvider} 统一合并迁移期 legacy 密钥。
      */
     JwtKeySet load(JwtKeyScope scope);
 

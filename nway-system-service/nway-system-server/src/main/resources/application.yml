@@ -68,14 +68,12 @@ nway:
     key-source: ${JWT_KEY_SOURCE:db}
     # env 密钥源的非对称密钥集（JSON，含私钥，可省略；格式见 EnvJwtKeySource）
     key-set: ${JWT_KEY_SET:}
-    # 启动时密钥源不可用是否允许本地缓存（本期：HS 签发继续，非对称签发拒绝启动）
+    # 签发算法：RS256 / ES256（运行期可热更，切换前需先准备对应算法密钥）
+    signing-alg: ${JWT_SIGNING_ALG:RS256}
+    # 启动时密钥源不可用是否允许本地缓存
     allow-local-cache: ${JWT_ALLOW_LOCAL_CACHE:false}
     # 本地缓存快照文件（仅 allow-local-cache=true 且配置 JWT_CRYPTO_KEY 时写入）
     local-cache-file: ${JWT_LOCAL_CACHE_FILE:./data/jwt-key-cache.json}
-    # 敏感凭据：仅 ENV 提供（配置中心只读展示）
-    secret: ${JWT_SECRET:nway-system-jwt-secret-key-2026-please-change-in-production}
-    open-secret: ${JWT_OPEN_SECRET:}  # 开放平台独立密钥，为空时降级使用 secret（非开发/测试环境禁止为空）
-    legacy-hs256-secrets: ${JWT_LEGACY_HS256_SECRETS:}  # 迁移期旧 HMAC 密钥（逗号分隔，新到旧）
   login:
     external:
       # 内部调用凭据（敏感）：保留 ENV

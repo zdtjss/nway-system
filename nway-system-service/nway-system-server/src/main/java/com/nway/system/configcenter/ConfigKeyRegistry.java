@@ -92,18 +92,8 @@ public final class ConfigKeyRegistry {
             a("nway.config.nacos.password", "Nacos 密码", ConfigValueType.STRING, null, true, "启动绑定，修改需重启"),
 
             // ==================== JWT ====================
-            // JWT 密钥轮换批次落地前保持只读，避免误改导致全部 Token 瞬间失效
-            cr("nway.jwt.secret", "用户 Token 签名密钥", GROUP_JWT, ConfigValueType.STRING,
-                    "nway-system-jwt-secret-key-2026-please-change-in-production",
-                    "JWT 轮换批次前只读；修改会立即使存量 Token 失效"),
-            cr("nway.jwt.open-secret", "开放平台签名密钥", GROUP_JWT, ConfigValueType.STRING, "",
-                    "JWT 轮换批次前只读；为空时降级使用用户密钥"),
-            b("nway.jwt.signing-alg", "JWT 签发算法", GROUP_JWT, ConfigValueType.STRING, "HS256",
-                    "HS256/HS384/HS512/RS256/ES256；切换前必须确认验签方支持"),
-            b("nway.jwt.legacy-hs256-enabled", "接受 legacy HMAC Token", GROUP_JWT, ConfigValueType.BOOLEAN,
-                    "true", "关闭后仅接受非对称签名 Token"),
-            c("nway.jwt.legacy-hs256-secrets", "legacy HMAC 旧密钥", GROUP_JWT, ConfigValueType.LIST,
-                    "逗号分隔、按新到旧排序；仅验签使用，每项不少于 32 字符"),
+            b("nway.jwt.signing-alg", "JWT 签发算法", GROUP_JWT, ConfigValueType.STRING, "RS256",
+                    "RS256/ES256；切换前必须先为目标算法 prepare 并 activate 密钥"),
             b("nway.jwt.rotation.grace-hours", "密钥轮换宽限期（小时）", GROUP_JWT, ConfigValueType.INT, "26",
                     "旧密钥停止签发后仍可验签的时长"),
             b("nway.jwt.rotation.propagation-wait-seconds", "公钥传播等待（秒）", GROUP_JWT, ConfigValueType.INT,
@@ -236,8 +226,4 @@ public final class ConfigKeyRegistry {
         return new ConfigKeyDefinition(key, name, group, type, "", true, true, remark);
     }
 
-    private static ConfigKeyDefinition cr(String key, String name, String group, ConfigValueType type,
-                                          String defaultValue, String remark) {
-        return new ConfigKeyDefinition(key, name, group, type, defaultValue, true, false, remark);
-    }
 }

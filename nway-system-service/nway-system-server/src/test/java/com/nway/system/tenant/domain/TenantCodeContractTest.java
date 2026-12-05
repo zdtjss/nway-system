@@ -2,6 +2,8 @@ package com.nway.system.tenant.domain;
 
 import com.nway.system.common.security.JwtUtil;
 import com.nway.system.common.tenant.TenantUtil;
+import com.nway.system.jwt.JwtTokenService;
+import com.nway.system.jwt.TestJwtTokens;
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
 import io.jsonwebtoken.Claims;
@@ -26,7 +28,6 @@ class TenantCodeContractTest {
     /** Maven 测试工作目录为模块根 nway-system-server，上溯三级即平台根。 */
     private static final String DEFAULT_FIXTURE_PATH = "../../../contracts/host-tenant.json";
     private static final String CODE_FIXTURE_PATH = "../../../contracts/tenant-code.json";
-    private static final String SECRET = "nway-system-jwt-secret-key-2026-please-change-in-production";
 
     private JSONObject contract() {
         String path = System.getProperty("contract.fixture", DEFAULT_FIXTURE_PATH);
@@ -46,8 +47,10 @@ class TenantCodeContractTest {
         assertThat(rules.getString("normalization")).isEqualTo("none");
 
         // 大写编码（如 OA）经签发-解析后必须原样保留
-        String token = JwtUtil.generateToken("E10001", "OA", false, List.of("r_admin"), SECRET);
-        Claims claims = JwtUtil.parseToken(token, SECRET);
+        JwtTokenService tokenService = TestJwtTokens.service();
+        String token = tokenService.generateUserToken("E10001", "OA", null, null, false,
+                List.of("r_admin"), 60_000L, 0, 0, JwtUtil.generateSessionId(), false);
+        Claims claims = tokenService.parseUserToken(token);
         assertThat(JwtUtil.getTenantCode(claims)).isEqualTo("OA");
 
         List<String> existing = c.getJSONArray("existingCodes").toJavaList(String.class);

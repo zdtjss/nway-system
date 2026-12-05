@@ -7,15 +7,14 @@ import java.util.Map;
 /**
  * 某个作用域在某一版本下的完整密钥快照。
  *
- * @param version           单调递增的密钥集版本
- * @param keys              全部密钥（含 RETIRED）
- * @param legacyHmacSecrets 迁移期 legacy HMAC 密钥，按新到旧排序
+ * @param version 单调递增的密钥集版本
+ * @param keys    全部密钥（含 RETIRED）
  * @author nway
  */
-public record JwtKeySet(long version, List<JwtKeyMaterial> keys, List<String> legacyHmacSecrets) {
+public record JwtKeySet(long version, List<JwtKeyMaterial> keys) {
 
-    public static JwtKeySet empty(List<String> legacyHmacSecrets) {
-        return new JwtKeySet(0, List.of(), legacyHmacSecrets == null ? List.of() : List.copyOf(legacyHmacSecrets));
+    public static JwtKeySet empty() {
+        return new JwtKeySet(0, List.of());
     }
 
     /** 当前签发密钥；没有 ACTIVE 返回 null。 */

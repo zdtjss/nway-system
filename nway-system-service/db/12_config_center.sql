@@ -58,8 +58,7 @@ VALUES ('ra_cfg_view', 'r_config_center', 'view', '查看', 'LOW', 0, 'ddl', '�
 
 -- ========================================
 -- 运行期配置基线（由 application.yml 迁移；INSERT IGNORE 不覆盖页面已修改值）
---   1. 敏感项（nway.jwt.secret / open-secret / legacy-hs256-secrets、
---      nway.login.external.token、nway.message.wxwork.corpsecret）不写入：
+--   1. 敏感项（nway.login.external.token、nway.message.wxwork.corpsecret）不写入：
 --      仍由 ENV 提供，或由配置中心页面保存（AES-GCM 加密落库）。
 --   2. 默认值为空的配置项（nway.ai.search.routing-model、nway.message.mail.from、
 --      nway.message.wxwork.corpid）不写入，未配置时使用注册表默认空值。
@@ -76,10 +75,8 @@ INSERT IGNORE INTO sys_config_item
    is_sensitive, is_editable, status, source, version, creator_id, creator_name, create_time, modified_time)
 VALUES
   -- ==================== JWT 策略（运行期） ====================
-  ('cfg_jwt_sign_alg', 'nway.jwt.signing-alg', 'HS256', 'STRING', 'jwt', 'JWT 签发算法',
-   'HS256/HS384/HS512/RS256/ES256；切换前必须确认验签方支持', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
-  ('cfg_jwt_legacy_on', 'nway.jwt.legacy-hs256-enabled', 'true', 'BOOLEAN', 'jwt', '接受 legacy HMAC Token',
-   '迁移期兼容开关；关闭后仅接受非对称签名 Token', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_jwt_sign_alg', 'nway.jwt.signing-alg', 'RS256', 'STRING', 'jwt', 'JWT 签发算法',
+   'RS256/ES256；切换前必须先为目标算法 prepare 并 activate 密钥', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
   ('cfg_jwt_grace_hours', 'nway.jwt.rotation.grace-hours', '26', 'INT', 'jwt', '密钥轮换宽限期（小时）',
    '旧密钥停止签发后仍可验签的时长', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
   ('cfg_jwt_prop_wait', 'nway.jwt.rotation.propagation-wait-seconds', '390', 'INT', 'jwt', '公钥传播等待（秒）',
@@ -182,3 +179,14 @@ VALUES
    '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
   ('cfg_int_scope', 'nway.internal.service.required-scope', 'msg:send', 'STRING', 'security', '内部服务要求 scope',
    '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW());
+
+-- ========================================
+-- 终态清理：移除 HMAC/legacy JWT 配置，历史 HS 签发值统一归一到 RS256
+-- ========================================
+DELETE FROM sys_config_item
+WHERE config_key IN ('nway.jwt.secret', 'nway.jwt.open-secret',
+                     'nway.jwt.legacy-hs256-enabled', 'nway.jwt.legacy-hs256-secrets');
+
+UPDATE sys_config_item
+SET config_value = 'RS256', modified_time = NOW()
+WHERE config_key = 'nway.jwt.signing-alg' AND UPPER(config_value) LIKE 'HS%';

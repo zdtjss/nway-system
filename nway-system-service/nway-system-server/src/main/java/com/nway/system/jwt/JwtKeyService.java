@@ -279,14 +279,11 @@ public class JwtKeyService {
         if (!keyProvider.writable()) {
             throw new NwaySystemException("当前 JWT 密钥源只读（env/apollo/nacos），请切换到 db 后再轮换");
         }
-        String alg = jwtProperties.getSigningAlg();
-        if (alg.startsWith("HS")) {
-            log.info("当前签发算法为 {}，非对称密钥将在切换 signing-alg 后生效", alg);
-        }
     }
 
     private String resolveAlg(String algValue) {
-        String alg = algValue == null || algValue.isBlank() ? "RS256" : algValue.trim().toUpperCase();
+        String alg = algValue == null || algValue.isBlank()
+                ? jwtProperties.getSigningAlg() : algValue.trim().toUpperCase();
         if (!"RS256".equals(alg) && !"ES256".equals(alg)) {
             throw new NwaySystemException("密钥算法仅支持 RS256 / ES256：" + algValue);
         }

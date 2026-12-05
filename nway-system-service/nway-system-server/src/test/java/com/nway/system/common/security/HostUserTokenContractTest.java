@@ -2,6 +2,7 @@ package com.nway.system.common.security;
 
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
+import com.nway.system.jwt.TestJwtTokens;
 import io.jsonwebtoken.Claims;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.DisplayName;
@@ -32,13 +33,6 @@ import static org.assertj.core.api.Assertions.assertThat;
  */
 @DisplayName("身份契约 C-IDENT：宿主用户 Token 声明基准（三方共享）")
 class HostUserTokenContractTest {
-
-    /**
-     * 测试签名密钥。
-     * 取值需 ≥32 字节，以满足 {@link JwtUtil#getSecretKey(String)} 对 HMAC 密钥长度的要求
-     * （jjwt 会按密钥长度自动选择 HS256/384/512）。
-     */
-    private static final String SECRET = "nway-system-identity-contract-test-secret-0123456789";
 
     /**
      * 契约 fixture 默认相对路径。
@@ -86,7 +80,7 @@ class HostUserTokenContractTest {
     @DisplayName("签发→解析往返：身份源头签发的 Token 可被一致解析")
     void issuedTokenRoundTrip() {
         String token = issueFixtureToken();
-        Claims claims = JwtUtil.parseToken(token, SECRET);
+        Claims claims = TestJwtTokens.service().parseUserToken(token);
 
         assertThat(claims).as("按测试密钥解析应得到 Claims").isNotNull();
         assertThat(JwtUtil.getEmployeeId(claims)).isEqualTo(expected.getString("employeeId"));
@@ -110,7 +104,7 @@ class HostUserTokenContractTest {
     @Test
     @DisplayName("契约 v0.2：iss/aud/jti 取值正确，且不再签发宿主内部主键 uid")
     void issuerAudienceJtiPresentAndUidAbsent() {
-        Claims claims = JwtUtil.parseToken(issueFixtureToken(), SECRET);
+        Claims claims = TestJwtTokens.service().parseUserToken(issueFixtureToken());
         assertThat(claims).isNotNull();
         assertThat(claims.getIssuer()).isEqualTo(JwtUtil.ISSUER);
         assertThat(claims.getAudience()).containsExactlyInAnyOrderElementsOf(JwtUtil.AUDIENCE);
@@ -147,12 +141,18 @@ class HostUserTokenContractTest {
      * 按 fixture 的规范值签发一个宿主用户 Token（工号/租户/角色均取自 expected）。
      */
     private static String issueFixtureToken() {
-        return JwtUtil.generateToken(
+        return TestJwtTokens.service().generateUserToken(
                 expected.getString("employeeId"),
                 expected.getString("tenantCode"),
+                null,
+                null,
                 false,
                 expected.getList("roles", String.class),
-                SECRET);
+                60_000L,
+                0,
+                0,
+                JwtUtil.generateSessionId(),
+                false);
     }
 
     /**

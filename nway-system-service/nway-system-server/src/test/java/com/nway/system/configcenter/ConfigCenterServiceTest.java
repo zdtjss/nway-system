@@ -1,7 +1,6 @@
 package com.nway.system.configcenter;
 
 import com.nway.system.common.exception.NwaySystemException;
-import com.nway.system.config.properties.JwtProperties;
 import com.nway.system.configcenter.web.model.ConfigImportResult;
 import com.nway.system.configcenter.web.model.ConfigItemVo;
 import com.nway.system.configcenter.web.model.ConfigSaveRequest;
@@ -42,7 +41,6 @@ class ConfigCenterServiceTest {
     private ConfigValueValidator validator;
     private ConfigChangeAudit audit;
     private JwtKeyProvider jwtKeyProvider;
-    private JwtProperties jwtProperties;
     private ConfigCenterService service;
 
     @BeforeEach
@@ -54,25 +52,24 @@ class ConfigCenterServiceTest {
         validator = mock(ConfigValueValidator.class);
         audit = mock(ConfigChangeAudit.class);
         jwtKeyProvider = mock(JwtKeyProvider.class);
-        jwtProperties = new JwtProperties();
         when(sourceManager.status()).thenReturn(dbStatus());
         when(configService.getString(anyString())).thenReturn(null);
         when(configService.getList(anyString())).thenReturn(List.of());
         when(configService.effectiveSource(anyString())).thenReturn("default");
-        when(jwtKeyProvider.keySet(any())).thenReturn(JwtKeySet.empty(List.of()));
+        when(jwtKeyProvider.keySet(any())).thenReturn(JwtKeySet.empty());
         service = new ConfigCenterService(configService, sourceManager, configItemDao, configCipher,
-                validator, audit, jwtKeyProvider, jwtProperties);
+                validator, audit, jwtKeyProvider);
     }
 
     @Test
-    @DisplayName("列表对敏感项掩码，JWT 密钥只读")
+    @DisplayName("列表对敏感项掩码，密钥集只读")
     void listMasksSensitiveValues() {
         when(configItemDao.listUsing()).thenReturn(List.of());
-        when(configService.getString("nway.jwt.secret")).thenReturn("plain-secret");
-        when(configService.effectiveSource("nway.jwt.secret")).thenReturn("env");
+        when(configService.getString("nway.jwt.key-set")).thenReturn("plain-key-set");
+        when(configService.effectiveSource("nway.jwt.key-set")).thenReturn("env");
 
         ConfigItemVo item = service.list().stream()
-                .filter(vo -> "nway.jwt.secret".equals(vo.configKey()))
+                .filter(vo -> "nway.jwt.key-set".equals(vo.configKey()))
                 .findFirst()
                 .orElseThrow();
 
@@ -83,9 +80,9 @@ class ConfigCenterServiceTest {
     }
 
     @Test
-    @DisplayName("JWT 密钥禁止保存")
-    void rejectsReadOnlyJwtSecret() {
-        assertThatThrownBy(() -> service.save(new ConfigSaveRequest("nway.jwt.secret", "x".repeat(40), null)))
+    @DisplayName("JWT 密钥集禁止保存")
+    void rejectsReadOnlyJwtKeySet() {
+        assertThatThrownBy(() -> service.save(new ConfigSaveRequest("nway.jwt.key-set", "{}", null)))
                 .isInstanceOf(NwaySystemException.class)
                 .hasMessageContaining("只读");
     }
@@ -133,7 +130,7 @@ class ConfigCenterServiceTest {
 
         assertThat(result.inserted()).isEqualTo(1);
         assertThat(result.updated()).isZero();
-        assertThat(result.skippedKeys()).contains("nway.jwt.secret", "nway.jwt.open-secret");
+        assertThat(result.skippedKeys()).contains("nway.jwt.key-set");
         ArgumentCaptor<SysConfigItem> captor = ArgumentCaptor.forClass(SysConfigItem.class);
         verify(configItemDao).insert(captor.capture());
         assertThat(captor.getValue().getConfigKey()).isEqualTo(key);
@@ -162,12 +159,11 @@ class ConfigCenterServiceTest {
 
         ConfigImportResult result = service.importEnv(true);
 
-        assertThat(result.skippedKeys()).contains("nway.jwt.secret", "nway.jwt.open-secret",
-                "nway.jwt.legacy-hs256-secrets", "nway.jwt.key-set");
+        assertThat(result.skippedKeys()).contains("nway.jwt.key-set");
     }
 
     @Test
-    @DisplayName("HS 切非对称时没有 ACTIVE 私钥拒绝保存")
+    @DisplayName("切换算法时没有对应 ACTIVE 私钥拒绝保存")
     void rejectsAsymmetricSwitchWithoutActiveKey() {
         String key = "nway.jwt.signing-alg";
         when(configItemDao.getByKey(key)).thenReturn(null);
@@ -179,7 +175,7 @@ class ConfigCenterServiceTest {
     }
 
     @Test
-    @DisplayName("HS 切非对称时存在 ACTIVE 私钥允许保存")
+    @DisplayName("切换算法时存在对应 ACTIVE 私钥允许保存")
     void allowsAsymmetricSwitchWithActiveKey() {
         String key = "nway.jwt.signing-alg";
         JwkUtils.GeneratedKey generated = JwkUtils.generate("RS256");

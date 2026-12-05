@@ -8,8 +8,7 @@ import java.util.List;
 /**
  * ENV 密钥源：从 {@code nway.jwt.key-set} 读取只读密钥集，未配置时返回空集。
  * <p>
- * 用于未接 DB 的本地开发/测试部署，或由环境变量注入非对称密钥的场景；
- * HMAC legacy 密钥仍由 {@link JwtKeyProvider} 从 {@code nway.jwt.legacy-hs256-secrets} 合并。
+ * 用于未接 DB 的本地开发/测试部署，或由环境变量注入非对称密钥的场景。
  * <p>
  * JSON 格式：
  * <pre>{@code

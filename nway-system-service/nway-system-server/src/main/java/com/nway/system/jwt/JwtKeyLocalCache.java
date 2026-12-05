@@ -125,7 +125,7 @@ public class JwtKeyLocalCache {
                 return null;
             }
             log.warn("使用 JWT 密钥本地缓存快照 scope={} version={} keys={}", scope, version, materials.size());
-            return new JwtKeySet(version, List.copyOf(materials), List.of());
+            return new JwtKeySet(version, List.copyOf(materials));
         } catch (Exception e) {
             log.warn("读取 JWT 密钥本地缓存失败 scope={}：{}", scope, e.getMessage());
             return null;

@@ -10,9 +10,9 @@ import java.time.Instant;
  * {@code toString()} 不输出私钥内容，避免日志/异常泄露。
  *
  * @param kid         RFC 7638 thumbprint
- * @param alg         RS256 / ES256 / HS256(legacy)
+ * @param alg         RS256 / ES256
  * @param status      密钥状态
- * @param privateKey  私钥（legacy HMAC 为空）
+ * @param privateKey  私钥
  * @param publicKey   公钥
  * @param publicJwk   公钥 JWK JSON
  * @param activateAt  激活时间

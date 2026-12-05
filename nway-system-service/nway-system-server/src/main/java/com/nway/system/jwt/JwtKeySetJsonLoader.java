@@ -24,7 +24,7 @@ final class JwtKeySetJsonLoader {
 
     static JwtKeySet load(String json, JwtKeyScope scope) {
         if (json == null || json.isBlank()) {
-            return JwtKeySet.empty(List.of());
+            return JwtKeySet.empty();
         }
         try {
             JsonNode root = MAPPER.readTree(json);
@@ -37,7 +37,7 @@ final class JwtKeySetJsonLoader {
                 }
                 keys.add(toMaterial(node));
             }
-            return new JwtKeySet(version, List.copyOf(keys), List.of());
+            return new JwtKeySet(version, List.copyOf(keys));
         } catch (Exception e) {
             throw new IllegalStateException("nway.jwt.key-set 解析失败：" + e.getMessage(), e);
         }

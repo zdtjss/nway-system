@@ -4,7 +4,6 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.JwtUtil;
-import com.nway.system.config.properties.JwtProperties;
 import io.jsonwebtoken.Claims;
 import io.jsonwebtoken.ExpiredJwtException;
 import io.jsonwebtoken.JwtBuilder;
@@ -14,9 +13,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 
-import javax.crypto.SecretKey;
-import javax.crypto.spec.SecretKeySpec;
-import java.nio.charset.StandardCharsets;
 import java.security.PrivateKey;
 import java.security.PublicKey;
 import java.util.Base64;
@@ -28,11 +24,10 @@ import java.util.UUID;
 /**
  * 用户/开放平台 Token 签发与验签。
  * <p>
- * 迁移期 {@code signing-alg=HS*} 使用 legacy HMAC 签发（不带 kid）；
- * 切换 {@code RS256/ES256} 后使用 ACTIVE 私钥签发并在 header 写入 kid。
- * 验签同时支持 legacy HMAC（HS256/384/512）与 JWKS 公钥（RS256/ES256）。
+ * 统一使用密钥库中的 ACTIVE 私钥签发（RS256/ES256），header 写入 kid；
+ * 验签按 kid 取公钥。HMAC JWT 已不再支持。
  * <p>
- * {@link JwtUtil} 保留给内部服务令牌与历史调用，新调用点统一走本服务。
+ * {@link JwtUtil} 保留给内部服务令牌与声明解析，新调用点统一走本服务。
  *
  * @author nway
  */
@@ -43,24 +38,21 @@ public class JwtTokenService {
     private static final long CLOCK_SKEW_SECONDS = 60L;
     private static final ObjectMapper MAPPER = new ObjectMapper();
 
-    private final JwtProperties jwtProperties;
     private final JwtKeyProvider keyProvider;
     private final JwtKeyVersionPublisher versionPublisher;
 
-    public JwtTokenService(JwtProperties jwtProperties, JwtKeyProvider keyProvider) {
-        this(jwtProperties, keyProvider, null);
+    public JwtTokenService(JwtKeyProvider keyProvider) {
+        this(keyProvider, null);
     }
 
     @org.springframework.beans.factory.annotation.Autowired
-    public JwtTokenService(JwtProperties jwtProperties, JwtKeyProvider keyProvider,
-                           JwtKeyVersionPublisher versionPublisher) {
-        this.jwtProperties = jwtProperties;
+    public JwtTokenService(JwtKeyProvider keyProvider, JwtKeyVersionPublisher versionPublisher) {
         this.keyProvider = keyProvider;
         this.versionPublisher = versionPublisher;
     }
 
     /**
-     * 签发用户 JWT（参数与 {@link JwtUtil#generateToken} 完整版一致）。
+     * 签发用户 JWT（RS256/ES256，header 携带 kid）。
      */
     public String generateUserToken(String employeeId, String tenantCode, String realName, String deptCode,
                                     boolean superAdmin, List<String> roles, long expireMillis,
@@ -94,7 +86,7 @@ public class JwtTokenService {
     }
 
     /**
-     * 签发开放平台应用 Token（参数与 {@link JwtUtil#generateOpenAppToken} 完整版一致）。
+     * 签发开放平台应用 Token（使用 OPEN scope 的 ACTIVE 密钥）。
      */
     public String generateOpenAppToken(String appCode, String tenantCode, List<String> grantedScopes,
                                        String dataScopeType, List<String> dataScopeDeptIds,
@@ -158,19 +150,6 @@ public class JwtTokenService {
         }
         String alg = header.path("alg").asText();
         String kid = header.path("kid").asText(null);
-        if (alg.startsWith("HS")) {
-            if (!jwtProperties.isLegacyHs256Enabled() && !jwtProperties.getSigningAlg().startsWith("HS")) {
-                log.debug("legacy HMAC 已关闭，拒绝 {} Token", alg);
-                return null;
-            }
-            java.util.List<String> legacySecrets = keyProvider.legacyHmacSecrets(scope);
-            for (String secret : legacySecrets == null ? java.util.List.<String>of() : legacySecrets) {
-                Claims claims = tryParseWithSecret(token, hmacKey(secret, alg), allowExpired);
-                if (claims != null) {
-                    return claims;
-                }
-            }            return null;
-        }
         if ("RS256".equals(alg) || "ES256".equals(alg)) {
             if (StringUtils.isBlank(kid)) {
                 log.warn("非对称 Token 缺少 kid，已拒绝");
@@ -192,21 +171,6 @@ public class JwtTokenService {
         return null;
     }
 
-    private Claims tryParseWithSecret(String token, SecretKey key, boolean allowExpired) {
-        try {
-            return Jwts.parser()
-                    .verifyWith(key)
-                    .clockSkewSeconds(CLOCK_SKEW_SECONDS)
-                    .build()
-                    .parseSignedClaims(token)
-                    .getPayload();
-        } catch (ExpiredJwtException e) {
-            return allowExpired ? e.getClaims() : null;
-        } catch (JwtException | IllegalArgumentException e) {
-            return null;
-        }
-    }
-
     private Claims tryParseWithKey(String token, PublicKey key, boolean allowExpired) {
         try {
             return Jwts.parser()
@@ -223,22 +187,16 @@ public class JwtTokenService {
     }
 
     private SigningMaterial signingMaterial(JwtKeyScope scope) {
-        String alg = jwtProperties.getSigningAlg();
-        if (alg.startsWith("HS")) {
-            String secret = scope == JwtKeyScope.OPEN
-                    ? jwtProperties.getEffectiveOpenSecret() : jwtProperties.getSecret();
-            if (StringUtils.isBlank(secret) || secret.length() < 32) {
-                throw new NwaySystemException("JWT HMAC 密钥未配置或长度不足 32 字符，禁止签发");
-            }
-            return new SigningMaterial(null, alg, null, hmacKey(secret, alg));
-        }
         // 签发前比对 Redis 版本键：其它实例已轮换时先有限等待重载，缩短旧密钥签发窗口
         ensureKeyFresh(scope);
         JwtKeyMaterial active = keyProvider.signingKey(scope);
         if (active == null || active.privateKey() == null) {
             throw new NwaySystemException("JWT 没有可用的 ACTIVE 签名密钥，禁止签发 scope=" + scope);
         }
-        return new SigningMaterial(active.kid(), active.alg(), active.privateKey(), null);
+        if (!"RS256".equals(active.alg()) && !"ES256".equals(active.alg())) {
+            throw new NwaySystemException("不支持的 JWT 签名算法：" + active.alg());
+        }
+        return new SigningMaterial(active.kid(), active.alg(), active.privateKey());
     }
 
     private static void sign(JwtBuilder builder, SigningMaterial material) {
@@ -246,9 +204,6 @@ public class JwtTokenService {
             builder.header().keyId(material.kid()).and();
         }
         switch (material.alg()) {
-            case "HS256" -> builder.signWith(material.secretKey(), Jwts.SIG.HS256);
-            case "HS384" -> builder.signWith(material.secretKey(), Jwts.SIG.HS384);
-            case "HS512" -> builder.signWith(material.secretKey(), Jwts.SIG.HS512);
             case "RS256" -> builder.signWith(material.privateKey(), Jwts.SIG.RS256);
             case "ES256" -> builder.signWith(material.privateKey(), Jwts.SIG.ES256);
             default -> throw new NwaySystemException("不支持的 JWT 签名算法：" + material.alg());
@@ -282,11 +237,6 @@ public class JwtTokenService {
         }
     }
 
-    private static SecretKey hmacKey(String secret, String alg) {
-        String macAlg = "HmacSHA" + alg.substring(2);
-        return new SecretKeySpec(secret.getBytes(StandardCharsets.UTF_8), macAlg);
-    }
-
     private static JsonNode readHeader(String encoded) {
         try {
             byte[] json = Base64.getUrlDecoder().decode(encoded);
@@ -297,8 +247,8 @@ public class JwtTokenService {
     }
 
     /**
-     * 签发密钥材料：HMAC 时 kid 为空，非对称时 kid 非空。
+     * 签发密钥材料：kid 非空，算法固定为 RS256/ES256。
      */
-    private record SigningMaterial(String kid, String alg, PrivateKey privateKey, SecretKey secretKey) {
+    private record SigningMaterial(String kid, String alg, PrivateKey privateKey) {
     }
 }

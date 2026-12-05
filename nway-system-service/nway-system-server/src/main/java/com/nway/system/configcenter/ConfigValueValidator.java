@@ -56,22 +56,6 @@ public class ConfigValueValidator {
     private void validateSpecific(ConfigKeyDefinition definition, String text) {
         String key = definition.key();
         switch (key) {
-            case "nway.jwt.secret" -> {
-                if (text.length() < 32) {
-                    throw new NwaySystemException("JWT 密钥长度不能小于 32 字符");
-                }
-                if (text.equals(configService.getString("nway.jwt.open-secret"))) {
-                    throw new NwaySystemException("用户 Token 密钥不能与开放平台密钥相同");
-                }
-            }
-            case "nway.jwt.open-secret" -> {
-                if (!text.isBlank() && text.length() < 32) {
-                    throw new NwaySystemException("开放平台密钥长度不能小于 32 字符");
-                }
-                if (!text.isBlank() && text.equals(configService.getString("nway.jwt.secret"))) {
-                    throw new NwaySystemException("开放平台密钥不能与用户 Token 密钥相同");
-                }
-            }
             case "nway.jwt.expire-millis" -> {
                 if (parseNumber(definition, text, Long.MIN_VALUE, Long.MAX_VALUE) <= 0) {
                     throw new NwaySystemException("Token 有效期必须大于 0");
@@ -79,16 +63,8 @@ public class ConfigValueValidator {
             }
             case "nway.jwt.refresh-threshold-millis" -> parseNumber(definition, text, 0, Long.MAX_VALUE);
             case "nway.jwt.signing-alg" -> {
-                if (!List.of("HS256", "HS384", "HS512", "RS256", "ES256").contains(text)) {
-                    throw new NwaySystemException("JWT 签发算法仅支持 HS256/HS384/HS512/RS256/ES256");
-                }
-            }
-            case "nway.jwt.legacy-hs256-secrets" -> {
-                List<String> secrets = splitList(text);
-                for (String secret : secrets) {
-                    if (secret.length() < 32) {
-                        throw new NwaySystemException("legacy JWT 密钥长度不能小于 32 字符");
-                    }
+                if (!List.of("RS256", "ES256").contains(text)) {
+                    throw new NwaySystemException("JWT 签发算法仅支持 RS256/ES256");
                 }
             }
             case "nway.jwt.rotation.grace-hours" -> parseNumber(definition, text, 1, 24 * 365L);

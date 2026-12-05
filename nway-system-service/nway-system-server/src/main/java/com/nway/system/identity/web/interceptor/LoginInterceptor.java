@@ -28,7 +28,7 @@ import java.util.stream.Collectors;
 /**
  * 登录拦截器（JWT 无状态验签）。
  * <p>
- * 从 Authorization Header 获取 JWT，本地 HMAC-SHA256 验签，不查 Redis。
+ * 从 Authorization Header 获取 JWT，本地按 kid 取公钥验签（RS256/ES256），不查 Redis。
  * 验签通过后解析 LoginUser 放入 ThreadLocal，再进行接口权限校验。
  *
  * @author nway
