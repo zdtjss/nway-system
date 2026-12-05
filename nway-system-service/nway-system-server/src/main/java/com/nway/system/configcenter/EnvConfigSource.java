@@ -3,54 +3,20 @@ package com.nway.system.configcenter;
 import org.springframework.boot.context.properties.bind.Bindable;
 import org.springframework.boot.context.properties.bind.Binder;
 import org.springframework.core.env.Environment;
-import org.springframework.stereotype.Component;
 
 import java.util.Arrays;
-import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 
 /**
- * ENV 配置源：按注册表 key 读取 Spring Environment。
+ * 环境变量读取工具：按注册表 key 读取 Spring Environment。
  * <p>
- * 只读源。列表类型的 YAML 列表通过 Binder 绑定，环境变量中的逗号分隔值同样兼容。
+ * 仅用于默认值展示与“从环境导入”，不作为可切换的配置源。
  *
  * @author nway
  */
-@Component
-public class EnvConfigSource implements ConfigSource {
+public final class EnvConfigSource {
 
-    private final Environment environment;
-
-    public EnvConfigSource(Environment environment) {
-        this.environment = environment;
-    }
-
-    @Override
-    public String type() {
-        return "env";
-    }
-
-    @Override
-    public String displayName() {
-        return "环境变量";
-    }
-
-    @Override
-    public Map<String, String> load() {
-        Map<String, String> values = new LinkedHashMap<>();
-        for (ConfigKeyDefinition definition : ConfigKeyRegistry.all()) {
-            String value = read(environment, definition);
-            if (value != null) {
-                values.put(definition.key(), value);
-            }
-        }
-        return values;
-    }
-
-    @Override
-    public boolean writable() {
-        return false;
+    private EnvConfigSource() {
     }
 
     /**

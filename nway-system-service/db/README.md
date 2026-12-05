@@ -16,7 +16,7 @@ db/
 ├── 07_file_center.sql                 # 文件中心
 ├── 08_open_platform.sql               # 开放平台
 ├── 09_audit_log.sql                   # 审计日志
-├── 12_config_center.sql               # 配置中心：运行期配置覆盖项 + 配置中心菜单
+├── 12_config_center.sql               # 配置中心：运行期配置覆盖项 + 配置基线 + 配置中心菜单
 ├── 13_jwt_key.sql                     # JWT 签名密钥：密钥实体 + 密钥集版本
 ├── 14_ai_platform.sql                 # 办公智能体：AI 接口 / 模型 / 提示词 / 会话 / 消息 + 菜单基线
 └── demo/                              # 可选演示数据（不参与必需初始化）
@@ -39,7 +39,7 @@ OA / BPM 集成演示脚本（OA 租户 + BPM 流程菜单）不属于本目录�
 | `07_file_center.sql` | 文件中心 | `sys_file` | 01 | 使用文件能力时必需 |
 | `08_open_platform.sql` | 开放平台 | `sys_open_app`、`sys_open_webhook`、`sys_open_api_log` | 01 | 使用开放平台时必需 |
 | `09_audit_log.sql` | 审计日志 | `sys_audit_log` | 01 | 必需（审计能力） |
-| `12_config_center.sql` | 配置中心 | `sys_config_item`、`sys_config_bootstrap`；配置中心菜单 | 01、02 | 必需（配置中心） |
+| `12_config_center.sql` | 配置中心 | `sys_config_item`、`sys_config_bootstrap`；配置中心菜单；application.yml 运行期配置基线（敏感凭据除外） | 01、02 | 必需（配置中心） |
 | `13_jwt_key.sql` | JWT 密钥 | `sys_jwt_key`、`sys_jwt_key_meta`；`sys_jwt_key` 资源/动作种子 | 01、02（资源/动作种子依赖 `sys_resource`/`sys_resource_action`） | 必需（JWT 密钥轮换） |
 | `14_ai_platform.sql` | 办公智能体 | `ai_interface`、`ai_model`、`ai_prompt`、`ai_conversation`、`ai_message`；AI 授权分组、办公智能体菜单、`ai_app_code` 字典 | 01、02、05 | 必需（办公智能体） |
 | `demo/01_organization_demo.sql` | 演示数据 | 集团总部 + 五大事业部 + 岗位种子数据 | 01、03 | 可选 |
@@ -87,6 +87,7 @@ Get-ChildItem db\*.sql | Sort-Object Name | ForEach-Object {
 - `02` 提供角色、菜单、资源与授权表，并写入管理员角色与平台导航。
 - `04` 写入默认管理员账号，并绑定 `02` 中创建的管理员角色。
 - `12`、`13` 依赖 `01` / `02`（`13` 的资源/动作种子需要 `sys_resource`/`sys_resource_action`）。
+- `12` 同时包含 application.yml 运行期配置基线（`sys_config_item`，敏感凭据除外）；重复执行不会覆盖配置中心页面已修改的值。
 - `14_ai_platform.sql` 依赖 `01` / `02` / `05`；`系统迁移/04_oa_bpm_integration_demo.sql` 依赖 `01` / `02`，在必需脚本之后执行。
 - 每个文件内部严格遵循「先 DDL、后 DML」；建表语句之间无外键依赖，因此各场景的表结构可单独执行。
 

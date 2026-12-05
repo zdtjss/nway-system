@@ -172,11 +172,9 @@ VALUES ('ai_perm_group_exec', 'ai_permission_group', 'execute', '调用', 'MEDIU
 ON DUPLICATE KEY UPDATE label = VALUES(label), risk_level = VALUES(risk_level);
 
 -- 办公智能体菜单
---   1) 目录：办公智能体
---   2) AI 对话：公共功能，资源归属 public_app
---   3) AI 接口配置：管理员能力，挂在「平台配置」下
+--   1) AI 对话：公共功能，资源归属 public_app
+--   2) AI 接口配置：管理员能力，挂在「平台配置」下
 INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, source, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
-('m_sys_ai',           '',                  '办公智能体',   '',                                'icon_dir',  'nway-system', NULL,           'DIR',  NULL, 5, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
 ('m_sys_ai_chat',      '',                  'AI 对话',      '/views/system/ai/chat',           'icon_page', 'public_app',  'ai_chat',      'PAGE', NULL, 1, 1, 'PLATFORM', 'public',  '001', '系统', NOW(), 0),
 ('m_sys_ai_interface', 'm_sys_grp_config',  'AI 接口配置',  '/views/system/ai/interfaceList',  'icon_page', 'nway-system', 'ai_interface', 'PAGE', NULL, 7, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0)
 ON DUPLICATE KEY UPDATE name = VALUES(name), url = VALUES(url), app_code = VALUES(app_code), resource_code = VALUES(resource_code), is_enabled = VALUES(is_enabled);

@@ -5,13 +5,13 @@ import java.util.Map;
 /**
  * 配置源 SPI。
  * <p>
- * 本批实现 DB / ENV；后续批次按同一接口接入 Apollo / Nacos，不改调用点。
+ * 当前实现 DB / Apollo / Nacos；ENV 仅用于读取默认值，不作为可切换配置源。
  *
  * @author nway
  */
 public interface ConfigSource {
 
-    /** 源类型：db / env / apollo / nacos */
+    /** 源类型：db / apollo / nacos */
     String type();
 
     /** 展示名称 */
@@ -20,7 +20,7 @@ public interface ConfigSource {
     /** 加载当前源的全部覆盖值（敏感值由实现负责解密） */
     Map<String, String> load();
 
-    /** 是否允许在管理页写入（ENV/Apollo/Nacos 只读） */
+    /** 是否允许在管理页写入（Apollo/Nacos 只读） */
     boolean writable();
 
     /**

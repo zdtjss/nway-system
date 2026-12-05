@@ -11,7 +11,7 @@ import java.util.Map;
  * DB 配置源：读取 {@code sys_config_item} 中生效中的覆盖值。
  * <p>
  * 只接受注册表内且允许运行期修改的 key；敏感值按 {@link ConfigCipher} 解密。
- * 表不存在或访问失败时由 {@link ConfigSourceManager} 回退 ENV，不阻断启动。
+ * 表不存在或访问失败时由 {@link ConfigSourceManager} 标记未加载并由轮询重试。
  *
  * @author nway
  */

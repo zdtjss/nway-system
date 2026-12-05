@@ -40,14 +40,14 @@ url:
     - '/.well-known/jwks.json'
     - '/.well-known/jwks-open.json'
 
+# 运行期业务参数已统一由配置中心维护（见 db/12_config_center.sql）；
+# 此处仅保留启动绑定项与敏感凭据的 ENV 入口。
 nway:
   config:
-    # 配置中心默认配置源：db（数据库覆盖，表缺失时回退 ENV）/ env（只读环境配置）
+    # 配置中心默认配置源：db（数据库覆盖）/ apollo / nacos（运行期可切换）
     source: ${NWAY_CONFIG_SOURCE:db}
     # 敏感配置 AES-GCM 主密钥；未配置时明文存储并告警，生产必须显式配置
     crypto-key: ${NWAY_CONFIG_CRYPTO_KEY:}
-    # DB 故障回退 ENV 后，轮询探测到 DB 恢复时自动切回（重启生效）
-    auto-recover: ${NWAY_CONFIG_AUTO_RECOVER:true}
     # Apollo 配置源（只读；连接参数启动绑定，修改需重启）
     apollo:
       meta: ${APOLLO_META:}
@@ -63,54 +63,23 @@ nway:
       username: ${NACOS_USERNAME:}
       password: ${NACOS_PASSWORD:}
   jwt:
-    # JWT 私钥加密主密钥（JWT 密钥轮换阶段使用）
+    # 密钥源与轮换（启动绑定）
     crypto-key: ${JWT_CRYPTO_KEY:}
-    # JWT 密钥来源：db / env / apollo / nacos（JWT 密钥轮换阶段使用）
     key-source: ${JWT_KEY_SOURCE:db}
     # env 密钥源的非对称密钥集（JSON，含私钥，可省略；格式见 EnvJwtKeySource）
     key-set: ${JWT_KEY_SET:}
-    # 签发算法：迁移期保持 HS256，关联系统支持 JWKS 后再切 RS256
-    signing-alg: ${JWT_SIGNING_ALG:HS256}
-    # 迁移期是否接受 legacy HMAC 旧 Token（HS256/HS384/HS512）
-    legacy-hs256-enabled: ${JWT_LEGACY_HS256_ENABLED:true}
-    # 迁移期旧 HMAC 密钥（逗号分隔，新到旧）
-    legacy-hs256-secrets: ${JWT_LEGACY_HS256_SECRETS:}
     # 启动时密钥源不可用是否允许本地缓存（本期：HS 签发继续，非对称签发拒绝启动）
     allow-local-cache: ${JWT_ALLOW_LOCAL_CACHE:false}
     # 本地缓存快照文件（仅 allow-local-cache=true 且配置 JWT_CRYPTO_KEY 时写入）
     local-cache-file: ${JWT_LOCAL_CACHE_FILE:./data/jwt-key-cache.json}
-    rotation:
-      grace-hours: ${JWT_ROTATION_GRACE_HOURS:26}
-      propagation-wait-seconds: ${JWT_ROTATION_PROPAGATION_WAIT_SECONDS:300}
-      auto-retire: ${JWT_ROTATION_AUTO_RETIRE:true}
-    jwks:
-      cache-seconds: ${JWT_JWKS_CACHE_SECONDS:300}
-      rate-limit-per-minute: ${JWT_JWKS_RATE_LIMIT_PER_MINUTE:600}
+    # 敏感凭据：仅 ENV 提供（配置中心只读展示）
     secret: ${JWT_SECRET:nway-system-jwt-secret-key-2026-please-change-in-production}
     open-secret: ${JWT_OPEN_SECRET:}  # 开放平台独立密钥，为空时降级使用 secret（非开发/测试环境禁止为空）
-    # 会话时长（可用环境变量调整）：有效期决定空闲多久需重新登录，有效期 × (最大续期次数 + 1) ≈ 会话总时长上限
-    expire-millis: ${JWT_EXPIRE_MILLIS:86400000}  # Token 有效期，默认 24 小时
-    refresh-threshold-millis: ${JWT_REFRESH_THRESHOLD_MILLIS:300000}  # 续期阈值，剩余不足 5 分钟可续期
-    max-refresh-count: ${JWT_MAX_REFRESH_COUNT:30}  # 单 Token 最大续期次数（24h × 30 ≈ 30 天会话上限）
-  # 外部身份认证（账号密码身份源，登录页无感知）：默认关闭
-  # 开启后 loginType=password 统一由外部系统校验，本地无账号时按配置补建影子账号并签发平台 JWT
+    legacy-hs256-secrets: ${JWT_LEGACY_HS256_SECRETS:}  # 迁移期旧 HMAC 密钥（逗号分隔，新到旧）
   login:
     external:
-      enabled: ${EXTERNAL_AUTH_ENABLED:true}
-      # 外部认证服务地址（含 context-path）
-      base-url: ${EXTERNAL_AUTH_BASE_URL:http://localhost:8085/eccp-portal2}
-      login-path: ${EXTERNAL_AUTH_LOGIN_PATH:/portal/user/login}
-      change-password-path: ${EXTERNAL_AUTH_CHANGE_PASSWORD_PATH:/portal/user/nwayChangePassword}
-      # 内部调用凭据（请求头 X-Nway-Token），与外部系统配置的同一密钥一致
+      # 内部调用凭据（敏感）：保留 ENV
       token: ${EXTERNAL_AUTH_TOKEN:X-Nway-Token}
-      # 外部用户落地到 nway 时的归属租户
-      tenant-code: ${EXTERNAL_AUTH_TENANT_CODE:OA}
-      # 外部认证通过但本地无账号时自动补建影子账号
-      auto-provision: ${EXTERNAL_AUTH_AUTO_PROVISION:true}
-      # 外部认证判定账号不存在时回退平台本地密码认证（保留平台管理员登录入口）
-      local-fallback: ${EXTERNAL_AUTH_LOCAL_FALLBACK:true}
-      connect-timeout-millis: ${EXTERNAL_AUTH_CONNECT_TIMEOUT:3000}
-      read-timeout-millis: ${EXTERNAL_AUTH_READ_TIMEOUT:30000}
   security:
     # 可信反向代理地址（精确 IP / CIDR / 前缀通配，逗号分隔）。
     # 仅填写真实入口代理/Ingress 的地址或精确网段，禁止填整个私网段；
@@ -121,36 +90,11 @@ nway:
   async:
     # 消息发送异步任务并发上限（背压）：超出后立即拒绝，避免堆积耗尽数据库连接池
     message-max-concurrent: ${MESSAGE_MAX_CONCURRENT:200}
-  tenant:
-    quota:
-      # 单租户内部接口 QPS 上限（进程内计数，≤0 表示不限制）；多实例部署时集群总配额≈实例数×该值
-      internal-qps: ${TENANT_INTERNAL_QPS:1000}
-  audit:
-    exclude-paths:
-      - /message/polling
-      - /login/refresh
-      - /open/token
-      # 配置中心写操作由 ConfigChangeAudit 记录 key/old/new，避免通用审计重复记录
-      - /configCenter
-  open:
-    # 开放平台配置（配置了 open-secret 时使用独立密钥签名，否则降级使用 jwt.secret）
   internal:
     service:
       # 平台内部服务接口（/internal/**）令牌密钥；为空时内部接口一律拒绝（fail-closed）
       secret: ${SYSTEM_INTERNAL_SERVICE_SECRET:}
-      allowed-issuers: ${SYSTEM_INTERNAL_SERVICE_ISSUERS:workflow}
-      audience: ${SYSTEM_INTERNAL_SERVICE_AUDIENCE:nway-system}
-      required-scope: "${SYSTEM_INTERNAL_SERVICE_SCOPE:msg:send}"
   file:
-    # 新上传使用的存储引擎：local / s3（读操作按 sys_file.storage_type 路由）
-    storage-type: ${FILE_STORAGE_TYPE:local}
-    # 业务校验上限，必须不大于 multipart 上限
-    max-size: ${FILE_MAX_BYTES:209715200}
-    allowed-extensions: >-
-      jpg,jpeg,png,gif,webp,bmp,
-      mp4,webm,ogg,
-      pdf,doc,docx,xls,xlsx,ppt,pptx,txt,csv,zip,rar,7z
-    ticket-ttl-seconds: ${FILE_TICKET_TTL:600}
     # 外部系统跨域直连时配置来源白名单（逗号分隔，支持通配）；留空表示不开放跨域
     cors-allowed-origins: ${FILE_CORS_ORIGINS:}
     local:
@@ -169,48 +113,10 @@ nway:
     workspace: ${AI_WORKSPACE:./data/ai-workspace}
     # AgentScope 会话状态在 Redis 中的键前缀
     redis-key-prefix: ${AI_REDIS_KEY_PREFIX:nway:ai:}
-    # 接口检索：规则召回置信度不足时，用大模型在已授权接口目录中做语义路由
-    search:
-      llm-routing-enabled: ${AI_SEARCH_LLM_ROUTING_ENABLED:true}
-      # 语义路由超时；超时或失败自动回退规则检索结果
-      llm-routing-timeout-ms: ${AI_SEARCH_LLM_ROUTING_TIMEOUT_MS:3000}
-      # 语义路由专用模型（按模型配置名称或 modelName 匹配）；为空时使用默认模型
-      routing-model: ${AI_SEARCH_ROUTING_MODEL:}
-    tools:
-      # 可选工具：按关键词查询字段候选值（接口字段配置 optionSource 时使用）
-      lookup-options-enabled: ${AI_LOOKUP_OPTIONS_ENABLED:false}
-      # 可选工具：按 fileId 按需解析并读取对话附件文本（关闭后对话无法读取文件内容）
-      read-file-enabled: ${AI_READ_FILE_ENABLED:true}
-      # 批量只读查询开关：关闭后回退到单次 query_interface
-      query-batch-enabled: ${AI_QUERY_BATCH_ENABLED:true}
-      # 单次批量查询最多接口数
-      query-batch-max-calls: ${AI_QUERY_BATCH_MAX_CALLS:5}
-      # 会话导出/已有结果导出开关
-      conversation-export-enabled: ${AI_CONVERSATION_EXPORT_ENABLED:true}
-    # 查询/分析/展示的体量阈值：由服务端实测判定，不交给模型估算
-    limits:
-      display-max-rows: ${AI_DISPLAY_MAX_ROWS:200}
-      display-max-chars: ${AI_DISPLAY_MAX_CHARS:200000}
-      analysis-max-chars: ${AI_ANALYSIS_MAX_CHARS:8000}
-      analysis-max-rows: ${AI_ANALYSIS_MAX_ROWS:100}
-      analysis-max-total: ${AI_ANALYSIS_MAX_TOTAL:200}
-      turn-analysis-max-chars: ${AI_TURN_ANALYSIS_MAX_CHARS:24000}
-    export:
-      # 大数据确定性导出：分页、上限与完整性对账
-      data-page-size: ${AI_EXPORT_PAGE_SIZE:200}
-      data-max-rows: ${AI_EXPORT_MAX_ROWS:200000}
-      data-max-pages: ${AI_EXPORT_MAX_PAGES:1000}
-      data-max-bytes: ${AI_EXPORT_MAX_BYTES:209715200}
-      docx-max-rows: ${AI_EXPORT_DOCX_MAX_ROWS:2000}
-      conversation-max-messages: ${AI_EXPORT_CONVERSATION_MAX_MESSAGES:2000}
-      conversation-max-chars: ${AI_EXPORT_CONVERSATION_MAX_CHARS:500000}
   message:
-    mail:
-      from: ${MAIL_FROM:}
     wxwork:
-      corpid: ${WXWORK_CORPID:}
+      # 企业微信敏感凭据：保留 ENV
       corpsecret: ${WXWORK_CORPSECRET:}
-      agentid: ${WXWORK_AGENTID:0}
 
 # Actuator 健康检查与监控端点
 # 默认只暴露 health 且不显示详情；需要 metrics 时通过 MANAGEMENT_EXPOSE 显式开启，
@@ -224,7 +130,3 @@ management:
     health:
       show-details: never
       show-components: never
-# 需要独立管理端口时在部署环境显式设置 management.server.port（或 MANAGEMENT_PORT）
-# management:
-#   server:
-#     port: 9081

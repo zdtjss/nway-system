@@ -24,7 +24,7 @@ import java.util.Set;
  * <p>
  * 负责启动引导、配置源切换、快照重载与一致性：
  * <ul>
- *   <li>DB 表不可用时回退 ENV，不阻断启动；</li>
+ *   <li>默认使用 DB 配置源，加载失败时标记未加载并由轮询重试，不回退其它配置源；</li>
  *   <li>DB 保存后由保存方 afterCommit 调用 {@link #reloadAndPublish()} 广播 hash；</li>
  *   <li>其它实例收到广播后比对 hash 重载，60 秒轮询兜底。</li>
  * </ul>
@@ -36,7 +36,6 @@ import java.util.Set;
 public class ConfigSourceManager {
 
     public static final String SOURCE_DB = "db";
-    public static final String SOURCE_ENV = "env";
 
     private final Map<String, ConfigSource> sources;
     private final Environment environment;
@@ -44,45 +43,25 @@ public class ConfigSourceManager {
     private final ConfigChangePublisher changePublisher;
     private final ConfigBootstrapDao bootstrapDao;
 
-    private volatile ConfigSnapshot snapshot = new ConfigSnapshot(Map.of(), "", SOURCE_ENV, Instant.now());
-    private volatile String activeType = SOURCE_ENV;
+    private volatile ConfigSnapshot snapshot = new ConfigSnapshot(Map.of(), "", SOURCE_DB, Instant.now());
+    private volatile String activeType = SOURCE_DB;
     private volatile Boolean dbAvailable;
     private volatile String warning;
-    private volatile boolean fallbackToEnv;
     private volatile boolean initialized;
     /** 是否成功加载过快照；false 表示初始化仅完成尝试，后续轮询继续重试 */
     private volatile boolean loaded;
     /** 运行期加载失败标记，恢复后清除对应告警 */
     private volatile boolean runtimeFailure;
 
-    public ConfigSourceManager(EnvConfigSource envConfigSource,
-                               DbConfigSource dbConfigSource,
-                               Environment environment,
-                               ApplicationEventPublisher eventPublisher,
-                               ConfigChangePublisher changePublisher,
-                               ConfigBootstrapDao bootstrapDao) {
-        this(sourceMap(List.of(envConfigSource, dbConfigSource)), environment, eventPublisher,
-                changePublisher, bootstrapDao);
-    }
-
     /**
-     * 生产构造器：按 {@link ConfigSource} SPI 自动收集 db/env/apollo/nacos。
+     * 按 {@link ConfigSource} SPI 自动收集 db/apollo/nacos。
      */
-    @org.springframework.beans.factory.annotation.Autowired
     public ConfigSourceManager(List<ConfigSource> sourceList,
                                Environment environment,
                                ApplicationEventPublisher eventPublisher,
                                ConfigChangePublisher changePublisher,
                                ConfigBootstrapDao bootstrapDao) {
-        this(sourceMap(sourceList), environment, eventPublisher, changePublisher, bootstrapDao);
-    }
-
-    private ConfigSourceManager(Map<String, ConfigSource> sources,
-                                Environment environment,
-                                ApplicationEventPublisher eventPublisher,
-                                ConfigChangePublisher changePublisher,
-                                ConfigBootstrapDao bootstrapDao) {
-        this.sources = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(sources));
+        this.sources = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(sourceMap(sourceList)));
         this.environment = environment;
         this.eventPublisher = eventPublisher;
         this.changePublisher = changePublisher;
@@ -90,7 +69,7 @@ public class ConfigSourceManager {
     }
 
     /**
-     * 固定 db/env 在前的顺序，保证状态页展示稳定。
+     * 固定 db 在前的顺序，保证状态页展示稳定。
      */
     private static Map<String, ConfigSource> sourceMap(List<ConfigSource> sourceList) {
         Map<String, ConfigSource> map = new LinkedHashMap<>();
@@ -99,10 +78,7 @@ public class ConfigSourceManager {
                     .filter(source -> SOURCE_DB.equals(source.type()))
                     .forEach(source -> map.put(source.type(), source));
             sourceList.stream()
-                    .filter(source -> SOURCE_ENV.equals(source.type()))
-                    .forEach(source -> map.put(source.type(), source));
-            sourceList.stream()
-                    .filter(source -> !SOURCE_DB.equals(source.type()) && !SOURCE_ENV.equals(source.type()))
+                    .filter(source -> !SOURCE_DB.equals(source.type()))
                     .forEach(source -> map.put(source.type(), source));
         }
         return map;
@@ -123,7 +99,7 @@ public class ConfigSourceManager {
     }
 
     /**
-     * 启动加载：失败时区分「已加载」与「仅尝试」，失败原因写入 warning 并由轮询重试。
+     * 启动加载：失败时标记未加载并写入告警，由轮询继续重试；不回退其它配置源。
      */
     private void loadInitial() {
         String persisted = persistedSource();
@@ -133,59 +109,22 @@ public class ConfigSourceManager {
             log.warn("配置项 nway.config.source 值非法，回退使用 db");
             configured = SOURCE_DB;
         }
-        if (SOURCE_DB.equals(configured)) {
-            try {
-                activeType = SOURCE_DB;
-                apply(load(sources.get(SOURCE_DB)), false);
-                dbAvailable = true;
-                warning = null;
-                fallbackToEnv = false;
-                runtimeFailure = false;
-                loaded = true;
-            } catch (Exception e) {
-                String message = "DB 配置源不可用，已回退 ENV：" + e.getMessage();
-                log.warn(message);
-                activeType = SOURCE_ENV;
+        activeType = configured;
+        try {
+            apply(load(currentSource()), false);
+            dbAvailable = SOURCE_DB.equals(configured) ? true : null;
+            warning = null;
+            runtimeFailure = false;
+            loaded = true;
+        } catch (Exception e) {
+            if (SOURCE_DB.equals(configured)) {
                 dbAvailable = false;
-                fallbackToEnv = true;
-                loaded = applyEnvFallback(message);
             }
-        } else {
-            // ENV/Apollo/Nacos：启动时直接加载所选源；不可用则回退 ENV，避免配置中心阻断启动
-            try {
-                activeType = configured;
-                apply(load(sources.get(configured)), false);
-                dbAvailable = null;
-                warning = null;
-                fallbackToEnv = false;
-                runtimeFailure = false;
-                loaded = true;
-            } catch (Exception e) {
-                String message = "配置源 " + configured + " 不可用，已回退 ENV：" + e.getMessage();
-                log.warn(message);
-                activeType = SOURCE_ENV;
-                dbAvailable = null;
-                fallbackToEnv = false;
-                loaded = applyEnvFallback(message);
-            }
+            warning = "配置源 " + configured + " 加载失败，等待轮询重试：" + e.getMessage();
+            loaded = false;
+            log.warn(warning);
         }
         log.info("配置中心初始化完成 source={} hash={} loaded={}", activeType, snapshot.hash(), loaded);
-    }
-
-    /**
-     * ENV 兜底加载；ENV 也失败时保留空快照并写入告警，等待下一次轮询重试。
-     */
-    private boolean applyEnvFallback(String cause) {
-        try {
-            apply(load(sources.get(SOURCE_ENV)), false);
-            warning = cause;
-            runtimeFailure = false;
-            return true;
-        } catch (Exception envError) {
-            warning = cause + "；ENV 回退加载失败：" + envError.getMessage();
-            log.error("配置中心初始化失败：{}", warning);
-            return false;
-        }
     }
 
     public ConfigSnapshot snapshot() {
@@ -258,11 +197,7 @@ public class ConfigSourceManager {
             return;
         }
         try {
-            if (fallbackToEnv) {
-                probeDbRecovery();
-            } else {
-                reloadIfChanged();
-            }
+            reloadIfChanged();
         } catch (Exception e) {
             markLoadFailure(e);
         }
@@ -289,7 +224,7 @@ public class ConfigSourceManager {
     }
 
     /**
-     * 运行期加载失败：保留最后快照（不回退 ENV），DB 源标记不可用并写入告警。
+     * 运行期加载失败：保留最后快照，DB 源标记不可用并写入告警。
      */
     private void markLoadFailure(Exception e) {
         runtimeFailure = true;
@@ -329,7 +264,6 @@ public class ConfigSourceManager {
                         dbAvailable = true;
                     }
                     warning = null;
-                    fallbackToEnv = false;
                     runtimeFailure = false;
                     loaded = true;
                     apply(next, false);
@@ -353,7 +287,7 @@ public class ConfigSourceManager {
     /**
      * 切换配置源。
      * <p>
-     * db/env 可即时切换；apollo/nacos 需在启动时已完成连接参数绑定，
+     * db/apollo/nacos 可即时切换；apollo/nacos 需在启动时已完成连接参数绑定，
      * 未配置或不可达时返回 409 并提示补齐参数后重启。
      */
     public synchronized ConfigSourceStatus switchSource(String type) {
@@ -384,7 +318,6 @@ public class ConfigSourceManager {
             dbAvailable = true;
         }
         warning = null;
-        fallbackToEnv = false;
         runtimeFailure = false;
         loaded = true;
         apply(next, false);
@@ -424,37 +357,8 @@ public class ConfigSourceManager {
         }
     }
 
-    /**
-     * DB 回退 ENV 后探测恢复：默认自动切回并广播，可配置关闭。
-     */
-    private void probeDbRecovery() {
-        try {
-            ConfigSnapshot db = load(sources.get(SOURCE_DB));
-            dbAvailable = true;
-            loaded = true;
-            runtimeFailure = false;
-            boolean autoRecover = Boolean.parseBoolean(
-                    environment.getProperty("nway.config.auto-recover", "true"));
-            if (autoRecover) {
-                activeType = SOURCE_DB;
-                fallbackToEnv = false;
-                warning = null;
-                apply(db, false);
-                persistSource(SOURCE_DB);
-                changePublisher.publish(SOURCE_DB, db.hash());
-                log.info("DB 配置源已恢复，自动切回 db 并广播 hash={}", db.hash());
-            } else {
-                fallbackToEnv = false;
-                warning = "DB 配置源已恢复，可手动切换到 db";
-                log.info(warning);
-            }
-        } catch (Exception e) {
-            dbAvailable = false;
-        }
-    }
-
     private ConfigSource currentSource() {
-        return sources.getOrDefault(activeType, sources.get(SOURCE_ENV));
+        return sources.getOrDefault(activeType, sources.get(SOURCE_DB));
     }
 
     private boolean available(ConfigSource source) {

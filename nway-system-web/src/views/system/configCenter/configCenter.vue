@@ -32,7 +32,7 @@
                 <span>快照 hash：{{ shortHash(status.hash) }}</span>
             </div>
             <el-alert v-if="status.warning" :title="status.warning" type="warning" show-icon :closable="false" style="margin-top: 10px" />
-            <el-alert v-if="!canWrite" title="当前为环境变量配置源或当前账号非超级管理员，配置只读。" type="info" show-icon :closable="false" style="margin-top: 10px" />
+            <el-alert v-if="!canWrite" title="当前配置源非数据库或当前账号非超级管理员，配置只读。" type="info" show-icon :closable="false" style="margin-top: 10px" />
         </el-card>
 
         <el-card shadow="never" class="status-card" style="margin-top: 10px">
@@ -60,7 +60,7 @@
                 <el-table-column prop="alg" label="算法" width="90" />
                 <el-table-column label="状态" width="110">
                     <template #default="{ row }">
-                        <el-tag size="small" :type="jwtStatusTag(row.status)">{{ row.status }}</el-tag>
+                        <el-tag size="small" :type="jwtStatusTag(row.status)">{{ jwtStatusLabel(row.status) }}</el-tag>
                     </template>
                 </el-table-column>
                 <el-table-column prop="activateAt" label="激活时间" width="170" />
@@ -99,7 +99,7 @@
                 </template>
             </el-table-column>
             <el-table-column label="类型" width="90">
-                <template #default="{ row }">{{ row.valueType }}</template>
+                <template #default="{ row }">{{ valueTypeLabel(row.valueType) }}</template>
             </el-table-column>
             <el-table-column label="状态" width="110">
                 <template #default="{ row }">
@@ -274,6 +274,15 @@ function jwtStatusTag(status) {
         PREVIOUS: 'info',
         RETIRED: 'danger'
     }[status] || 'info'
+}
+
+function jwtStatusLabel(status) {
+    return {
+        ACTIVE: '生效中',
+        PREPARED: '待激活',
+        PREVIOUS: '旧版保留',
+        RETIRED: '已退役'
+    }[status] || status || '-'
 }
 
 function afterJwtAction(res, message) {
@@ -488,6 +497,16 @@ function sourceLabel(source) {
         nacos: 'Nacos',
         default: '默认值'
     }[source] || source || '-'
+}
+
+function valueTypeLabel(valueType) {
+    return {
+        STRING: '字符串',
+        INT: '整数',
+        LONG: '长整数',
+        BOOLEAN: '布尔',
+        LIST: '列表'
+    }[valueType] || valueType || '-'
 }
 
 function sourceTagType(source) {

@@ -42,13 +42,4 @@ class ConfigKeyRegistryTest {
         assertThat(ConfigKeyRegistry.get("nway.audit.exclude-paths").defaultValue())
                 .contains("/configCenter");
     }
-
-    @Test
-    @DisplayName("DB 恢复自动切回开关已注册")
-    void autoRecoverRegistered() {
-        ConfigKeyDefinition definition = ConfigKeyRegistry.get("nway.config.auto-recover");
-        assertThat(definition).isNotNull();
-        assertThat(definition.editable()).isFalse();
-        assertThat(definition.defaultValue()).isEqualTo("true");
-    }
 }

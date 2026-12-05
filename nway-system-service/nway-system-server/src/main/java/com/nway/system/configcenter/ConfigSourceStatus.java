@@ -11,7 +11,7 @@ import java.util.List;
  * @param hash        当前快照 hash
  * @param loadedAt    最近加载时间
  * @param dbAvailable DB 源是否可用；null 表示尚未检测
- * @param warning     回退/异常提示
+ * @param warning     异常提示
  * @param loaded      是否已成功加载过配置快照（false 表示仅尝试过，可重试）
  * @param sources     已注册配置源
  * @author nway

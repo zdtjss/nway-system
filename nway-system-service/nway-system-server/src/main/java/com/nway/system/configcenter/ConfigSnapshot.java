@@ -11,7 +11,7 @@ import java.util.Set;
  *
  * @param values   覆盖值（敏感项已解密）
  * @param hash     内容哈希
- * @param source   配置源类型：db / env
+ * @param source   配置源类型：db / apollo / nacos
  * @param loadedAt 加载时间
  * @author nway
  */
