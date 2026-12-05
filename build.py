@@ -7,7 +7,8 @@
   - 非全量构建：跳过数据库重建，仅打包并构建镜像（可选择是否重启容器）。
 
 容器通过 Nginx 同时提供 HTTP 80（/health 与 HTTPS 跳转）和 HTTPS 443；
-HTTPS 使用 certs/nway.top.crt|key（自签 10 年，CN/SAN=nway.top），构建前必须存在。
+HTTPS 使用 certs/nway.top.crt|key（自签 10 年，CN/SAN=nway.top），
+缺失时会自动生成（优先宿主机 openssl，未安装时回退到 docker），证书不入库。
 
 重启容器后通过容器内 Actuator 健康检查（/nway-system/actuator/health）确认启动成功；
 3 分钟内未通过则报错退出，容器保留不清理，便于执行 docker logs 查看完整日志。
@@ -59,7 +60,7 @@ HTTP_CONTAINER_PORT = 80
 HTTPS_HOST_PORT = 443
 HTTPS_CONTAINER_PORT = 443
 
-# HTTPS 证书：自签 10 年，CN/SAN=nway.top；缺失时构建直接失败
+# HTTPS 证书：演示环境由构建脚本生成（自签 10 年，CN/SAN=nway.top），certs/ 不入库
 CERT_DIR = ROOT / "certs"
 CERT_FILE = CERT_DIR / "nway.top.crt"
 CERT_KEY_FILE = CERT_DIR / "nway.top.key"
@@ -232,10 +233,30 @@ def build_frontend() -> None:
     run([npm, "run", "build"], WEB_DIR)
 
 
-def check_certs() -> None:
-    if not CERT_FILE.is_file() or not CERT_KEY_FILE.is_file():
-        sys.exit("[build] 缺少 HTTPS 证书：{} / {}（CN/SAN=nway.top，请先放入 certs 目录）".format(
-            CERT_FILE, CERT_KEY_FILE))
+def ensure_certs() -> None:
+    """确保存在演示用自签证书：缺失时自动生成，已存在则复用。
+
+    优先使用宿主机 openssl；未安装时回退到 docker（alpine/openssl）执行，
+    生成的证书在 certs/ 目录下，不纳入版本管理。
+    """
+    if CERT_FILE.is_file() and CERT_KEY_FILE.is_file():
+        log("复用已有自签证书：{}".format(CERT_DIR))
+        return
+
+    CERT_DIR.mkdir(parents=True, exist_ok=True)
+    common = ["req", "-x509", "-newkey", "rsa:2048", "-sha256", "-nodes",
+              "-days", "3650", "-subj", "/CN=nway.top",
+              "-addext", "subjectAltName=DNS:nway.top"]
+    openssl = shutil.which("openssl")
+    if openssl:
+        run([openssl] + common +
+            ["-keyout", str(CERT_KEY_FILE), "-out", str(CERT_FILE)], ROOT)
+    else:
+        docker = find_tool("docker")
+        run([docker, "run", "--rm", "-v", "{}:/certs".format(CERT_DIR),
+             "alpine/openssl"] + common +
+            ["-keyout", "/certs/nway.top.key", "-out", "/certs/nway.top.crt"], ROOT)
+    log("已生成演示用自签证书（10 年，CN/SAN=nway.top）：{}".format(CERT_DIR))
 
 
 def build_image(image: str, no_cache: bool) -> None:
@@ -348,7 +369,7 @@ def main() -> None:
     if args.skip_backend and args.local_config:
         parser.error("--local-config 需要执行后端打包，不能与 --skip-backend 同时使用")
 
-    check_certs()
+    ensure_certs()
 
     local_config = args.local_config.resolve() if args.local_config else None
     if local_config is None and AUTO_DOCKER_CONFIG.is_file():

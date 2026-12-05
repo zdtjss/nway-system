@@ -6,7 +6,7 @@
 #   1. 前后端产物均在宿主机打包完成后 COPY 进镜像，镜像内不执行 mvn / npm 构建；
 #   2. Nginx 通过 Ubuntu APT 源安装；
 #   3. 运行时对外暴露 Nginx 的 80/443：80 仅保留 /health 并跳转 HTTPS，443 为正式入口；
-#   4. HTTPS 证书来自 certs/nway.top.crt|key（自签 10 年，CN/SAN=nway.top）；
+#   4. HTTPS 证书由 build.py 在 docker build 前自动生成到 certs/（自签 10 年，CN/SAN=nway.top）；
 #      生产建议通过卷挂载 /app/certs 替换为 CA 签发证书，不要把私钥提交到代码库；
 #   5. 后端固定以 docker profile 启动，仅在容器内 127.0.0.1:9081 监听。
 #
@@ -60,7 +60,8 @@ WORKDIR /app
 COPY nway-system-service/nway-system-server/target/nway-system-server-1.0.0.jar /app/nway-system-server.jar
 COPY nway-system-web/dist /app/web
 
-# HTTPS 证书：自签 10 年，CN/SAN=nway.top；生产可用同路径卷挂载覆盖
+# HTTPS 证书：由 build.py 在 docker build 前自动生成（自签 10 年，CN/SAN=nway.top），
+# 直接执行 docker build 前需先运行 build.py（或自行生成 certs/nway.top.crt|key）
 COPY certs /app/certs
 
 # 文件中心、后端日志与 AI 工作目录（可作为卷挂载持久化）
