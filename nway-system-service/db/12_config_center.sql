@@ -95,7 +95,7 @@ VALUES
    '调小后存量会话下次续期会被拒绝', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
 
   -- ==================== 外部身份认证（运行期） ====================
-  ('cfg_login_enabled', 'nway.login.external.enabled', 'true', 'BOOLEAN', 'login', '启用外部身份认证',
+  ('cfg_login_enabled', 'nway.login.external.enabled', 'false', 'BOOLEAN', 'login', '启用外部身份认证',
    '关闭后使用平台本地密码认证', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
   ('cfg_login_base_url', 'nway.login.external.base-url', 'http://localhost:8085/eccp-portal2', 'STRING', 'login',
    '外部认证服务地址', '含 context-path', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
