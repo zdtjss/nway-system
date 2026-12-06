@@ -129,3 +129,8 @@ management:
     health:
       show-details: never
       show-components: never
+  health:
+    mail:
+      # 邮件为可选渠道：未配置 SMTP（spring.mail.host 为空）时不应探测外部邮件服务器，
+      # 否则 /actuator/health 聚合状态为 DOWN（503），导致构建脚本与编排探针误判启动失败
+      enabled: false
