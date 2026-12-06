@@ -2,7 +2,7 @@
 
 > 版本：v1.0  
 > 日期：2026-12-04  
-> 适用：nway-workflow、nway-app-oa、eccp-bff-service，以及后续接入的 wform / ECCP 其他服务
+> 适用：nway-workflow、nway-app-oa以及后续接入的其他服务
 
 ## 1. 公钥端点
 
@@ -66,7 +66,6 @@
 | --- | --- |
 | nway-workflow | `jwks-url`、`jwks-cache-seconds`、`jwks-min-refresh-seconds` |
 | nway-app-oa | `jwks-url`、`jwks-cache-seconds`、`jwks-min-refresh-seconds` |
-| eccp-bff | `jwks-url`、`jwks-cache-seconds`、`jwks-min-refresh-seconds` |
 
 接入步骤：
 

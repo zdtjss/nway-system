@@ -1104,6 +1104,7 @@ nway-system/
 | `AI_WORKSPACE` | Agent 工作目录，多实例部署时需挂共享卷或独立目录 |
 | `AI_SEARCH_LLM_ROUTING_ENABLED` | 是否启用大模型语义路由，默认 `true` |
 | `AI_READ_FILE_ENABLED` | 是否允许智能体读取对话附件，默认 `true` |
+| `NWAY_CONFIG_CRYPTO_KEY` | 配置中心敏感配置值的 AES-GCM 主密钥；非开发环境未配置时拒绝保存敏感配置，已有密文也无法解密；多实例必须一致 |
 | `TRUSTED_PROXIES` | 可信反向代理地址，命中才采信 `X-Forwarded-For` |
 
 ### 关键配置项
@@ -1112,6 +1113,7 @@ nway-system/
 | --- | --- | --- |
 | `server.port` | `8081`（local：`9081`） | 服务端口 |
 | `server.servlet.context-path` | `/nway-system` | 所有接口统一前缀 |
+| `nway.config.crypto-key` | 空（`NWAY_CONFIG_CRYPTO_KEY`） | 配置中心敏感配置加密主密钥；开发 / 测试未配置时明文存储并告警，非开发环境拒绝保存敏感配置 |
 | `nway.tenant.quota.internal-qps` | `1000` | 单租户内部接口 QPS 上限，`<=0` 不限制 |
 | `nway.file.max-size` | `209715200` | 文件业务上限（200 MB） |
 | `nway.file.ticket-ttl-seconds` | `600` | 下载 / 预览票据有效期 |
@@ -1124,6 +1126,8 @@ nway-system/
 | `TRUSTED_PROXIES` | `127.0.0.0/8,::1` | 可信反向代理地址；必须按真实入口代理/Ingress 配置，禁止填整个私网段 |
 
 > **生产部署必改**：`admin` 初始密码、`JWT_CRYPTO_KEY`、`AI_CRYPTO_KEY`、数据库与 Redis 密码。JWT 签名密钥在首次启动时自动生成并加密入库，也可先 `prepare/activate` 后再发布。生产环境建议设置 `EXTERNAL_AUTH_LOCAL_FALLBACK=false`，关闭外部认证失败后的本地密码回退。
+>
+> **配置中心敏感配置**：使用配置中心保存敏感配置（如 `nway.login.external.token`、`nway.message.wxwork.corpsecret`）时，必须配置 `NWAY_CONFIG_CRYPTO_KEY`；否则非开发环境保存会被拒绝，已有密文也无法解密。
 >
 > **Actuator 暴露检查**：网关 / Ingress 必须禁止转发 `/actuator/**`；如必须暴露指标，使用独立管理端口并配置 `ACTUATOR_TOKEN`，不要直接暴露在业务端口。
 

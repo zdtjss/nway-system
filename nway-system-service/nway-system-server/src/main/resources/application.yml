@@ -7,6 +7,7 @@ spring:
   application:
     name: nway-system
   profiles:
+    # 本地 IDE / jar 启动默认走 local；容器镜像通过 SPRING_PROFILES_ACTIVE=docker 显式覆盖
     active: local
   lifecycle:
     timeout-per-shutdown-phase: 60s
@@ -46,7 +47,7 @@ nway:
   config:
     # 配置中心默认配置源：db（数据库覆盖）/ apollo / nacos（运行期可切换）
     source: ${NWAY_CONFIG_SOURCE:db}
-    # 敏感配置 AES-GCM 主密钥；未配置时明文存储并告警，生产必须显式配置
+    # 敏感配置 AES-GCM 主密钥；开发/测试未配置时明文存储并告警，非开发环境拒绝保存敏感配置（fail-closed）
     crypto-key: ${NWAY_CONFIG_CRYPTO_KEY:}
     # Apollo 配置源（只读；连接参数启动绑定，修改需重启）
     apollo:

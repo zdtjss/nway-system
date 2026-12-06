@@ -58,6 +58,11 @@ CONTAINER_NAME = "nway-system"
 HTTPS_HOST_PORT = 443
 HTTPS_CONTAINER_PORT = 443
 
+# JWT 私钥加密主密钥（AES-GCM，任意长度，内部 SHA-256 派生）。
+# 必须在首次 docker 启动前固定：库中已生成的 JWT 私钥用它加密，修改后旧私钥将无法解密。
+# 多实例部署必须一致；生产环境请用 k8s Secret 或 -e 覆盖，不要沿用这里的演示值。
+JWT_CRYPTO_KEY = os.environ.get("JWT_CRYPTO_KEY", "06MQG3AZ9traINk//IQA+TRu/6aVqHJwzarAY4VzjH4=")
+
 # HTTPS 证书：演示环境由构建脚本生成（自签 10 年，CN/SAN=nway.top），certs/ 不入库
 CERT_DIR = ROOT / "certs"
 CERT_FILE = CERT_DIR / "nway.top.crt"
@@ -315,7 +320,8 @@ def restart_container(image: str) -> None:
     log("启动容器：{}（HTTPS {}->{}）".format(
         CONTAINER_NAME, HTTPS_HOST_PORT, HTTPS_CONTAINER_PORT))
     run([docker, "run", "-d", "--name", CONTAINER_NAME, "--restart", "unless-stopped",
-         "-p", "{}:{}".format(HTTPS_HOST_PORT, HTTPS_CONTAINER_PORT), image], ROOT)
+         "-p", "{}:{}".format(HTTPS_HOST_PORT, HTTPS_CONTAINER_PORT),
+         "-e", "JWT_CRYPTO_KEY=" + JWT_CRYPTO_KEY, image], ROOT)
 
     status = subprocess.run(
         [docker, "inspect", "-f", "{{.State.Status}}", CONTAINER_NAME],

@@ -44,7 +44,7 @@ public class JwtKeyCrypto {
         if (configuredKey == null || configuredKey.isBlank()) {
             this.key = null;
             if (strict) {
-                log.error("JWT 私钥加密主密钥（JWT_CRYPTO_KEY）未配置，非开发环境将拒绝密钥轮换");
+                log.error("JWT 私钥加密主密钥（JWT_CRYPTO_KEY）未配置：非开发环境无法解密已有私钥、也无法生成新私钥，将导致启动失败或无法签发 Token（密钥轮换不可用）");
             } else {
                 log.warn("JWT 私钥加密主密钥（JWT_CRYPTO_KEY）未配置，开发环境私钥将以明文存储");
             }
