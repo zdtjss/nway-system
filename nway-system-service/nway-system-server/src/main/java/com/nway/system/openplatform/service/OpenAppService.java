@@ -51,7 +51,7 @@ public class OpenAppService {
             "tenant:read", "tenant:write", "dict:read", "dict:write",
             "menu:read", "menu:write", "msg:read", "msg:write", "msg:send",
             "dp:check", "file:read", "file:write", "app:read", "app:write",
-            "webhook:read", "webhook:write", "lowcode:read", "lowcode:write",
+            "webhook:read", "webhook:write",
             "permission:read", "permission:self");
 
     @Autowired

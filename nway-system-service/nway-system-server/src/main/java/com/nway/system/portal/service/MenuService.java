@@ -101,9 +101,9 @@ public class MenuService {
             }
             menuDao.insert(menu);
         } else {
-            // 编辑：source 为系统维护字段（PLATFORM/APP/LOWCODE），以库中原值为准。
-            // 若被改写为 PLATFORM，低代码同步（source=LOWCODE 过滤）与子应用自注册
-            // （deleteByAppAndSource 按 source 删除）都将查不到原记录，导致重复插入菜单
+            // 编辑：source 为系统维护字段（PLATFORM/APP），以库中原值为准。
+            // 若被改写为 PLATFORM，子应用自注册（deleteByAppAndSource 按 source 删除）
+            // 将查不到原记录，导致重复插入菜单
             Menu existing = menuDao.getById(menu.getId());
             if (existing != null) {
                 menu.setSource(existing.getSource());
@@ -173,11 +173,10 @@ public class MenuService {
         List<Menu> menus = new ArrayList<>(menuDao.queryByAppInTenants(appCode,
                 List.of(targetTenantCode, TenantUtil.PUBLIC_TENANT_CODE)));
         // 资源归属租户（default/public）的平台菜单对所有租户可授权，必须出现在候选集里，
-        // 否则租户管理员无法为自有角色配置平台功能权限。低代码页面菜单记的是「页面租户」，
-        // 只在页面所属租户内可见，不进入其他租户的候选。
+        // 否则租户管理员无法为自有角色配置平台功能权限。
         Set<String> ids = menus.stream().map(Menu::getId).collect(Collectors.toSet());
         for (Menu menu : sharedMenus(appCode)) {
-            if (menu.isResourceOwnerTenant() && ids.add(menu.getId())) {
+            if (ids.add(menu.getId())) {
                 menus.add(menu);
             }
         }
@@ -313,14 +312,13 @@ public class MenuService {
      * 加载当前用户可导航的菜单：本租户（行级隔离自动并入 public 读共享）+ 资源归属租户的共享菜单。
      * <p>
      * 平台内置资源归 default、共享应用资源归 public，对所有租户只读可见；这是
-     * {@code sys_menu.tenant_code} 的既定语义（迁移 30），也是新租户“开箱即有平台导航”的基础。
-     * 低代码页面菜单（source=LOWCODE）记的是「页面租户」，只在页面所属租户内可见。
+     * {@code sys_menu.tenant_code} 的既定语义，也是新租户“开箱即有平台导航”的基础。
      */
     private List<Menu> loadNavigableMenus() {
         List<Menu> menus = new ArrayList<>(menuDao.queryAllEnabled());
         Set<String> ids = menus.stream().map(Menu::getId).collect(Collectors.toSet());
         for (Menu menu : sharedMenus(null)) {
-            if (menu.isResourceOwnerTenant() && ids.add(menu.getId())) {
+            if (ids.add(menu.getId())) {
                 menus.add(menu);
             }
         }

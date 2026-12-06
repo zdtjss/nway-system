@@ -68,10 +68,9 @@ CREATE TABLE sys_menu (
     action VARCHAR(50) COMMENT '操作标识（BTN类型必填）',
     sequence TINYINT UNSIGNED DEFAULT 0 COMMENT '排序',
     is_enabled BIT DEFAULT b'1' COMMENT '是否启用',
-    source VARCHAR(10) DEFAULT 'PLATFORM' COMMENT '来源：PLATFORM/APP/LOWCODE',
-    external_id VARCHAR(64) COMMENT '外部唯一标识（低代码菜单同步幂等键，仅 source=LOWCODE 使用）',
+    source VARCHAR(10) DEFAULT 'PLATFORM' COMMENT '来源：PLATFORM/APP',
     visible BIT DEFAULT b'1' COMMENT '是否在导航中显示（0=隐藏页面：可路由可授权但不进菜单）',
-    tenant_code VARCHAR(20) COMMENT '菜单归属租户，语义随 source 分叉：LOWCODE=页面租户（页面与数据同租户）；PLATFORM/APP=资源归属租户（default/public，对所有租户只读可见）',
+    tenant_code VARCHAR(20) COMMENT '菜单归属租户（资源归属租户）：平台内置资源归 default、共享应用资源归 public，对所有租户只读可见',
     creator_id VARCHAR(10),
     creator_name VARCHAR(10),
     modifier_id VARCHAR(10),
@@ -83,8 +82,6 @@ CREATE TABLE sys_menu (
 
 CREATE INDEX idx_menu_app_resource ON sys_menu(app_code, resource_code);
 CREATE INDEX idx_menu_parent ON sys_menu(parent_id);
--- 低代码菜单同步幂等键：同一应用内 external_id 唯一（NULL 不参与唯一约束）
-CREATE UNIQUE INDEX uidx_menu_app_external ON sys_menu(app_code, external_id);
 
 -- 常用菜单收藏
 CREATE TABLE sys_favorite_menu (
@@ -119,7 +116,7 @@ CREATE TABLE sys_resource (
   tenant_scope VARCHAR(20) NOT NULL DEFAULT 'PLATFORM' COMMENT 'PLATFORM/SHARED/TENANT',
   owner_tenant_code VARCHAR(20) COMMENT '资源归属租户（策略写入作用的租户）',
   status VARCHAR(20) NOT NULL DEFAULT 'ACTIVE' COMMENT 'ACTIVE/DEPRECATED',
-  source VARCHAR(20) COMMENT '来源：CODE/PLATFORM/APP/LOWCODE',
+  source VARCHAR(20) COMMENT '来源：CODE/PLATFORM/APP',
   manifest_hash VARCHAR(64) COMMENT '最近一次 manifest 校验哈希',
   sort INT DEFAULT 0 COMMENT '排序',
   creator_id VARCHAR(10) COMMENT '创建人id（启动同步使用 codesync，长度不可超过 10）',
@@ -348,3 +345,6 @@ WHERE (r.app_code = 'nway-system' AND r.resource_code = 'role'
            AND a.action IN ('approve', 'grant'))
    OR (r.app_code = 'nway-system' AND r.resource_code = 'menu' AND a.action = 'scope')
    OR (r.app_code = 'nway-system' AND r.resource_code = 'ai_chat' AND a.action = 'read_any');
+
+insert into sys_favorite_menu (id,user_id,menu_id,fav_type,seq) 
+  values ('1161048221770817538','admin','m_sys_ai_chat','index',NULL);

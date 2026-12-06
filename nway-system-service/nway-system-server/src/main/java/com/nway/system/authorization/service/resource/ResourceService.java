@@ -63,12 +63,33 @@ public class ResourceService {
                     .toList();
         }
         List<SysResource> visible = resources.stream().filter(this::isVisible).toList();
-        if (visible.isEmpty()) {
+        return toVoList(visible);
+    }
+
+    /**
+     * 角色授权候选资源：可见性以<b>角色归属租户</b>为准，而不是调用方当前工作租户。
+     * <p>
+     * PLATFORM/SHARED 全部可见；TENANT 仅角色归属租户可见。
+     * 避免平台管理员切换工作租户后，给其他受管租户的角色配置时私有资源被隐藏。
+     */
+    public List<ResourceVo> listForRoleTenant(String appCode, String tenantCode) {
+        List<SysResource> resources = StringUtils.isBlank(appCode)
+                ? resourceDao.listAll()
+                : resourceDao.listByApp(appCode);
+        List<SysResource> visible = resources.stream()
+                .filter(resource -> resource.isShareable()
+                        || StringUtils.equals(tenantCode, resource.getOwnerTenantCode()))
+                .toList();
+        return toVoList(visible);
+    }
+
+    private List<ResourceVo> toVoList(List<SysResource> resources) {
+        if (resources.isEmpty()) {
             return List.of();
         }
         Map<String, List<SysResourceAction>> actions = actionsByResource(
-                visible.stream().map(SysResource::getId).toList());
-        return visible.stream().map(r -> toVo(r, actions.getOrDefault(r.getId(), List.of()))).toList();
+                resources.stream().map(SysResource::getId).toList());
+        return resources.stream().map(r -> toVo(r, actions.getOrDefault(r.getId(), List.of()))).toList();
     }
 
     public List<ResourceVo> listByApp(String appCode) {

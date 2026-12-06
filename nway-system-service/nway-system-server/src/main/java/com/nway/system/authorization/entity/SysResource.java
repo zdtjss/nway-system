@@ -65,7 +65,7 @@ public class SysResource {
     /** ACTIVE/DEPRECATED */
     private String status;
 
-    /** PLATFORM/APP/LOWCODE */
+    /** PLATFORM/APP */
     private String source;
 
     /** 最近一次 manifest 校验哈希 */

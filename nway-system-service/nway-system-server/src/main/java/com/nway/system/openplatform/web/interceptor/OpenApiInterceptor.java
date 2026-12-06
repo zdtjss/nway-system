@@ -246,7 +246,7 @@ public class OpenApiInterceptor implements HandlerInterceptor {
      * 从路径 + HTTP 方法推断所需 scope。
      * <p>
      * GET /open/{module}/* → {module}:read
-     * POST /open/{module}/* → {module}:write（特殊：msg → msg:send, dp → dp:check, lowcode → menu:write）
+     * POST /open/{module}/* → {module}:write（特殊：msg → msg:send, dp → dp:check）
      * <p>
      * 例外：{@code /open/meta/*}（应用自描述，如资源目录）返回 null = 不要求 scope。
      * 该接口描述的是调用方自身可用的资源，若也要求 scope，就形成"想知道自己有哪些权限
@@ -264,13 +264,11 @@ public class OpenApiInterceptor implements HandlerInterceptor {
             return null;
         }
         return switch (method.toUpperCase()) {
-            // 低代码菜单同步本质是菜单读写，复用 menu scope，避免调用方重复申请 scope；
             // HEAD 由 Spring 映射到 GET，必须同权校验，不能因方法名缺省而放行
-            case "GET", "HEAD" -> "lowcode".equals(module) ? "menu:read" : module + ":read";
+            case "GET", "HEAD" -> module + ":read";
             case "POST" -> switch (module) {
                 case "msg" -> "msg:send";
                 case "dp" -> "dp:check";
-                case "lowcode" -> "menu:write";
                 default -> module + ":write";
             };
             case "PUT", "PATCH" -> module + ":write";

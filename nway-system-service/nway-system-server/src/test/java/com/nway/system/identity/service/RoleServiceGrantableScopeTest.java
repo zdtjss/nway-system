@@ -89,6 +89,17 @@ class RoleServiceGrantableScopeTest {
     }
 
     @Test
+    @DisplayName("普通用户省略租户：拒绝，不退化为全量查询")
+    void rejectsBlankTenantForNonSuperAdmin() {
+        login("A", false);
+
+        assertThatThrownBy(() -> service.queryGrantableMenus("app", null))
+                .isInstanceOf(NwaySystemException.class)
+                .hasMessageContaining("请指定目标角色租户");
+        verify(menuService, never()).queryByApp("app", null);
+    }
+
+    @Test
     @DisplayName("资源动作目录：委托资源目录的可见性规则")
     void delegatesResourceActions() {
         login("A", false);

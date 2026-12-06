@@ -119,7 +119,10 @@ http.interceptors.response.use((response) => {
     // 业务错误码处理（HTTP 200 但 code 非 200）
     if (data && typeof data.code === 'number' && data.code !== 200) {
         ElMessage({ message: data.msg || '操作失败', type: 'error' })
-        return Promise.reject(new Error(data.msg || '操作失败'))
+        // 保留业务错误码：调用方需要区分 409（并发冲突）等可恢复错误
+        const err = new Error(data.msg || '操作失败')
+        err.code = data.code
+        return Promise.reject(err)
     }
     return response
 }, (error) => {

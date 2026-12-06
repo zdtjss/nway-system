@@ -36,9 +36,23 @@
             <el-tab-pane label="决策诊断" name="decision">
                 <el-form :inline="true">
                     <el-form-item label="工号"><el-input v-model="diag.employeeId" style="width: 160px" /></el-form-item>
-                    <el-form-item label="应用"><el-input v-model="diag.appCode" style="width: 160px" /></el-form-item>
-                    <el-form-item label="资源"><el-input v-model="diag.resourceCode" style="width: 160px" /></el-form-item>
-                    <el-form-item label="动作"><el-input v-model="diag.action" style="width: 120px" /></el-form-item>
+                    <el-form-item label="应用">
+                        <el-select v-model="diag.appCode" filterable style="width: 160px" @change="onDiagAppChange">
+                            <el-option v-for="a in appList" :key="a.appCode" :label="a.appName" :value="a.appCode" />
+                        </el-select>
+                    </el-form-item>
+                    <el-form-item label="资源">
+                        <el-select v-model="diag.resourceCode" filterable style="width: 160px"
+                            @change="onDiagResourceChange">
+                            <el-option v-for="r in diagResources" :key="r.id"
+                                :label="`${r.resourceCode}（${r.name}）`" :value="r.resourceCode" />
+                        </el-select>
+                    </el-form-item>
+                    <el-form-item label="动作">
+                        <el-select v-model="diag.action" filterable style="width: 120px">
+                            <el-option v-for="a in diagActions" :key="a" :label="a" :value="a" />
+                        </el-select>
+                    </el-form-item>
                     <el-form-item>
                         <el-button type="primary" :icon="Search" @click="runDiagnose">诊断</el-button>
                     </el-form-item>
@@ -144,7 +158,9 @@
                     </el-table-column>
                     <el-table-column prop="dataScope" label="数据范围" width="120" />
                     <el-table-column prop="expireAt" label="失效时间" width="180" />
-                    <el-table-column prop="status" label="状态" width="100" />
+                    <el-table-column label="状态" width="100">
+                        <template #default="{ row }">{{ statusText(row.status) }}</template>
+                    </el-table-column>
                     <el-table-column label="操作" width="150">
                         <template #default="{ row }">
                             <el-button link type="primary" @click="openGrant(row)">编辑</el-button>
@@ -167,7 +183,9 @@
                     <el-table-column prop="templateCode" label="编码" width="180" />
                     <el-table-column prop="name" label="名称" width="200" />
                     <el-table-column prop="appCode" label="应用" width="160" />
-                    <el-table-column prop="status" label="状态" width="100" />
+                    <el-table-column label="状态" width="100">
+                        <template #default="{ row }">{{ statusText(row.status) }}</template>
+                    </el-table-column>
                     <el-table-column label="操作" width="200">
                         <template #default="{ row }">
                             <el-button link type="primary" @click="openTemplate(row)">编辑</el-button>
@@ -181,7 +199,10 @@
             <el-tab-pane label="资源登记" name="resource">
                 <el-form :inline="true">
                     <el-form-item label="应用">
-                        <el-input v-model="resourceAppCode" placeholder="留空=全部" style="width: 180px" />
+                        <el-select v-model="resourceAppCode" clearable filterable placeholder="留空=全部"
+                            style="width: 180px">
+                            <el-option v-for="a in appList" :key="a.appCode" :label="a.appName" :value="a.appCode" />
+                        </el-select>
                     </el-form-item>
                     <el-form-item>
                         <el-button :icon="Search" @click="loadResources">查询</el-button>
@@ -207,7 +228,9 @@
                             </el-tag>
                         </template>
                     </el-table-column>
-                    <el-table-column prop="status" label="状态" width="110" />
+                    <el-table-column label="状态" width="110">
+                        <template #default="{ row }">{{ statusText(row.status) }}</template>
+                    </el-table-column>
                     <el-table-column label="操作" width="150">
                         <template #default="{ row }">
                             <el-button link type="primary" @click="openResource(row)">编辑</el-button>
@@ -226,7 +249,12 @@
                 <el-form-item label="主体">
                     <el-input :model-value="`${grantQuery.subjectType}:${grantQuery.subjectId}`" disabled />
                 </el-form-item>
-                <el-form-item label="应用"><el-input v-model="grantForm.appCode" :disabled="!!grantForm.id" /></el-form-item>
+                <el-form-item label="应用">
+                    <el-select v-model="grantForm.appCode" filterable :disabled="!!grantForm.id"
+                        style="width: 100%" @change="onGrantAppChange">
+                        <el-option v-for="a in appList" :key="a.appCode" :label="a.appName" :value="a.appCode" />
+                    </el-select>
+                </el-form-item>
                 <el-form-item label="资源">
                     <el-select v-model="grantForm.resourceCode" filterable :disabled="!!grantForm.id"
                         style="width: 100%" @change="onGrantResourceChange">
@@ -288,7 +316,11 @@
                     <el-input v-model="batchForm.subjectIdsText" type="textarea" :rows="3"
                         placeholder="多个主体用逗号或换行分隔，如 role_a,role_b" />
                 </el-form-item>
-                <el-form-item label="应用"><el-input v-model="batchForm.appCode" /></el-form-item>
+                <el-form-item label="应用">
+                    <el-select v-model="batchForm.appCode" filterable style="width: 100%" @change="onBatchAppChange">
+                        <el-option v-for="a in appList" :key="a.appCode" :label="a.appName" :value="a.appCode" />
+                    </el-select>
+                </el-form-item>
                 <el-form-item label="资源">
                     <el-select v-model="batchForm.resourceCode" filterable style="width: 100%"
                         @change="onBatchResourceChange">
@@ -337,7 +369,11 @@
             <el-form :model="templateForm" label-width="96px">
                 <el-form-item label="编码"><el-input v-model="templateForm.templateCode" :disabled="!!templateForm.id" /></el-form-item>
                 <el-form-item label="名称"><el-input v-model="templateForm.name" /></el-form-item>
-                <el-form-item label="应用"><el-input v-model="templateForm.appCode" /></el-form-item>
+                <el-form-item label="应用">
+                    <el-select v-model="templateForm.appCode" filterable style="width: 100%">
+                        <el-option v-for="a in appList" :key="a.appCode" :label="a.appName" :value="a.appCode" />
+                    </el-select>
+                </el-form-item>
                 <el-form-item label="说明"><el-input v-model="templateForm.description" /></el-form-item>
                 <el-form-item label="角色与授权">
                     <el-input v-model="templateForm.itemsJson" type="textarea" :rows="12"
@@ -367,7 +403,10 @@
         <el-dialog v-model="resourceDialog" :title="resourceForm.id ? '编辑资源' : '新增资源'" width="680px">
             <el-form :model="resourceForm" label-width="96px">
                 <el-form-item label="应用">
-                    <el-input v-model="resourceForm.appCode" :disabled="!!resourceForm.id" />
+                    <el-select v-model="resourceForm.appCode" filterable :disabled="!!resourceForm.id"
+                        style="width: 100%">
+                        <el-option v-for="a in appList" :key="a.appCode" :label="a.appName" :value="a.appCode" />
+                    </el-select>
                 </el-form-item>
                 <el-form-item label="资源标识">
                     <el-input v-model="resourceForm.resourceCode" :disabled="!!resourceForm.id"
@@ -388,7 +427,11 @@
                     </el-select>
                 </el-form-item>
                 <el-form-item label="归属租户">
-                    <el-input v-model="resourceForm.ownerTenantCode" placeholder="PLATFORM 固定 default" />
+                    <el-select v-model="resourceForm.ownerTenantCode" clearable filterable
+                        :disabled="!!resourceForm.id" placeholder="留空=当前租户" style="width: 100%">
+                        <el-option v-for="t in tenantList" :key="t.tenantCode"
+                            :label="`${t.tenantName}（${t.tenantCode}）`" :value="t.tenantCode" />
+                    </el-select>
                 </el-form-item>
                 <el-form-item label="动作">
                     <el-checkbox-group v-model="resourceForm.actions">
@@ -418,8 +461,15 @@ import {
     deprecateResource, listResources, resourceCoverage, saveResource,
     type CoverageReport, type ResourceVo
 } from '@/api/resource'
+import { queryEnabled, type App } from '@/api/app'
+import { queryTenantOptions } from '@/api/role'
+import type { TenantDto } from '@/api/tenant'
 
 const tab = ref('effective')
+/** 应用下拉选项（启用中的应用） */
+const appList = ref<App[]>([])
+/** 归属租户下拉选项（按当前用户可管理范围收敛） */
+const tenantList = ref<TenantDto[]>([])
 
 const employeeId = ref('')
 const effectiveList = ref<EffectiveResource[]>([])
@@ -447,6 +497,17 @@ const templateDialog = ref(false)
 const templateForm = ref<any>({ templateCode: '', name: '', appCode: 'nway-system', description: '', itemsJson: '' })
 const applyDialog = ref(false)
 const applyForm = ref({ templateId: '', templateName: '', tenantCode: '', reason: '' })
+
+/** 后端状态枚举统一中文展示（授权/模板：ACTIVE/DISABLED；资源：ACTIVE/DEPRECATED） */
+const STATUS_TEXT: Record<string, string> = {
+    ACTIVE: '启用',
+    DISABLED: '停用',
+    DEPRECATED: '已下线'
+}
+
+function statusText(status?: string): string {
+    return STATUS_TEXT[(status || 'ACTIVE').toUpperCase()] || status || '—'
+}
 
 function parseActions(json?: string | null): string[] {
     if (!json) return []
@@ -486,6 +547,12 @@ const grantMissingRead = computed(() =>
 
 function onGrantResourceChange() {
     grantForm.value.actionsList = actionsForResource()
+}
+
+/** 切换应用后，原资源可能不属于该应用，清空资源与动作 */
+function onGrantAppChange() {
+    grantForm.value.resourceCode = ''
+    grantForm.value.actionsList = []
 }
 
 async function loadGrants() {
@@ -596,6 +663,12 @@ function batchActions(): string[] {
 
 function onBatchResourceChange() {
     batchForm.value.actionsList = batchActions()
+}
+
+/** 切换应用后，原资源可能不属于该应用，清空资源与动作 */
+function onBatchAppChange() {
+    batchForm.value.resourceCode = ''
+    batchForm.value.actionsList = []
 }
 
 async function doBatch() {
@@ -710,6 +783,21 @@ async function runDiagnose() {
     decision.value = res.data
 }
 
+/** 诊断页：资源按所选应用过滤，动作按所选资源联动 */
+const diagResources = computed(() =>
+    resources.value.filter(r => !diag.value.appCode || r.appCode === diag.value.appCode))
+
+const diagActions = computed(() => actionsFor(diag.value.appCode, diag.value.resourceCode))
+
+function onDiagAppChange() {
+    diag.value.resourceCode = ''
+    diag.value.action = ''
+}
+
+function onDiagResourceChange() {
+    diag.value.action = ''
+}
+
 async function loadChanges() {
     if (!changeQuery.value.targetId) {
         ElMessage.warning('请输入主体ID')
@@ -782,7 +870,14 @@ function pretty(json: string) {
 }
 
 onMounted(async () => {
-    await Promise.all([loadResources(), loadTemplates()])
+    const [appRes, tenantRes] = await Promise.all([
+        queryEnabled(),
+        queryTenantOptions().catch(() => null),
+        loadResources(),
+        loadTemplates()
+    ])
+    appList.value = appRes.data || []
+    tenantList.value = tenantRes?.data || []
 })
 </script>
 

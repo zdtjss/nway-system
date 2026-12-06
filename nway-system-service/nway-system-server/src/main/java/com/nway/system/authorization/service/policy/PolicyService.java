@@ -7,8 +7,6 @@ import com.nway.system.authorization.service.grant.GrantCacheService;
 import com.nway.system.authorization.domain.MergedPolicy;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.tenant.TenantUtil;
-import com.nway.system.portal.dao.AppDao;
-import com.nway.system.portal.entity.App;
 import com.nway.system.portal.dao.MenuDao;
 import com.nway.system.authorization.dao.PermissionPolicyDao;
 import com.nway.system.authorization.dao.ResourceDao;
@@ -59,8 +57,6 @@ public class PolicyService {
     @Autowired
     private PermissionPolicyDao policyDao;
     @Autowired
-    private AppDao appDao;
-    @Autowired
     private MenuDao menuDao;
     @Autowired
     private ResourceDao resourceDao;
@@ -84,6 +80,8 @@ public class PolicyService {
 
     @Autowired
     private com.nway.system.authorization.service.grant.GrantDelegationGuard grantDelegationGuard;
+    @Autowired
+    private com.nway.system.authorization.service.grant.RoleAppScopeGuard roleAppScopeGuard;
 
     // ====== 策略加载 ======
 
@@ -196,38 +194,6 @@ public class PolicyService {
     }
 
     /**
-     * 角色策略的应用范围：非平台级角色只能持有「角色所属租户可见」的应用资源策略。
-     * <p>
-     * 判定以<b>租户</b>为边界，而不是要求角色 app_code 与策略 app_code 完全相同：
-     * <ul>
-     *   <li>角色常按共享应用（如 wform）建立，而页面菜单发布在租户自己的低代码应用下；
-     *       强制同应用会让「新表单上线后无法授权」，只能绕过界面直接调授权接口（C8）；</li>
-     *   <li>平台内置应用（default）与共享应用（public）的资源对所有租户可授权，也须放行；</li>
-     *   <li>授权运营台的 grants 写入口本就不限制角色 app_code，两处规则需保持一致。</li>
-     * </ul>
-     * 仍拒绝其他租户的私有应用：这类策略对本租户用户永远不可达，属误配而非跨应用授权。
-     * 需要跨全部应用授权时仍可使用平台级角色（{@code app_code='*'}）。
-     */
-    private void assertRoleAppScope(SubjectScope scope, String appCode) {
-        String roleAppCode = scope.roleAppCode();
-        if (roleAppCode == null || roleAppCode.equals(appCode)) {
-            return;
-        }
-        // 跨租户查询：应用本体可能记在 default（平台）或 public（共享），不能受调用方租户过滤影响
-        App app = TenantUtil.callAsSystem(() -> appDao.getByCode(appCode));
-        if (app == null) {
-            throw new NwaySystemException("应用不存在：" + appCode);
-        }
-        boolean visibleToRoleTenant = scope.tenantCode().equals(app.getTenantCode())
-                || TenantUtil.PUBLIC_TENANT_CODE.equals(app.getTenantCode())
-                || TenantUtil.DEFAULT_TENANT_CODE.equals(app.getTenantCode());
-        if (!visibleToRoleTenant) {
-            throw new NwaySystemException("应用 " + appCode + " 归属租户 " + app.getTenantCode()
-                    + "，不在角色租户 " + scope.tenantCode() + " 的可授权范围内（本租户 / default / public）");
-        }
-    }
-
-    /**
      * 资源存在性校验：策略的 {@code (app_code, resource_code)} 必须对应一个已登记的资源。
      * <p>
      * 资源有两种合法登记方式，满足其一即可：
@@ -275,7 +241,7 @@ public class PolicyService {
             SubjectScope scope = new SubjectScope(role.getTenantCode(),
                     WILDCARD_APP_CODE.equals(role.getAppCode()) ? null : role.getAppCode());
             for (PermissionPolicy p : policies) {
-                assertRoleAppScope(scope, p.getAppCode());
+                roleAppScopeGuard.assertAllowed(scope.tenantCode(), scope.roleAppCode(), p.getAppCode());
                 assertResourceExists(p.getAppCode(), p.getResourceCode());
                 assertDelegable(p);
                 grantActionAdvisor.warnIfWriteWithoutRead(p.getAppCode(), p.getResourceCode(), p.getActions());
@@ -301,40 +267,6 @@ public class PolicyService {
         }
         policyDao.deleteByRole(roleId, role.getTenantCode());
         publishChange();
-    }
-
-    /**
-     * 幂等授予角色在某应用资源上的查看策略（低代码菜单发布后自动授权用）。
-     * <p>
-     * 该角色已存在同 appCode + resourceCode 的策略时跳过，保证重复发布不重复授权。
-     * 数据范围取最保守的 SELF，仅用于满足菜单可见性推导（用户在资源上有任意 action 即可见），
-     * 页面内数据权限应由管理员按需调整。
-     *
-     * @param role         目标角色（须已校验租户与应用归属）
-     * @param appCode      资源所属应用
-     * @param resourceCode 资源标识
-     * @return true=本次实际写入策略
-     */
-    @Transactional(rollbackFor = Exception.class)
-    public boolean ensureRoleResourcePolicy(Role role, String appCode, String resourceCode) {
-        assertRoleAppScope(new SubjectScope(role.getTenantCode(),
-                WILDCARD_APP_CODE.equals(role.getAppCode()) ? null : role.getAppCode()), appCode);
-        boolean exists = policyDao.queryByRole(role.getId()).stream()
-                .anyMatch(p -> appCode.equals(p.getAppCode()) && resourceCode.equals(p.getResourceCode()));
-        if (exists) {
-            return false;
-        }
-        PermissionPolicy policy = new PermissionPolicy();
-        policy.setSubjectType("ROLE");
-        policy.setSubjectId(role.getId());
-        policy.setAppCode(appCode);
-        policy.setResourceCode(resourceCode);
-        policy.setActions(JSON.toJSONString(List.of("view")));
-        policy.setDataScope("SELF");
-        policy.setTenantCode(role.getTenantCode());
-        policyDao.insert(policy);
-        publishChange();
-        return true;
     }
 
     // ====== 查询 ======

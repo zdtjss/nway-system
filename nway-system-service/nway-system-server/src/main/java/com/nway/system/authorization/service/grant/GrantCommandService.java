@@ -9,6 +9,7 @@ import com.nway.system.authorization.entity.SysGrant;
 import com.nway.system.authorization.entity.SysGrantChange;
 import com.nway.system.authorization.entity.SysResource;
 import com.nway.system.authorization.entity.SysResourceAction;
+import com.nway.system.authorization.service.decision.AuthzPreviewService;
 import com.nway.system.identity.dao.SysPositionDao;
 import com.nway.system.identity.entity.SysPosition;
 import com.nway.system.authorization.dao.ResourceDao;
@@ -16,18 +17,25 @@ import com.nway.system.identity.dao.RoleDao;
 import com.nway.system.identity.entity.Role;
 import com.nway.system.identity.dao.UserDao;
 import com.nway.system.identity.entity.User;
+import com.nway.system.portal.dao.MenuDao;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.NoSuchAlgorithmException;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Set;
+import java.util.stream.Collectors;
 
 /**
  * 授权写命令（唯一写入口）。
@@ -53,26 +61,33 @@ public class GrantCommandService {
     private final RoleDao roleDao;
     private final UserDao userDao;
     private final SysPositionDao positionDao;
+    private final MenuDao menuDao;
     private final AuthzVersionService versionService;
     private final GrantActionAdvisor actionAdvisor;
     private final GrantDelegationGuard delegationGuard;
     private final TargetScopeGuard targetScopeGuard;
+    private final RoleAppScopeGuard roleAppScopeGuard;
+    private final AuthzPreviewService previewService;
     private final AuthzCacheInvalidationService invalidationService;
 
     public GrantCommandService(GrantDao grantDao, ResourceDao resourceDao, RoleDao roleDao,
-                               UserDao userDao, SysPositionDao positionDao,
+                               UserDao userDao, SysPositionDao positionDao, MenuDao menuDao,
                                AuthzVersionService versionService, GrantActionAdvisor actionAdvisor,
                                GrantDelegationGuard delegationGuard, TargetScopeGuard targetScopeGuard,
+                               RoleAppScopeGuard roleAppScopeGuard, AuthzPreviewService previewService,
                                AuthzCacheInvalidationService invalidationService) {
         this.grantDao = grantDao;
         this.resourceDao = resourceDao;
         this.roleDao = roleDao;
         this.userDao = userDao;
         this.positionDao = positionDao;
+        this.menuDao = menuDao;
         this.versionService = versionService;
         this.actionAdvisor = actionAdvisor;
         this.delegationGuard = delegationGuard;
         this.targetScopeGuard = targetScopeGuard;
+        this.roleAppScopeGuard = roleAppScopeGuard;
+        this.previewService = previewService;
         this.invalidationService = invalidationService;
     }
 
@@ -96,6 +111,10 @@ public class GrantCommandService {
             if (!before.isAllow() && !TenantUtil.isSuperAdmin()) {
                 throw new NwaySystemException(403, "DENY 授权仅超级管理员可操作");
             }
+            // 唯一键不可变：否则可把可读到的他人授权行改挂到自己的主体上
+            if (!sameGrantKey(before, grant)) {
+                throw new NwaySystemException(403, "授权主体/应用/资源/效果不可修改，请删除后重新授权");
+            }
             grant.setTenantCode(before.getTenantCode());
             grant.setVersion((before.getVersion() == null ? 0 : before.getVersion()) + 1);
         } else {
@@ -118,43 +137,178 @@ public class GrantCommandService {
     }
 
     /**
-     * 替换式保存某角色的全部授权（管理端"策略配置"入口）。
+     * 替换式保存某角色的全部授权（模板开通 / 回滚等内部入口）。
+     * <p>
+     * 与旧实现的差异：
+     * <ul>
+     *   <li><b>差量写入</b>：未变化的授权行不重复校验、不写库，保留原 id 与版本；避免历史授权
+     *       超出操作人委派上限时整单 403；</li>
+     *   <li><b>DENY 默认保留</b>：未出现在入参中的 DENY 行不再被删除，日常保存无法解除封禁；
+     *       入参显式携带的 DENY 仍会写入（模板/回滚依赖，且受委派上限约束）；</li>
+     *   <li><b>角色应用范围</b>：变更项必须落在角色可授权应用范围内，避免写入不可达授权。</li>
+     * </ul>
      */
     @Transactional(rollbackFor = Exception.class)
     public void replaceRoleGrants(String roleId, List<SysGrant> grants, String reason) {
-        Role role = roleDao.queryById(roleId);
-        if (role == null) {
-            throw new NwaySystemException("角色不存在");
-        }
+        Role role = requireRole(roleId);
         assertCanManage(role.getTenantCode());
 
         List<SysGrant> before = grantDao.queryByRole(roleId);
-        // 先全部校验（委派上限读取的是调用方当前权限，必须在删除旧授权之前完成），再替换
-        List<SysGrant> after = new ArrayList<>();
-        Set<String> keys = new HashSet<>();
-        if (!CollectionUtils.isEmpty(grants)) {
-            for (SysGrant grant : grants) {
-                grant.setId(null);
-                grant.setSubjectType("ROLE");
-                grant.setSubjectId(roleId);
-                grant.setTenantCode(role.getTenantCode());
-                grant.setVersion(1L);
-                validate(grant);
-                normalize(grant);
-                if (!keys.add(grantKey(grant))) {
-                    // 同一键重复时后续 insertOrRevive 会命中刚复活/插入的行，表现为不可预期的覆盖
-                    throw new NwaySystemException("存在重复授权项：" + grant.getAppCode() + ':'
-                            + grant.getResourceCode() + "(" + grant.getEffect() + ")");
-                }
-                after.add(grant);
-            }
+        Map<String, SysGrant> currentByKey = new LinkedHashMap<>();
+        for (SysGrant row : before) {
+            currentByKey.put(grantKey(row), row);
         }
-        grantDao.deleteByRole(roleId, role.getTenantCode());
-        // 墓碑行复用：唯一键未含 is_deleted，不能直接 INSERT（D5）
-        after.forEach(grantDao::insertOrRevive);
+
+        Map<String, SysGrant> desiredByKey = normalizeDesired(roleId, role, grants, true);
+        List<SysGrant> after = new ArrayList<>();
+        for (SysGrant desired : desiredByKey.values()) {
+            SysGrant existing = currentByKey.get(grantKey(desired));
+            if (existing != null && sameGrant(existing, desired)) {
+                // 未变化：不校验、不写库，保留原行
+                after.add(existing);
+                continue;
+            }
+            validate(desired);
+            roleAppScopeGuard.assertAllowed(role, desired.getAppCode());
+            if (existing != null) {
+                desired.setId(existing.getId());
+                desired.setVersion(incrementVersion(existing.getVersion()));
+                grantDao.updateById(desired);
+            } else {
+                grantDao.insertOrRevive(desired);
+            }
+            after.add(desired);
+        }
+        for (SysGrant existing : before) {
+            if (desiredByKey.containsKey(grantKey(existing))) {
+                continue;
+            }
+            if (!isAllowGrant(existing)) {
+                // DENY 原样保留，不由替换式入口解除封禁
+                after.add(existing);
+                continue;
+            }
+            deleteManagedGrant(existing, role);
+        }
         long version = versionService.bump();
         writeChange("ROLE", roleId, before, after, reason, version, role.getTenantCode());
         invalidationService.invalidateAfterCommit();
+    }
+
+    /**
+     * 角色权限弹窗专用：差量替换角色「可管理」的 ALLOW 授权。
+     * <p>
+     * 安全语义：
+     * <ul>
+     *   <li>拒绝 DENY、通配资源、通配动作入参；</li>
+     *   <li>DENY、通配授权、时间窗/非 ACTIVE、调用方不可转授的行由服务端原样保留，
+     *       不参与增删改（前端不回传也不会丢）；</li>
+     *   <li>未变化行跳过资源存在性/动作登记/应用范围/委派上限校验；</li>
+     *   <li>并发修改通过服务端计算的 {@code revision} 检测，不一致返回 409。</li>
+     * </ul>
+     */
+    @Transactional(rollbackFor = Exception.class)
+    public RoleAllowResult replaceRoleAllowGrants(String roleId, List<SysGrant> grants,
+                                                  String reason, String expectedRevision) {
+        return applyRoleAllowGrants(roleId, grants, reason, expectedRevision, false);
+    }
+
+    /**
+     * 与落库同源的 dry-run 预演：不写库、不递增版本、不留痕。
+     */
+    public RoleAllowResult previewRoleAllowGrants(String roleId, List<SysGrant> grants,
+                                                  String expectedRevision) {
+        return applyRoleAllowGrants(roleId, grants, null, expectedRevision, true);
+    }
+
+    private RoleAllowResult applyRoleAllowGrants(String roleId, List<SysGrant> grants, String reason,
+                                                 String expectedRevision, boolean dryRun) {
+        Role role = requireRole(roleId);
+        assertCanManage(role.getTenantCode());
+
+        List<SysGrant> current = grantDao.queryByRole(roleId);
+        String revision = revisionOf(current);
+        if (StringUtils.isNotBlank(expectedRevision) && !expectedRevision.equals(revision)) {
+            throw new NwaySystemException(409, "权限已被他人修改，请刷新后重试");
+        }
+
+        Map<String, SysGrant> desiredByKey = normalizeDesired(roleId, role, grants, false);
+
+        List<SysGrant> beforeAllow = new ArrayList<>();
+        List<SysGrant> manageable = new ArrayList<>();
+        List<SysGrant> preserved = new ArrayList<>();
+        for (SysGrant row : current) {
+            if (!isAllowGrant(row)) {
+                continue;
+            }
+            beforeAllow.add(row);
+            if (isProtected(row) || !delegationGuard.canDelegate(row)) {
+                preserved.add(row);
+            } else {
+                manageable.add(row);
+            }
+        }
+        Set<String> preservedKeys = preserved.stream().map(GrantCommandService::grantKey)
+                .collect(Collectors.toCollection(LinkedHashSet::new));
+        Map<String, SysGrant> manageableByKey = new LinkedHashMap<>();
+        for (SysGrant row : manageable) {
+            manageableByKey.put(grantKey(row), row);
+        }
+
+        List<SysGrant> inserted = new ArrayList<>();
+        List<SysGrant> updated = new ArrayList<>();
+        List<SysGrant> deleted = new ArrayList<>();
+        Map<String, SysGrant> resultByKey = new LinkedHashMap<>();
+        for (SysGrant row : preserved) {
+            resultByKey.put(grantKey(row), row);
+        }
+        for (SysGrant want : desiredByKey.values()) {
+            if (preservedKeys.contains(grantKey(want))) {
+                // 受保护/不可转授的同键授权由服务端保留，忽略前端改动
+                continue;
+            }
+            SysGrant have = manageableByKey.get(grantKey(want));
+            if (have != null && sameGrant(have, want)) {
+                resultByKey.put(grantKey(have), have);
+                continue;
+            }
+            validate(want);
+            roleAppScopeGuard.assertAllowed(role, want.getAppCode());
+            if (have == null) {
+                want.setVersion(1L);
+                inserted.add(want);
+                resultByKey.put(grantKey(want), want);
+            } else {
+                want.setId(have.getId());
+                want.setVersion(incrementVersion(have.getVersion()));
+                updated.add(want);
+                resultByKey.put(grantKey(want), want);
+            }
+        }
+        for (SysGrant have : manageable) {
+            if (!desiredByKey.containsKey(grantKey(have))) {
+                deleted.add(have);
+            }
+        }
+
+        List<SysGrant> afterAllow = new ArrayList<>(resultByKey.values());
+        List<String> affected = previewService.affectedUsers("ROLE", roleId);
+        RoleAllowResult result = new RoleAllowResult(revision, affected.size(),
+                affected.stream().limit(10).toList(), inserted.size(), updated.size(), deleted.size(),
+                preserved.stream().map(GrantCommandService::resourceKey).toList(),
+                diffOf(beforeAllow, afterAllow));
+        if (dryRun) {
+            return result;
+        }
+
+        inserted.forEach(grantDao::insertOrRevive);
+        updated.forEach(grantDao::updateById);
+        deleted.forEach(row -> deleteManagedGrant(row, role));
+        long version = versionService.bump();
+        // 快照只记录 ALLOW：本入口不触碰 DENY
+        writeChange("ROLE", roleId, beforeAllow, afterAllow, reason, version, role.getTenantCode());
+        invalidationService.invalidateAfterCommit();
+        return result;
     }
 
     /**
@@ -411,6 +565,269 @@ public class GrantCommandService {
         return count;
     }
 
+    // ====== 替换式写入辅助 ======
+
+    private Role requireRole(String roleId) {
+        if (StringUtils.isBlank(roleId)) {
+            throw new NwaySystemException("角色id不能为空");
+        }
+        Role role = roleDao.queryById(roleId);
+        if (role == null) {
+            throw new NwaySystemException("角色不存在");
+        }
+        return role;
+    }
+
+    /**
+     * 入参归一：主体/租户由服务端强制，前端传值一律忽略。
+     *
+     * @param allowDeny false=弹窗入口，拒绝 DENY 与通配入参
+     */
+    private Map<String, SysGrant> normalizeDesired(String roleId, Role role, List<SysGrant> grants,
+                                                   boolean allowDeny) {
+        Map<String, SysGrant> desiredByKey = new LinkedHashMap<>();
+        if (CollectionUtils.isEmpty(grants)) {
+            return desiredByKey;
+        }
+        for (SysGrant grant : grants) {
+            if (grant == null) {
+                continue;
+            }
+            String effect = StringUtils.defaultIfBlank(grant.getEffect(), SysGrant.EFFECT_ALLOW)
+                    .toUpperCase(Locale.ROOT);
+            if (!SysGrant.EFFECT_ALLOW.equals(effect)) {
+                if (!allowDeny) {
+                    throw new NwaySystemException(403, "该入口不允许写入 DENY 授权");
+                }
+                if (!SysGrant.EFFECT_DENY.equals(effect)) {
+                    throw new NwaySystemException("不支持的授权效果：" + effect);
+                }
+            }
+            grant.setEffect(effect);
+            grant.setId(null);
+            grant.setSubjectType("ROLE");
+            grant.setSubjectId(roleId);
+            grant.setTenantCode(role.getTenantCode());
+            grant.setVersion(1L);
+            grant.setIsDeleted(Boolean.FALSE);
+            normalize(grant);
+            if (!allowDeny) {
+                // 归一后再判定：空白动作会被 normalize 补成 ["*"]，不能漏过通配检查
+                if (WILDCARD_RESOURCE.equals(grant.getResourceCode())
+                        || parseActionsLenient(grant.getActions()).contains(WILDCARD_ACTION)) {
+                    throw new NwaySystemException(403, "通配授权仅超级管理员可在授权工作台维护");
+                }
+            }
+            if (desiredByKey.putIfAbsent(grantKey(grant), grant) != null) {
+                throw new NwaySystemException("存在重复授权项：" + grant.getAppCode() + ':'
+                        + grant.getResourceCode() + "(" + effect + ")");
+            }
+        }
+        return desiredByKey;
+    }
+
+    /**
+     * 受保护授权：DENY、通配资源/动作、时间窗、非 ACTIVE。
+     * 这些行不进入弹窗编辑面板，服务端原样保留。
+     */
+    private boolean isProtected(SysGrant row) {
+        return protectReasonOf(row) != null;
+    }
+
+    /**
+     * 受保护原因：{@code DENY/WILDCARD_RESOURCE/WILDCARD_ACTION/TIME_WINDOW/INACTIVE}；
+     * {@code null} 表示可进入弹窗编辑面板。
+     */
+    static String protectReasonOf(SysGrant row) {
+        if (!isAllowGrant(row)) {
+            return "DENY";
+        }
+        if (WILDCARD_RESOURCE.equals(row.getResourceCode())) {
+            return "WILDCARD_RESOURCE";
+        }
+        if (parseActionsLenient(row.getActions()).contains(WILDCARD_ACTION)) {
+            return "WILDCARD_ACTION";
+        }
+        if (row.getEffectiveFrom() != null || row.getExpireAt() != null) {
+            return "TIME_WINDOW";
+        }
+        if (!SysGrant.STATUS_ACTIVE.equals(normalizeStatus(row.getStatus()))) {
+            return "INACTIVE";
+        }
+        return null;
+    }
+
+    private static boolean isAllowGrant(SysGrant grant) {
+        return SysGrant.EFFECT_ALLOW.equals(normalizeEffect(grant.getEffect()));
+    }
+
+    /** 是否与库中行完全一致（动作/范围/部门/时间窗/状态），一致则跳过校验与写库。 */
+    private static boolean sameGrant(SysGrant current, SysGrant desired) {
+        return StringUtils.equals(normalizeEffect(current.getEffect()), normalizeEffect(desired.getEffect()))
+                && StringUtils.equals(normalizeStatus(current.getStatus()), normalizeStatus(desired.getStatus()))
+                && StringUtils.equals(normalizeScope(current.getDataScope()), normalizeScope(desired.getDataScope()))
+                && actionSet(current.getActions()).equals(actionSet(desired.getActions()))
+                && actionSet(current.getScopeDeptIds()).equals(actionSet(desired.getScopeDeptIds()))
+                && java.util.Objects.equals(current.getEffectiveFrom(), desired.getEffectiveFrom())
+                && java.util.Objects.equals(current.getExpireAt(), desired.getExpireAt());
+    }
+
+    private void deleteManagedGrant(SysGrant expected, Role role) {
+        SysGrant current = grantDao.getById(expected.getId());
+        if (current == null) {
+            return;
+        }
+        // 并发下避免删错行：唯一键、租户、效果都必须仍与预期一致
+        if (!StringUtils.equals(current.getTenantCode(), role.getTenantCode())
+                || !sameGrantKey(current, expected) || !isAllowGrant(current)) {
+            return;
+        }
+        grantDao.deleteById(current.getId());
+    }
+
+    private static long incrementVersion(Long version) {
+        return (version == null ? 0L : version) + 1;
+    }
+
+    private static String resourceKey(SysGrant grant) {
+        return grant.getAppCode() + ":" + grant.getResourceCode();
+    }
+
+    /**
+     * 角色 ALLOW 授权稳定哈希：服务端计算、服务端校验，避免前后端算法漂移。
+     * <p>
+     * 覆盖全部授权行（含 DENY），他人修改封禁同样触发并发冲突。
+     */
+    static String revisionOf(List<SysGrant> grants) {
+        String payload = grants.stream()
+                .map(g -> String.join("|",
+                        StringUtils.defaultString(g.getId()),
+                        StringUtils.defaultString(g.getAppCode()),
+                        StringUtils.defaultString(g.getResourceCode()),
+                        normalizeEffect(g.getEffect()),
+                        String.join(",", actionSet(g.getActions())),
+                        normalizeScope(g.getDataScope()),
+                        String.join(",", actionSet(g.getScopeDeptIds())),
+                        g.getEffectiveFrom() == null ? "" : g.getEffectiveFrom().toString(),
+                        g.getExpireAt() == null ? "" : g.getExpireAt().toString(),
+                        normalizeStatus(g.getStatus()),
+                        g.getVersion() == null ? "" : g.getVersion().toString()))
+                .sorted()
+                .collect(Collectors.joining("\n"));
+        return sha256(payload);
+    }
+
+    private static String sha256(String payload) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            byte[] hash = digest.digest(payload.getBytes(StandardCharsets.UTF_8));
+            StringBuilder hex = new StringBuilder(hash.length * 2);
+            for (byte b : hash) {
+                hex.append(Character.forDigit((b >> 4) & 0xF, 16));
+                hex.append(Character.forDigit(b & 0xF, 16));
+            }
+            return hex.toString();
+        } catch (NoSuchAlgorithmException e) {
+            throw new IllegalStateException("SHA-256 不可用", e);
+        }
+    }
+
+    private static java.util.Set<String> actionSet(String json) {
+        if (StringUtils.isBlank(json)) {
+            return java.util.Set.of();
+        }
+        try {
+            List<String> list = JSON.parseArray(json, String.class);
+            if (list == null) {
+                return java.util.Set.of();
+            }
+            return list.stream().filter(StringUtils::isNotBlank)
+                    .collect(Collectors.toCollection(java.util.TreeSet::new));
+        } catch (RuntimeException e) {
+            // 脏数据按原值参与比较，保证不因历史坏行阻断整体保存
+            return java.util.Set.of(json);
+        }
+    }
+
+    private static List<String> parseActionsLenient(String json) {
+        if (StringUtils.isBlank(json)) {
+            return List.of();
+        }
+        try {
+            List<String> list = JSON.parseArray(json, String.class);
+            return list == null ? List.of() : list;
+        } catch (RuntimeException e) {
+            return List.of();
+        }
+    }
+
+    private static String normalizeEffect(String effect) {
+        return StringUtils.defaultIfBlank(effect, SysGrant.EFFECT_ALLOW).toUpperCase(Locale.ROOT);
+    }
+
+    private static String normalizeStatus(String status) {
+        return StringUtils.defaultIfBlank(status, SysGrant.STATUS_ACTIVE).toUpperCase(Locale.ROOT);
+    }
+
+    private static String normalizeScope(String scope) {
+        return StringUtils.defaultIfBlank(scope, SysGrant.SCOPE_SELF).toUpperCase(Locale.ROOT);
+    }
+
+    private static List<RoleAllowDiff> diffOf(List<SysGrant> before, List<SysGrant> after) {
+        Map<String, java.util.Set<String>> beforeActions = actionsByResource(before);
+        Map<String, java.util.Set<String>> afterActions = actionsByResource(after);
+        Map<String, String> beforeScopes = scopesByResource(before);
+        Map<String, String> afterScopes = scopesByResource(after);
+        java.util.Set<String> keys = new java.util.TreeSet<>();
+        keys.addAll(beforeActions.keySet());
+        keys.addAll(afterActions.keySet());
+        List<RoleAllowDiff> diffs = new ArrayList<>();
+        for (String key : keys) {
+            java.util.Set<String> added = new java.util.TreeSet<>(afterActions.getOrDefault(key, java.util.Set.of()));
+            added.removeAll(beforeActions.getOrDefault(key, java.util.Set.of()));
+            java.util.Set<String> removed = new java.util.TreeSet<>(beforeActions.getOrDefault(key, java.util.Set.of()));
+            removed.removeAll(afterActions.getOrDefault(key, java.util.Set.of()));
+            boolean scopeChanged = !StringUtils.equals(beforeScopes.get(key), afterScopes.get(key));
+            if (added.isEmpty() && removed.isEmpty() && !scopeChanged) {
+                continue;
+            }
+            String[] parts = key.split(":", 2);
+            String changeType = beforeActions.containsKey(key)
+                    ? (afterActions.containsKey(key) ? "UPDATE" : "DELETE") : "INSERT";
+            diffs.add(new RoleAllowDiff(parts[0], parts.length > 1 ? parts[1] : "", List.copyOf(added),
+                    List.copyOf(removed), scopeChanged, changeType));
+        }
+        return diffs;
+    }
+
+    private static Map<String, java.util.Set<String>> actionsByResource(List<SysGrant> grants) {
+        Map<String, java.util.Set<String>> result = new LinkedHashMap<>();
+        for (SysGrant grant : grants) {
+            result.computeIfAbsent(resourceKey(grant), k -> new java.util.TreeSet<>())
+                    .addAll(actionSet(grant.getActions()));
+        }
+        return result;
+    }
+
+    private static Map<String, String> scopesByResource(List<SysGrant> grants) {
+        Map<String, String> result = new LinkedHashMap<>();
+        for (SysGrant grant : grants) {
+            result.put(resourceKey(grant), normalizeScope(grant.getDataScope()));
+        }
+        return result;
+    }
+
+    /** 弹窗保存/预演结果。 */
+    public record RoleAllowResult(String revision, int affectedUsers, List<String> sampleUsers,
+                                  int inserted, int updated, int deleted,
+                                  List<String> preservedResources, List<RoleAllowDiff> diffs) {
+    }
+
+    /** 单资源差异；{@code changeType=INSERT/UPDATE/DELETE}。 */
+    public record RoleAllowDiff(String appCode, String resourceCode, List<String> added,
+                                List<String> removed, boolean dataScopeChanged, String changeType) {
+    }
+
     // ====== 校验与归一 ======
 
     private void validate(SysGrant grant) {
@@ -449,10 +866,17 @@ public class GrantCommandService {
         if (!WILDCARD_RESOURCE.equals(grant.getResourceCode())) {
             SysResource resource = resourceDao.getByAppAndCode(grant.getAppCode(), grant.getResourceCode());
             if (resource == null) {
-                throw new NwaySystemException("资源不存在：" + grant.getAppCode() + ":" + grant.getResourceCode()
-                        + "，请先在资源登记台登记");
+                // 与 PolicyService 对齐：菜单 PAGE 也是合法资源登记方式（子应用自注册菜单可能尚未登记资源目录）
+                boolean menuRegistered = TenantUtil.callAsSystem(
+                        () -> menuDao.existsPageResource(grant.getAppCode(), grant.getResourceCode()));
+                if (!menuRegistered) {
+                    throw new NwaySystemException("资源不存在：" + grant.getAppCode() + ":"
+                            + grant.getResourceCode() + "，请先在菜单管理或资源登记台登记");
+                }
+                // 菜单资源没有动作目录，无法校验动作登记，保持与旧策略入口一致的兼容行为
+            } else {
+                assertActionsRegistered(resource, actions);
             }
-            assertActionsRegistered(resource, actions);
         }
         // 授权上限：非超管只能转授自己拥有的动作与数据范围，不能写 * 资源/动作/DENY
         delegationGuard.assertCanDelegate(grant);

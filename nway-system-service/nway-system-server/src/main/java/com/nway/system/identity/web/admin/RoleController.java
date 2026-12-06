@@ -1,6 +1,7 @@
 package com.nway.system.identity.web.admin;
 
 import com.nway.system.authorization.annotation.RequiresPermission;
+import com.nway.system.authorization.service.grant.RoleGrantViewService;
 
 
 import com.nway.system.identity.service.RoleService;
@@ -28,6 +29,9 @@ public class RoleController {
 
     @Autowired
     private TenantService tenantService;
+
+    @Autowired
+    private RoleGrantViewService roleGrantViewService;
 
     /**
      * 保存角色
@@ -122,6 +126,16 @@ public class RoleController {
     @GetMapping("grantableResources")
     public Result<List<ResourceVo>> grantableResources(@RequestParam String appCode) {
         return Result.ok(roleService.queryGrantableResources(appCode));
+    }
+
+    /**
+     * 角色权限弹窗聚合数据：角色信息、已有授权（含可编辑标记）、菜单树、资源动作目录、应用列表、revision。
+     *
+     * @param roleId 目标角色
+     */
+    @GetMapping("grantView")
+    public Result<RoleGrantViewService.RoleGrantView> grantView(@RequestParam String roleId) {
+        return Result.ok(roleGrantViewService.queryView(roleId));
     }
 
     /**

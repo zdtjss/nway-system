@@ -336,6 +336,13 @@ public class RoleService {
      * @param tenantCode 目标角色租户；为空时按全量查询（仅超管可达）
      */
     public List<Menu> queryGrantableMenus(String appCode, String tenantCode) {
+        if (StringUtils.isBlank(tenantCode)) {
+            // 不接受省略租户退化为全量：租户管理员可借此枚举其他租户菜单
+            if (!TenantUtil.isSuperAdmin()) {
+                throw new NwaySystemException("请指定目标角色租户");
+            }
+            return menuService.queryByApp(appCode, null);
+        }
         assertReadableTenant(tenantCode);
         return menuService.queryByApp(appCode, tenantCode);
     }

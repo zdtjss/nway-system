@@ -18,14 +18,11 @@ import lombok.Data;
 @Table("sys_menu")
 public class Menu extends BaseEntity {
 
-    /** 来源：平台管理员配置（菜单归属「资源归属租户」语义，见 {@link #isResourceOwnerTenant()}) */
+    /** 来源：平台管理员配置 */
     public static final String SOURCE_PLATFORM = "PLATFORM";
 
-    /** 来源：子应用自注册（同资源归属租户语义） */
+    /** 来源：子应用自注册 */
     public static final String SOURCE_APP = "APP";
-
-    /** 来源：低代码平台同步（菜单归属「页面租户」语义，见 {@link #isPageTenant()}) */
-    public static final String SOURCE_LOWCODE = "LOWCODE";
 
     /** 菜单名称 */
     private String name;
@@ -63,34 +60,9 @@ public class Menu extends BaseEntity {
     /** 是否启用 */
     private Boolean isEnabled;
 
-    /** 来源：PLATFORM(平台管理员配置)/APP(子应用自注册)/LOWCODE(低代码平台同步) */
+    /** 来源：PLATFORM(平台管理员配置)/APP(子应用自注册) */
     private String source;
-
-    /** 外部唯一标识（低代码菜单同步幂等键，仅 source=LOWCODE 使用） */
-    private String externalId;
 
     /** 是否在导航中显示（false=隐藏页面：可路由可授权但不进菜单） */
     private Boolean visible;
-
-    /**
-     * 菜单归属租户（{@code sys_menu.tenant_code}）的语义判定 —— 统一读取入口。
-     * <p>
-     * 该列承载两种语义，取决于 {@code source}：
-     * <ul>
-     *   <li>{@code source=LOWCODE}（低代码同步页面）：为「页面租户」——消费该页面的业务租户，
-     *       页面表单数据也落在该租户，故<b>不能</b>随应用租户一起搬迁；</li>
-     *   <li>其余来源（{@code PLATFORM}/{@code APP}）：为「资源归属租户」——平台内置资源归 default、
-     *       共享应用资源归 public，对所有租户只读可见。</li>
-     * </ul>
-     * 任何按租户处理菜单的逻辑（可见性推导、租户级联、策略候选集）都应先经此判定，
-     * 避免把两种语义混用。
-     */
-    public boolean isPageTenant() {
-        return SOURCE_LOWCODE.equals(getSource());
-    }
-
-    /** 菜单归属「资源归属租户」语义（即非低代码页面），见 {@link #isPageTenant()} */
-    public boolean isResourceOwnerTenant() {
-        return !isPageTenant();
-    }
 }

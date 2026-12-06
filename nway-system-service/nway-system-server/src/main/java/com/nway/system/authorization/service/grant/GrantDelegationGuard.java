@@ -46,6 +46,18 @@ public class GrantDelegationGuard {
     }
 
     /**
+     * 调用方能否写入该授权（不抛异常版本，用于读取侧标记可编辑性）。
+     */
+    public boolean canDelegate(SysGrant grant) {
+        try {
+            assertCanDelegate(grant);
+            return true;
+        } catch (NwaySystemException e) {
+            return false;
+        }
+    }
+
+    /**
      * 校验调用方能否写入该授权。
      *
      * @throws NwaySystemException 403 越权委派

@@ -31,9 +31,10 @@
                     </template>
                 </el-table-column>
                 <el-table-column prop="modifiedTime" label="修改时间" min-width="180" />
-                <el-table-column label="操作" width="360">
+                <el-table-column label="操作" width="420">
                     <template #default="scope">
                         <el-button link @click="showUser(scope.row.id)">用户</el-button>
+                        <el-button link @click="showPermission(scope.row)">权限</el-button>
                         <el-button link @click="showCopy(scope.row)">复制到租户</el-button>
                         <el-button link @click="edit(scope.row.id)">编辑</el-button>
                         <el-popconfirm title="确定删除?" @confirm="remove(scope.row.id)">
@@ -57,6 +58,8 @@
     <el-dialog v-model="dialogUserVisible" title="用户管理" :draggable="true" width="800" destroy-on-close>
         <roleUser v-if="dialogUserVisible" :role-id="currentRoleId" @close="dialogUserVisible = false" />
     </el-dialog>
+    <rolePermission v-if="dialogPermissionVisible" :role-id="permissionRoleId"
+        :role-name="permissionRoleName" @close="onPermissionClose" />
     <el-dialog v-model="dialogCopyVisible" title="复制角色到租户" width="520px" destroy-on-close>
         <el-form label-width="90px">
             <el-form-item label="源角色">
@@ -86,6 +89,7 @@ import { queryEnabled, type App } from '@/api/app'
 import type { TenantDto } from '@/api/tenant'
 import roleEditVue from './roleEdit.vue'
 import roleUser from './roleUser.vue'
+import rolePermission from './rolePermission.vue'
 
 const tableData = ref<any[]>([])
 const appList = ref<App[]>([])
@@ -96,6 +100,9 @@ const currentRoleId = ref('')
 
 const dialogEditVisible = ref(false)
 const dialogUserVisible = ref(false)
+const dialogPermissionVisible = ref(false)
+const permissionRoleId = ref('')
+const permissionRoleName = ref('')
 
 /** 复制角色到租户 */
 const dialogCopyVisible = ref(false)
@@ -150,6 +157,17 @@ function onEditClose() {
 function showUser(id: string) {
     currentRoleId.value = id
     dialogUserVisible.value = true
+}
+
+function showPermission(row: any) {
+    permissionRoleId.value = row.id
+    permissionRoleName.value = row.roleName || ''
+    dialogPermissionVisible.value = true
+}
+
+function onPermissionClose() {
+    dialogPermissionVisible.value = false
+    loadData()
 }
 
 function showCopy(row: any) {

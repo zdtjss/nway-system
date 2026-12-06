@@ -118,7 +118,7 @@ public class AuthzController {
         return Result.ok(commandService.save(grant, reason));
     }
 
-    /** 替换式保存角色授权。 */
+    /** 替换式保存角色授权（模板/回滚/工作台内部入口，允许 DENY；未变化的 ALLOW 与 DENY 保留）。 */
     @RequiresPermission(resource = "role", action = "grant")
     @PostMapping("grants/replaceRole")
     public Result<Void> replaceRole(@RequestParam String roleId,
@@ -126,6 +126,31 @@ public class AuthzController {
                                     @RequestParam(required = false) String reason) {
         commandService.replaceRoleGrants(roleId, grants, reason);
         return Result.ok();
+    }
+
+    /**
+     * 角色权限弹窗：差量替换可管理的 ALLOW 授权。
+     * <p>
+     * DENY、通配、时间窗与调用方不可转授的行由服务端原样保留。
+     */
+    @RequiresPermission(resource = "role", action = "grant")
+    @PostMapping("grants/replaceRoleAllow")
+    public Result<GrantCommandService.RoleAllowResult> replaceRoleAllow(
+            @RequestParam String roleId,
+            @RequestBody(required = false) List<SysGrant> grants,
+            @RequestParam(required = false) String reason,
+            @RequestParam(required = false) String expectedRevision) {
+        return Result.ok(commandService.replaceRoleAllowGrants(roleId, grants, reason, expectedRevision));
+    }
+
+    /** 角色权限弹窗预演：与落库同源的 dry-run，不写库。 */
+    @RequiresPermission(resource = "role", action = "grant")
+    @PostMapping("grants/replaceRoleAllow/preview")
+    public Result<GrantCommandService.RoleAllowResult> previewRoleAllow(
+            @RequestParam String roleId,
+            @RequestBody(required = false) List<SysGrant> grants,
+            @RequestParam(required = false) String expectedRevision) {
+        return Result.ok(commandService.previewRoleAllowGrants(roleId, grants, expectedRevision));
     }
 
     /** 删除授权。 */

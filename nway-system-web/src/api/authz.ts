@@ -95,6 +95,51 @@ export function preview(payload: { subjectType: string; subjectId: string; grant
   return post('/authz/preview', payload)
 }
 
+/** 角色权限弹窗：单项资源差异 */
+export interface RoleAllowDiff {
+  appCode: string
+  resourceCode: string
+  added: string[]
+  removed: string[]
+  dataScopeChanged: boolean
+  changeType: 'INSERT' | 'UPDATE' | 'DELETE'
+}
+
+/** 角色权限弹窗：保存/预演结果 */
+export interface RoleAllowResult {
+  revision: string
+  affectedUsers: number
+  sampleUsers: string[]
+  inserted: number
+  updated: number
+  deleted: number
+  preservedResources: string[]
+  diffs: RoleAllowDiff[]
+}
+
+/** 角色权限弹窗：差量替换可管理的 ALLOW 授权（服务端保留 DENY/通配等受保护行） */
+export function replaceRoleAllowGrants(
+  roleId: string,
+  grants: Grant[],
+  reason?: string,
+  expectedRevision?: string
+): Promise<Result<RoleAllowResult>> {
+  return post('/authz/grants/replaceRoleAllow', grants, {
+    params: { roleId, reason, expectedRevision }
+  })
+}
+
+/** 角色权限弹窗：与落库同源的 dry-run 预演 */
+export function previewRoleAllowGrants(
+  roleId: string,
+  grants: Grant[],
+  expectedRevision?: string
+): Promise<Result<RoleAllowResult>> {
+  return post('/authz/grants/replaceRoleAllow/preview', grants, {
+    params: { roleId, expectedRevision }
+  })
+}
+
 /** 批量授权 */
 export function batchGrant(payload: { subjectType: string; subjectIds: string[]; grant: Grant; reason?: string }): Promise<Result<number>> {
   return post('/authz/grants/batch', payload)

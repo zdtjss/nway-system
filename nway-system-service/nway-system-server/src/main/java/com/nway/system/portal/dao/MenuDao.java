@@ -102,8 +102,7 @@ public class MenuDao {
      * 查询指定归属租户下启用的菜单（显式租户条件，不依赖当前登录上下文）。
      * <p>
      * 用于读取「资源归属租户」的共享菜单：平台内置资源归 {@code default}、共享应用资源归
-     * {@code public}，按 {@code sys_menu.tenant_code} 的既定语义对<b>所有租户只读可见</b>
-     * （见 {@link Menu#isResourceOwnerTenant()} 与迁移 30 的列注释）。
+     * {@code public}，按 {@code sys_menu.tenant_code} 的既定语义对<b>所有租户只读可见</b>。
      * <p>
      * 必须在 {@code TenantUtil.callAsSystem} 中调用：否则行级租户策略会再叠加当前租户条件，
      * 把共享菜单一并过滤掉。
@@ -209,31 +208,5 @@ public class MenuDao {
                 .set(Menu::getTenantCode, tenantCode)
                 .eq(Menu::getAppCode, appCode)
                 .eq(Menu::getSource, Menu.SOURCE_PLATFORM));
-    }
-
-    /**
-     * 按外部标识批量查询菜单（低代码菜单同步 upsert 命中判断，自动过滤逻辑删记录）
-     */
-    public List<Menu> queryByAppAndExternalIds(String appCode, Collection<String> externalIds) {
-        if (CollectionUtils.isEmpty(externalIds)) {
-            return Collections.emptyList();
-        }
-        QueryBuilder qb = SQL.query(Menu.class)
-                .eq(Menu::getAppCode, appCode)
-                .eq(Menu::getSource, Menu.SOURCE_LOWCODE)
-                .in(Menu::getExternalId, externalIds);
-        return sqlExecutor.queryList(qb);
-    }
-
-    /**
-     * 查询应用下 DIR/PAGE 菜单（低代码平台选择父级菜单用，不含 BTN）
-     */
-    public List<Menu> queryDirAndPageByApp(String appCode) {
-        QueryBuilder qb = SQL.query(Menu.class)
-                .eq(Menu::getAppCode, appCode)
-                .eq(Menu::getIsEnabled, true)
-                .in(Menu::getType, List.of("DIR", "PAGE"))
-                .orderBy(Menu::getSequence);
-        return sqlExecutor.queryList(qb);
     }
 }
