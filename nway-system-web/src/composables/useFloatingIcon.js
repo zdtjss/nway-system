@@ -34,7 +34,7 @@ export function useFloatingIcon() {
             // localStorage 内容异常时回退默认位置
         }
         // 默认右上角（避开顶部自动隐藏工具栏）
-        return clampPos({ left: window.innerWidth - ICON_SIZE - 20, top: 56 })
+        return clampPos({ left: window.innerWidth - ICON_SIZE - 18, top: 50 })
     }
 
     const pos = ref(readPos())

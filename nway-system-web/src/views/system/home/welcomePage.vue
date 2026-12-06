@@ -30,12 +30,11 @@ defineOptions({ name: 'welcomePage' })
 
 <style scoped>
 .welcome-page {
-    position: relative;
+    position: absolute;
+    inset: 0;
     display: flex;
     align-items: center;
     justify-content: center;
-    min-height: 100vh;
-    height: 100vh;
     overflow: hidden;
     background: linear-gradient(145deg, #f8fafc 0%, #eef2f7 50%, #e8edf5 100%);
 }
