@@ -740,6 +740,7 @@ npm run dev
 | Node.js | 20.19+（推荐 22 LTS） |
 | MariaDB | 10.11+ |
 | Redis | 7+ |
+| Docker | 使用根目录 `Dockerfile` / `build.py` 构建并运行镜像时需要 |
 | 浏览器 | 支持 WebAuthn 的现代浏览器（生物识别需 HTTPS 或 localhost） |
 
 ### 1. 获取代码
@@ -849,30 +850,59 @@ npm run lint        # ESLint 检查并修复
 npm run format      # Prettier 格式化 src/
 ```
 
-### 5. Docker 部署
+### 5. 快速构建 Docker 应用
+
+仓库根目录的 [Dockerfile](Dockerfile) 为一体化镜像：Nginx 托管前端静态资源并把 `/nway-system/` 反向代理到容器内后端，后端固定以 `docker` profile 运行（仅监听容器内 `127.0.0.1:9081`）。根目录的 [build.py](build.py) 在宿主机一键完成证书准备、数据库初始化（可选）、前后端打包、镜像构建、容器重启与健康检查。
+
+前提：Docker 可用，并已安装 JDK 21、Maven 3.9+、Node 20+（前后端在宿主机打包，镜像内不执行 mvn / npm），且目标 MariaDB、Redis 可访问。
+
+#### ① 修改数据库连接配置
+
+需要修改两处并保持一致，否则「全量发布重建的库」与「容器实际连接的库」会不一致：
+
+| 位置 | 作用 | 修改内容 |
+| --- | --- | --- |
+| [build.py](build.py#L46-L53) 顶部常量 | 全量发布时重建数据库、执行 `db/` 初始化 SQL | `DB_HOST`、`DB_PORT`、`DB_NAME`、`DB_USER`、`DB_PASSWORD`、`DB_ROOT_USER`、`DB_ROOT_PASSWORD` |
+| [application-docker.yml](nway-system-service/nway-system-server/src/main/resources/application-docker.yml) | 容器运行时的数据源与 Redis 连接 | `spring.datasource.druid.url` / `username` / `password`、`spring.data.redis.host` / `port` |
+
+- 若不想改动仓库内配置文件，可在 `nway-system` 目录放置一份 `application-docker.yml`：`build.py` 会在构建期间按提示确认是否替换到后端 resources，构建结束（无论成功失败）后还原源文件；未检测到时也可按提示输入其他文件路径。
+- 数据源与 Redis 也可用环境变量（`SPRING_DATASOURCE_URL`、`SPRING_DATASOURCE_USERNAME`、`SPRING_DATASOURCE_PASSWORD`、`SPRING_DATA_REDIS_HOST` 等）覆盖，但 `build.py` 默认只注入 `JWT_CRYPTO_KEY`；需要覆盖其他变量（如 `AI_CRYPTO_KEY`）时，请自行调整容器启动命令或编排文件。
+- `JWT_CRYPTO_KEY` 必须在首次启动前固定：库中 JWT 私钥用它加密，修改后旧私钥将无法解密；多实例部署必须一致，生产环境不要沿用脚本中的演示值。
+
+#### ② 执行构建
 
 ```bash
-# 后端（在 nway-system-service 目录执行）
-docker build -t nway-system-service .
-
-# 前端（在 nway-system-web 目录执行）
-docker build -t nway-system-web .
+cd nway-system
+python build.py
 ```
 
-后端容器使用 `docker` profile，需注入数据源与 Redis 环境变量：
+脚本会依次交互确认以下选项（直接回车采用默认值）：
 
-```bash
-docker run -d --name nway-system-service \
-  -e SPRING_DATASOURCE_URL='jdbc:mariadb://mariadb:3306/nway_system' \
-  -e SPRING_DATASOURCE_USERNAME=nway_system \
-  -e SPRING_DATASOURCE_PASSWORD=<password> \
-  -e SPRING_DATA_REDIS_HOST=redis \
-  -e JWT_CRYPTO_KEY=<jwt-private-key-master-key> \
-  -e AI_CRYPTO_KEY=<your-ai-master-key> \
-  -p 8081:8081 nway-system-service
-```
+| 提示 | 默认值 | 说明 |
+| --- | --- | --- |
+| 镜像名称与标签 | `nway-system:latest` | 输入自定义镜像名与标签 |
+| 是否全量发布 | `n` | `y` 删除并重建目标数据库与业务账号，再按文件名顺序执行 `nway-system-service/db/` 下全部 `[0-9][0-9]_*.sql`；`n` 跳过数据库重建 |
+| 是否跳过后端打包 | `n` | `y` 复用已有 jar，不执行 Maven |
+| 构建期间是否替换 application-docker.yml | 检测到则替换 | 未检测到时按提示输入文件路径，直接回车不替换 |
+| 是否跳过前端打包 | `n` | `y` 复用已有 `dist/`，不执行 npm |
+| docker build 是否使用 --no-cache | `n` | `y` 不使用构建缓存 |
+| 构建完成后是否重启/唤起 Docker 容器 | `y` | `y` 移除同名容器并重新启动，随后等待健康检查通过 |
 
-前端 Nginx 镜像默认把 `/nway-system` 与 `/api` 反向代理到 `nway-system-service:8081`。
+脚本主要流程：
+
+- **证书**：`certs/nway.top.crt|key` 缺失时自动生成（自签 10 年，CN/SAN=nway.top，不入库），已存在则复用。
+- **数据库（全量发布时）**：优先复用本机 `mysql` 客户端或已运行的 MariaDB 容器执行 SQL；root 远程不可用时回退业务账号（需具备建库权限）。
+- **打包与构建**：`mvn -pl nway-system-server -am clean package -DskipTests`、`npm install`（缺少 `node_modules` 时）与 `npm run build`，随后 `docker build`。
+- **重启与检查**：发布宿主机 `80` / `443`；健康检查先验证容器内 `/nway-system/actuator/health` 为 `UP`，再验证 Nginx HTTPS `/health`，3 分钟内未通过会报错退出并保留容器，便于排查。
+
+#### ③ 访问与验证
+
+- 入口：<https://localhost>（自签证书需在浏览器中确认信任；HTTP 80 会自动 301 跳转到 HTTPS，`/health` 除外）。
+- 健康检查：<https://localhost/health> 返回 `OK`。
+- 日志：`docker logs -f nway-system`；Nginx 访问与错误日志同时写入容器内 `/app/logs/nginx/`。
+- 登录：初始化数据库后使用 `admin / 1`，首次登录后请立即修改密码。
+
+> 也可直接执行 `docker build -t nway-system .` 与 `docker run -d --name nway-system -p 80:80 -p 443:443 -e JWT_CRYPTO_KEY=<key> nway-system`，但需先保证后端 jar、前端 `dist/` 与 `certs/` 已就绪，并自行完成数据库初始化。
 
 ---
 
@@ -1031,6 +1061,8 @@ import { FileUpload, FilePreview } from '@nway/file/vue'
 
 ```text
 nway-system/
+├── build.py                              # 一键构建：证书、数据库初始化、前后端打包、镜像构建、重启与健康检查
+├── Dockerfile                            # 一体化镜像：Nginx 托管前端 + 反向代理后端
 ├── docs/                                 # 对接文档（开放平台、身份认证、文件管理、子应用页签）与配图
 ├── nway-system-service/                  # 后端 Maven 多模块工程
 │   ├── nway-system-server/               # 唯一可部署应用：启动、装配、HTTP 适配、打包
@@ -1083,7 +1115,7 @@ nway-system/
 | `application.yml` | 公共配置：端口、JWT、文件、消息、AI、Actuator |
 | `application-local.yml` | 本地开发：数据库、Redis、AI 工作目录 |
 | `application-test.yml` | 测试环境 |
-| `application-docker.yml` | 容器部署：数据源与 Redis 全部通过环境变量注入 |
+| `application-docker.yml` | 容器部署：数据源与 Redis 内置默认值，支持同名环境变量覆盖 |
 
 ### 常用环境变量
 

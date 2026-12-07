@@ -2,9 +2,13 @@
 # -*- coding: utf-8 -*-
 """nway-system 构建脚本：宿主机打包前后端产物 + 构建 Docker 镜像。
 
-运行后按提示交互选择是否全量发布、构建完成后是否重启容器：
-  - 全量发布：重建目标数据库并执行 db 初始化脚本，再打包前后端、构建镜像并重启容器；
-  - 非全量构建：跳过数据库重建，仅打包并构建镜像（可选择是否重启容器）。
+所有选项均在运行时按提示交互确认，直接回车使用默认值：
+  - 镜像名称与标签（默认 nway-system:latest）；
+  - 是否全量发布：重建目标数据库并执行 db 初始化脚本；
+  - 是否跳过后端 / 前端打包：跳过时复用已有产物；
+  - 构建期间是否替换 application-docker.yml；
+  - docker build 是否使用 --no-cache；
+  - 构建完成后是否重启/唤起容器。
 
 容器内 Nginx 同时监听 HTTP 80（/health 与 HTTPS 跳转）和 HTTPS 443，
 宿主机同时发布 80 与 443；访问 HTTP 80 会自动 301 跳转到 HTTPS（/health 除外）；
@@ -14,17 +18,14 @@ HTTPS 使用 certs/nway.top.crt|key（自签 10 年，CN/SAN=nway.top），
 重启容器后通过容器内 Actuator 健康检查（/nway-system/actuator/health）确认启动成功；
 3 分钟内未通过则报错退出，容器保留不清理，便于执行 docker logs 查看完整日志。
 
-若脚本所在目录存在 application-docker.yml，会自动将其复制到后端 resources 目录参与构建；
-该替换仅在本次构建中生效，构建结束（无论成功失败）都会自动还原源文件。
+若脚本所在目录存在 application-docker.yml，默认在构建期间将其复制到后端 resources；
+也可按提示输入其他路径，直接回车则不替换。该替换仅在本次构建中生效，
+构建结束（无论成功失败）都会自动还原源文件。
 
-示例：
+用法：
   python build.py
-  python build.py --local-config application-docker.yml
-  python build.py --image nway-system:1.0.0 --no-cache
-  python build.py --skip-frontend
 """
 
-import argparse
 import json
 import os
 import shutil
@@ -105,6 +106,14 @@ def confirm(prompt: str, default: bool) -> bool:
         print("请输入 y 或 n")
 
 
+def ask(prompt: str, default: str) -> str:
+    try:
+        answer = input("{} [{}]: ".format(prompt, default)).strip()
+    except EOFError:
+        return default
+    return answer or default
+
+
 def run(cmd: Sequence[str], cwd: Path, stdin=None,
         input_bytes: Optional[bytes] = None, env: Optional[dict] = None) -> None:
     log("执行：{}  (cwd={})".format(" ".join(str(part) for part in cmd), cwd))
@@ -116,6 +125,23 @@ def run(cmd: Sequence[str], cwd: Path, stdin=None,
     except subprocess.CalledProcessError as exc:
         sys.exit("[build] 命令执行失败（exit={}）：{}".format(
             exc.returncode, " ".join(str(part) for part in cmd)))
+
+
+def choose_local_config(skip_backend: bool) -> Optional[Path]:
+    if skip_backend:
+        return None
+    if AUTO_DOCKER_CONFIG.is_file():
+        if not confirm("检测到 {}，是否在构建期间替换到后端 resources".format(
+                AUTO_DOCKER_CONFIG.name), default=True):
+            return None
+        return AUTO_DOCKER_CONFIG.resolve()
+    raw = input("构建期间要替换的 application-docker.yml 路径（直接回车不替换）: ").strip()
+    if not raw:
+        return None
+    path = Path(raw).expanduser()
+    if not path.is_file():
+        sys.exit("[build] 指定的配置文件不存在：{}".format(path))
+    return path.resolve()
 
 
 def build_backend(local_config: Optional[Path]) -> None:
@@ -354,54 +380,30 @@ def restart_container(image: str) -> None:
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(
-        description="打包 nway-system 前后端并构建/部署 Docker 镜像",
-        formatter_class=argparse.RawDescriptionHelpFormatter,
-        epilog=__doc__,
-    )
-    parser.add_argument(
-        "--local-config",
-        type=Path,
-        help="用于替换后端 application-docker.yml 的文件路径（仅构建期间生效，结束后自动还原）；"
-             "未指定时会自动使用脚本目录下的 application-docker.yml",
-    )
-    parser.add_argument(
-        "--image",
-        default="nway-system:latest",
-        help="镜像名称与标签，默认 nway-system:latest",
-    )
-    parser.add_argument("--skip-backend", action="store_true", help="跳过后端打包")
-    parser.add_argument("--skip-frontend", action="store_true", help="跳过前端打包")
-    parser.add_argument("--no-cache", action="store_true", help="docker build 使用 --no-cache")
-    args = parser.parse_args()
-
-    if args.skip_backend and args.local_config:
-        parser.error("--local-config 需要执行后端打包，不能与 --skip-backend 同时使用")
-
     ensure_certs()
 
-    local_config = args.local_config.resolve() if args.local_config else None
-    if local_config is None and AUTO_DOCKER_CONFIG.is_file():
-        local_config = AUTO_DOCKER_CONFIG.resolve()
-        log("检测到 {}，构建期间将复制到后端 resources".format(AUTO_DOCKER_CONFIG))
-
+    image = ask("镜像名称与标签", "nway-system:latest")
     full_release = confirm("是否全量发布（重建数据库并执行 db 初始化 SQL）", default=False)
+    skip_backend = confirm("是否跳过后端打包（复用已有 jar）", default=False)
+    local_config = choose_local_config(skip_backend)
+    skip_frontend = confirm("是否跳过前端打包（复用已有 dist）", default=False)
+    no_cache = confirm("docker build 是否使用 --no-cache", default=False)
     restart = confirm("构建完成后是否重启/唤起 Docker 容器", default=True)
 
     if full_release:
         init_database()
 
-    if not args.skip_backend:
+    if not skip_backend:
         build_backend(local_config)
-    if not args.skip_frontend:
+    if not skip_frontend:
         build_frontend()
 
-    build_image(args.image, args.no_cache)
+    build_image(image, no_cache)
     if restart:
-        restart_container(args.image)
+        restart_container(image)
     else:
         log("未重启容器")
-    log("完成：镜像 {}".format(args.image))
+    log("完成：镜像 {}".format(image))
 
 
 if __name__ == "__main__":
