@@ -290,6 +290,9 @@ public class RoleService {
             App app = appMap.get(dto.getAppCode());
             if (app != null) {
                 dto.setAppName(app.getAppName());
+            } else if (WILDCARD_APP_CODE.equals(dto.getAppCode())) {
+                // 平台级角色无对应应用记录，展示约定与授权视图一致
+                dto.setAppName("全部应用");
             }
             String tenantCode = displayTenant(dto.getTenantCode(), dto.getAppCode(), appMap);
             if (StringUtils.isNotBlank(tenantCode)) {

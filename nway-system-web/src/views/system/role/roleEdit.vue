@@ -8,7 +8,7 @@
         </el-form-item>
         <el-form-item label="所属应用" prop="appCode">
             <el-select v-model="form.appCode" filterable style="width: 100%">
-                <el-option label="平台级（跨应用）" value="*" />
+                <el-option label="全部应用" value="*" />
                 <el-option v-for="app in appList" :key="app.appCode" :label="app.appName" :value="app.appCode" />
             </el-select>
         </el-form-item>
