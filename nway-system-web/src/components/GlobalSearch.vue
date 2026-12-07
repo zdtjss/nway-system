@@ -169,9 +169,10 @@ onBeforeUnmount(() => {
     height: 40px;
     box-sizing: border-box;
     border-radius: 50%;
-    background: #fff;
-    border: 1px solid #e4e7ed;
-    box-shadow: 0 4px 16px rgba(0, 0, 0, 0.16);
+    /* 默认透明，避免遮挡其下方内容；悬停/展开时再显示完整样式 */
+    background: transparent;
+    border: 1px solid transparent;
+    box-shadow: none;
     display: flex;
     align-items: center;
     justify-content: center;
@@ -221,11 +222,14 @@ onBeforeUnmount(() => {
     background-repeat: no-repeat;
     background-position: center;
     pointer-events: none;
-    transition: filter 0.18s;
+    /* 默认淡显，保留可发现性，同时能看清被遮挡的内容 */
+    opacity: 0.3;
+    transition: opacity 0.18s, filter 0.18s;
 }
 
 .gs-icon:hover .gs-icon-img,
 .gs-icon.is-active .gs-icon-img {
+    opacity: 1;
     filter: brightness(0) invert(1);
 }
 
