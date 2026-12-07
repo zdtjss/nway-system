@@ -81,15 +81,19 @@
             <el-tab-pane label="变更记录" name="changes">
                 <el-form :inline="true">
                     <el-form-item label="主体类型">
-                        <el-select v-model="changeQuery.targetType" style="width: 140px">
-                            <el-option label="角色" value="ROLE" />
-                            <el-option label="用户" value="USER" />
-                            <el-option label="岗位" value="POSITION" />
-                            <el-option label="应用" value="APP" />
+                        <el-select v-model="changeQuery.targetType" style="width: 140px"
+                            @change="changeQuery.targetId = ''">
+                            <el-option v-for="t in SUBJECT_TYPES" :key="t.value" :label="t.label" :value="t.value" />
                         </el-select>
                     </el-form-item>
-                    <el-form-item label="主体ID">
-                        <el-input v-model="changeQuery.targetId" style="width: 220px" />
+                    <el-form-item label="主体">
+                        <el-input v-if="changeQuery.targetType === 'USER'" v-model="changeQuery.targetId"
+                            placeholder="工号，如 001" style="width: 220px" @keyup.enter="loadChanges" />
+                        <el-select v-else v-model="changeQuery.targetId" filterable clearable
+                            placeholder="按名称选择" style="width: 280px">
+                            <el-option v-for="o in changeSubjectOptions" :key="o.value" :label="o.label"
+                                :value="o.value" />
+                        </el-select>
                     </el-form-item>
                     <el-form-item>
                         <el-button :icon="Search" @click="loadChanges">查询</el-button>
@@ -99,7 +103,9 @@
                     <el-table-column prop="createTime" label="时间" width="180" />
                     <el-table-column prop="actorId" label="操作人" width="120" />
                     <el-table-column prop="targetType" label="类型" width="100" />
-                    <el-table-column prop="targetId" label="主体" width="160" />
+                    <el-table-column label="主体" min-width="200">
+                        <template #default="{ row }">{{ subjectLabel(row.targetType, row.targetId) }}</template>
+                    </el-table-column>
                     <el-table-column prop="reason" label="原因" min-width="160" />
                     <el-table-column prop="authzVersion" label="版本" width="90" />
                     <el-table-column label="差异">
@@ -125,15 +131,25 @@
             <el-tab-pane label="授权维护" name="grants">
                 <el-form :inline="true">
                     <el-form-item label="主体类型">
-                        <el-select v-model="grantQuery.subjectType" style="width: 130px">
-                            <el-option label="角色" value="ROLE" />
-                            <el-option label="用户" value="USER" />
-                            <el-option label="岗位" value="POSITION" />
-                            <el-option label="应用" value="APP" />
+                        <el-select v-model="grantQuery.subjectType" style="width: 130px"
+                            @change="onGrantSubjectTypeChange">
+                            <el-option v-for="t in SUBJECT_TYPES" :key="t.value" :label="t.label" :value="t.value" />
                         </el-select>
                     </el-form-item>
-                    <el-form-item label="主体ID">
-                        <el-input v-model="grantQuery.subjectId" style="width: 220px" />
+                    <el-form-item label="主体">
+                        <el-input v-if="grantQuery.subjectType === 'USER'" v-model="grantQuery.subjectId"
+                            placeholder="工号，如 001" style="width: 220px" @keyup.enter="loadGrants" />
+                        <el-select v-else v-model="grantQuery.subjectId" filterable clearable
+                            placeholder="按名称选择" style="width: 280px">
+                            <el-option v-for="o in grantSubjectOptions" :key="o.value" :label="o.label"
+                                :value="o.value" />
+                        </el-select>
+                    </el-form-item>
+                    <el-form-item label="应用">
+                        <el-select v-model="grantQuery.appCode" clearable filterable placeholder="留空=全部"
+                            style="width: 180px">
+                            <el-option v-for="a in appList" :key="a.appCode" :label="a.appName" :value="a.appCode" />
+                        </el-select>
                     </el-form-item>
                     <el-form-item>
                         <el-button :icon="Search" @click="loadGrants">查询</el-button>
@@ -141,7 +157,7 @@
                         <el-button @click="openBatch()">批量授权</el-button>
                     </el-form-item>
                 </el-form>
-                <el-table :data="grantList" stripe>
+                <el-table :data="grantDisplayList" stripe>
                     <el-table-column label="效果" width="90">
                         <template #default="{ row }">
                             <el-tag :type="row.effect === 'DENY' ? 'danger' : 'success'" size="small">{{ row.effect }}</el-tag>
@@ -247,7 +263,9 @@
         <el-dialog v-model="grantDialog" :title="grantForm.id ? '编辑授权' : '新增授权'" width="760px">
             <el-form :model="grantForm" label-width="96px">
                 <el-form-item label="主体">
-                    <el-input :model-value="`${grantQuery.subjectType}:${grantQuery.subjectId}`" disabled />
+                    <el-input
+                        :model-value="`${subjectTypeLabel(grantQuery.subjectType)}：${subjectLabel(grantQuery.subjectType, grantQuery.subjectId)}`"
+                        disabled />
                 </el-form-item>
                 <el-form-item label="应用">
                     <el-select v-model="grantForm.appCode" filterable :disabled="!!grantForm.id"
@@ -302,19 +320,22 @@
         </el-dialog>
 
         <!-- 批量授权：多主体同一资源动作/范围 -->
-        <el-dialog v-model="batchDialog" title="批量授权" width="760px">
+        <el-dialog v-model="batchDialog" title="批量授权" width="760px" draggable>
             <el-form :model="batchForm" label-width="110px">
                 <el-form-item label="主体类型">
-                    <el-select v-model="batchForm.subjectType" style="width: 100%">
-                        <el-option label="角色" value="ROLE" />
-                        <el-option label="用户" value="USER" />
-                        <el-option label="岗位" value="POSITION" />
-                        <el-option label="应用" value="APP" />
+                    <el-select v-model="batchForm.subjectType" style="width: 100%"
+                        @change="onBatchSubjectTypeChange">
+                        <el-option v-for="t in SUBJECT_TYPES" :key="t.value" :label="t.label" :value="t.value" />
                     </el-select>
                 </el-form-item>
-                <el-form-item label="主体ID">
-                    <el-input v-model="batchForm.subjectIdsText" type="textarea" :rows="3"
-                        placeholder="多个主体用逗号或换行分隔，如 role_a,role_b" />
+                <el-form-item label="主体">
+                    <el-input v-if="batchForm.subjectType === 'USER'" v-model="batchForm.subjectIdsText"
+                        type="textarea" :rows="3" placeholder="多个工号用逗号或换行分隔，如 001,002" />
+                    <el-select v-else v-model="batchForm.subjectIds" multiple filterable collapse-tags
+                        collapse-tags-tooltip placeholder="按名称选择，可多选" style="width: 100%">
+                        <el-option v-for="o in batchSubjectOptions" :key="o.value" :label="o.label"
+                            :value="o.value" />
+                    </el-select>
                 </el-form-item>
                 <el-form-item label="应用">
                     <el-select v-model="batchForm.appCode" filterable style="width: 100%" @change="onBatchAppChange">
@@ -462,7 +483,8 @@ import {
     type CoverageReport, type ResourceVo
 } from '@/api/resource'
 import { queryEnabled, type App } from '@/api/app'
-import { queryTenantOptions } from '@/api/role'
+import { queryPage as queryRolePage, queryTenantOptions, type RoleDto } from '@/api/role'
+import { queryAll as queryAllPositions, type PositionDto } from '@/api/position'
 import type { TenantDto } from '@/api/tenant'
 
 const tab = ref('effective')
@@ -470,6 +492,48 @@ const tab = ref('effective')
 const appList = ref<App[]>([])
 /** 归属租户下拉选项（按当前用户可管理范围收敛） */
 const tenantList = ref<TenantDto[]>([])
+/** 主体选择项：角色/岗位回填主键 ID，应用回填 appCode，用户直接填工号 */
+const roleOptions = ref<RoleDto[]>([])
+const positionOptions = ref<PositionDto[]>([])
+
+/** 授权主体类型（值与后端 SysGrant.subjectType 一致） */
+const SUBJECT_TYPES = [
+    { label: '角色', value: 'ROLE' },
+    { label: '用户', value: 'USER' },
+    { label: '岗位', value: 'POSITION' },
+    { label: '应用', value: 'APP' }
+]
+
+function subjectTypeLabel(type: string): string {
+    return SUBJECT_TYPES.find(t => t.value === type)?.label || type
+}
+
+/** 主体下拉选项：按名称展示，值仍复用后端要求的主键 ID / appCode */
+function subjectOptionsFor(type: string): { label: string; value: string }[] {
+    if (type === 'ROLE') {
+        return roleOptions.value.filter(r => r.id).map(r => ({
+            label: `${r.roleName}（${r.roleCode}${r.tenantName ? ' · ' + r.tenantName : ''}）`,
+            value: r.id!
+        }))
+    }
+    if (type === 'POSITION') {
+        return positionOptions.value.filter(p => p.id).map(p => ({
+            label: `${p.positionName}（${p.positionCode}${p.tenantName ? ' · ' + p.tenantName : ''}）`,
+            value: p.id!
+        }))
+    }
+    if (type === 'APP') {
+        return appList.value.map(a => ({ label: a.appName, value: a.appCode }))
+    }
+    return []
+}
+
+/** 展示主体名称；已删除的主体或资源类变更记录回退原始 ID */
+function subjectLabel(type: string | undefined, id: string | undefined): string {
+    if (!id || type === 'USER') return id || ''
+    const hit = subjectOptionsFor(type).find(o => o.value === id)
+    return hit ? hit.label : id
+}
 
 const employeeId = ref('')
 const effectiveList = ref<EffectiveResource[]>([])
@@ -480,10 +544,24 @@ const decision = ref<Decision | null>(null)
 
 const changeQuery = ref({ targetType: 'ROLE', targetId: '' })
 const changeList = ref<GrantChange[]>([])
+const changeSubjectOptions = computed(() => subjectOptionsFor(changeQuery.value.targetType))
 
 // ====== 授权维护 ======
-const grantQuery = ref({ subjectType: 'ROLE', subjectId: '' })
+const grantQuery = ref({ subjectType: 'ROLE', subjectId: '', appCode: '' })
 const grantList = ref<Grant[]>([])
+const grantSubjectOptions = computed(() => subjectOptionsFor(grantQuery.value.subjectType))
+
+/** 列表按应用筛选：留空展示全部 */
+const grantDisplayList = computed(() =>
+    grantQuery.value.appCode
+        ? grantList.value.filter(g => g.appCode === grantQuery.value.appCode)
+        : grantList.value)
+
+/** 切换主体类型后清空已选主体与旧列表，避免沿用上一类型的主键 */
+function onGrantSubjectTypeChange() {
+    grantQuery.value.subjectId = ''
+    grantList.value = []
+}
 const grantDialog = ref(false)
 const previewResult = ref<PreviewResult | null>(null)
 const grantForm = ref<any>({
@@ -640,19 +718,26 @@ async function removeGrant(row: Grant) {
 // ====== 批量授权 ======
 const batchDialog = ref(false)
 const batchForm = ref<any>({
-    subjectType: 'ROLE', subjectIdsText: '', appCode: 'nway-system', resourceCode: '',
-    actionsList: [] as string[], effect: 'ALLOW', dataScope: 'SELF', deptCodesText: '',
+    subjectType: 'ROLE', subjectIds: [] as string[], subjectIdsText: '', appCode: 'nway-system',
+    resourceCode: '', actionsList: [] as string[], effect: 'ALLOW', dataScope: 'SELF', deptCodesText: '',
     expireAt: null, reason: ''
 })
+const batchSubjectOptions = computed(() => subjectOptionsFor(batchForm.value.subjectType))
 
 const batchMissingRead = computed(() =>
     missingRead(batchForm.value.appCode, batchForm.value.resourceCode, batchForm.value.actionsList))
 
+/** 切换主体类型后清空两种录入方式，避免残留上一类型的 ID */
+function onBatchSubjectTypeChange() {
+    batchForm.value.subjectIds = []
+    batchForm.value.subjectIdsText = ''
+}
+
 function openBatch() {
     batchForm.value = {
-        subjectType: grantQuery.value.subjectType, subjectIdsText: '', appCode: 'nway-system',
-        resourceCode: '', actionsList: [], effect: 'ALLOW', dataScope: 'SELF',
-        deptCodesText: '', expireAt: null, reason: ''
+        subjectType: grantQuery.value.subjectType, subjectIds: [], subjectIdsText: '',
+        appCode: 'nway-system', resourceCode: '', actionsList: [], effect: 'ALLOW',
+        dataScope: 'SELF', deptCodesText: '', expireAt: null, reason: ''
     }
     batchDialog.value = true
 }
@@ -672,10 +757,11 @@ function onBatchAppChange() {
 }
 
 async function doBatch() {
-    const subjectIds = batchForm.value.subjectIdsText
-        .split(/[,\s;]+/).map((s: string) => s.trim()).filter(Boolean)
+    const subjectIds = batchForm.value.subjectType === 'USER'
+        ? batchForm.value.subjectIdsText.split(/[,\s;]+/).map((s: string) => s.trim()).filter(Boolean)
+        : [...(batchForm.value.subjectIds || [])]
     if (subjectIds.length === 0) {
-        ElMessage.warning('请填写至少一个主体ID')
+        ElMessage.warning('请至少选择一个主体')
         return
     }
     if (!batchForm.value.resourceCode) {
@@ -870,14 +956,19 @@ function pretty(json: string) {
 }
 
 onMounted(async () => {
-    const [appRes, tenantRes] = await Promise.all([
+    const [appRes, tenantRes, roleRes, positionRes] = await Promise.all([
         queryEnabled(),
         queryTenantOptions().catch(() => null),
+        // 主体选择器：角色走角色分页，岗位走全量；无对应权限时降级为空选项
+        queryRolePage({ current: 1, size: 500 }).catch(() => null),
+        queryAllPositions().catch(() => null),
         loadResources(),
         loadTemplates()
     ])
     appList.value = appRes.data || []
     tenantList.value = tenantRes?.data || []
+    roleOptions.value = roleRes?.data?.data || []
+    positionOptions.value = positionRes?.data || []
 })
 </script>
 

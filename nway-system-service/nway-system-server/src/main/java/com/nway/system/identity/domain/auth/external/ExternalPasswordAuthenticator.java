@@ -27,8 +27,7 @@ public class ExternalPasswordAuthenticator {
         if (!properties.isEnabled()) {
             throw new NwaySystemException(ExternalAuthClient.NOT_CONFIGURED, "外部身份认证登录未启用");
         }
-        ExternalAuthClient.ExternalUser externalUser =
-                externalAuthClient.authenticate(loginDTO.getName(), loginDTO.getKey());
+        ExternalAuthClient.ExternalUser externalUser = externalAuthClient.authenticate(loginDTO.getName(), loginDTO.getKey());
         return externalUserProvisioner.resolve(externalUser, loginDTO.getName());
     }
 

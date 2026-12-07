@@ -104,9 +104,14 @@ public class GrantDao {
     }
 
     public List<SysGrant> queryBySubject(String subjectType, String subjectId) {
+        // 最近变更的授权置顶：工作台保存后能立即看到刚写入的行；
+        // 历史迁移行（create_time/modified_time 为 NULL）排在最后
         return sqlExecutor.queryList(SQL.query(SysGrant.class)
                 .eq(SysGrant::getSubjectType, subjectType)
-                .eq(SysGrant::getSubjectId, subjectId));
+                .eq(SysGrant::getSubjectId, subjectId)
+                .orderByDesc(SysGrant::getModifiedTime)
+                .andOrderByDesc(SysGrant::getCreateTime)
+                .andOrderByDesc(SysGrant::getId));
     }
 
     public List<SysGrant> queryBySubjects(String subjectType, Collection<String> subjectIds) {

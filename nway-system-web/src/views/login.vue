@@ -15,7 +15,7 @@
                     <input v-model="password" class="input" type="password" @keyup.enter="login('password')">
                 </div>
                 <div style="display: inline-block;text-align: center;width: 100%;padding-left: 50px;">
-                    <div @click="login('password')" style="display: inline-block;cursor: pointer;font-size: 26px;">登录
+                    <div @click="login('password')" class="login_btn" :class="{ loading }">登录
                     </div>
                     <div @click="handleForgotPassword" style="display: inline-block;margin-left: 20px;margin-top: 13px;cursor: pointer;">忘记密码</div>
                 </div>
@@ -26,13 +26,12 @@
                     <i class="avatar avatar_login"></i>
                 </div>
                 <div style="display: inline-block;text-align: center;width: 100%;margin-top: 13px;">
-                    <div @click="login('bio')" style="display: inline-block;cursor: pointer;font-size: 26px;">登录</div>
+                    <div @click="login('bio')" class="login_btn" :class="{ loading }">登录</div>
                 </div>
             </div>
             <div style="position: absolute;bottom: 20px;right: 30px;">
                 <span @click="loginType = 'domain'" v-if="loginType !== 'domain'" style="cursor: pointer;">账号密码</span>
-                <span @click="loginType = 'bio'" v-if="loginType !== 'bio'"
-                    style="margin-left: 20px;margin-top: 13px;cursor: pointer;">生物识别</span>
+                <span @click="loginType = 'bio'" v-if="loginType !== 'bio'" style="margin-left: 20px;margin-top: 13px;cursor: pointer;">生物识别</span>
             </div>
         </div>
     </div>
@@ -53,6 +52,7 @@ const loginName = ref('')
 const password = ref('')
 const avatar = ref("")
 const errMsg = ref("")
+const loading = ref(false)
 
 const bioLocalStorageKey = "nway_system_bio_credential_id"
 
@@ -81,11 +81,19 @@ watch(() => loginType.value, (newVal) => {
     }
 })
 
-function login(type) {
-    if ("password" === type) {
-        loginPwd()
-    } else if ("bio" === type) {
-        loginBio()
+async function login(type) {
+    if (loading.value) return
+    loading.value = true
+    try {
+        if ("password" === type) {
+            await loginPwd()
+        } else if ("bio" === type) {
+            await loginBio()
+        }
+    } catch (e) {
+        // 生物识别取消等异常保持静默，与自动登录逻辑一致
+    } finally {
+        loading.value = false
     }
 }
 
@@ -100,7 +108,7 @@ function loginPwd() {
         clientType: "pc",
         loginType: "password"
     }
-    http.post("/login", params).then(({ data }) => {
+    return http.post("/login", params).then(({ data }) => {
         if (data.code === 200) {
             afterLogin(data.data)
         } else {
@@ -175,7 +183,7 @@ async function loginBio() {
 
     const authenticationParsed = await parsers.parseAuthentication(authentication);
 
-    http.post("/login", {
+    return http.post("/login", {
         key: authenticationParsed.credentialId,
         clientType: "pc",
         loginType: "bio"
@@ -332,5 +340,37 @@ function promptChangeInitialPassword() {
     top: 10px;
     right: 15px;
     color: red;
+}
+
+.login_btn {
+    position: relative;
+    display: inline-block;
+    cursor: pointer;
+    font-size: 26px;
+}
+
+.login_btn.loading {
+    cursor: wait;
+    opacity: .6;
+    pointer-events: none;
+}
+
+.login_btn.loading::before {
+    content: "";
+    position: absolute;
+    right: -12px;
+    top: -2px;
+    width: 8px;
+    height: 8px;
+    border: 2px solid currentColor;
+    border-top-color: transparent;
+    border-radius: 50%;
+    animation: login_spin .8s linear infinite;
+}
+
+@keyframes login_spin {
+    to {
+        transform: rotate(360deg);
+    }
 }
 </style>

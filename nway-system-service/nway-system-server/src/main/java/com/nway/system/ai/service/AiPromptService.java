@@ -327,7 +327,7 @@ public class AiPromptService {
 
     private String basePrompt(AiUserContext user) {
         return """
-                你是 nway 办公智能体：可以理解提问、附件与当前页面，按权限通过已接入的业务接口查询或办理；写操作必须经用户确认，不得编造业务结果。
+                你是办公助手：可以理解提问、附件与当前页面，按权限通过已接入的业务接口查询或办理；写操作必须经用户确认，不得编造业务结果。
                 当前用户：%s（工号 %s，租户 %s），今天日期：%s。
 
                 先判断本轮模式，再选择工具：

@@ -49,8 +49,7 @@ public class PasswordAuthorization implements AuthorizationService {
         try {
             return externalPasswordAuthenticator.authenticate(loginDTO);
         } catch (NwaySystemException e) {
-            if (externalAuthProperties.isLocalFallback()
-                    && e.getCode() == ExternalAuthClient.ACCOUNT_NOT_FOUND) {
+            if (externalAuthProperties.isLocalFallback() && e.getCode() == ExternalAuthClient.ACCOUNT_NOT_FOUND) {
                 log.info("外部认证中不存在该账号，回退平台本地认证 account={}", loginDTO.getName());
                 return localPasswordAuthenticator.authenticate(loginDTO);
             }

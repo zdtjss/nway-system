@@ -5,6 +5,7 @@ import com.nway.spring.jdbc.annotation.Table;
 import com.nway.spring.jdbc.annotation.enums.ColumnType;
 import com.nway.spring.jdbc.sql.LogicFieldStrategy;
 import com.nway.spring.jdbc.sql.fill.StringIdStrategy;
+import com.nway.system.common.persistence.*;
 import lombok.Data;
 
 import java.time.LocalDateTime;
@@ -73,16 +74,22 @@ public class SysGrant {
     /** 主体归属租户 */
     private String tenantCode;
 
+    @Column(fillStrategy = CurrentEmployeeIdOnInsert.class)
     private String creatorId;
 
+    @Column(fillStrategy = CurrentUserRealNameOnInsert.class)
     private String creatorName;
 
+    @Column(fillStrategy = CurrentEmployeeId.class)
     private String modifierId;
 
+    @Column(fillStrategy = CurrentUserRealName.class)
     private String modifierName;
 
+    @Column(fillStrategy = LocalDateTimeNowOnInsert.class)
     private LocalDateTime createTime;
 
+    @Column(fillStrategy = LocalDateTimeNow.class)
     private LocalDateTime modifiedTime;
 
     @Column(fillStrategy = LogicFieldStrategy.class, permissionStrategy = LogicFieldStrategy.class)

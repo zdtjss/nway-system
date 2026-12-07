@@ -15,8 +15,9 @@ LABEL maintainer="nway-system"
 # 时区 Asia/Shanghai + 安装 wget 用于健康检查
 ENV TZ=Asia/Shanghai
 RUN ln -snf /usr/share/zoneinfo/$TZ /etc/localtime && echo $TZ > /etc/timezone
-# JVM 参数：限制容器内存占用百分比并使用 G1GC
-ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC"
+# JVM 参数：限制容器内存占用百分比并使用 G1GC；固定以 docker profile 启动
+ENV JAVA_OPTS="-XX:MaxRAMPercentage=75.0 -XX:+UseG1GC" \
+    SPRING_PROFILES_ACTIVE=docker
 WORKDIR /app
 # nway-system-server 的 finalName 默认为 artifactId-version：nway-system-server-1.0.0.jar
 COPY --from=builder /build/nway-system-server/target/nway-system-server-1.0.0.jar /app/nway-system-server.jar

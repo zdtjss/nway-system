@@ -1,41 +1,9 @@
 package com.nway.system.identity.service;
 
-import com.nway.system.authorization.entity.SysGrant;
-import com.nway.system.identity.dao.RoleDao;
-import com.nway.system.tenant.domain.TenantCodePolicy;
-import com.nway.system.authorization.service.policy.PolicyService;
-import com.nway.system.identity.web.model.UserDto;
-import com.nway.system.common.security.LoginUser;
-import com.nway.system.authorization.domain.MergedPolicy;
-import com.nway.system.authorization.service.decision.AuthzDecisionService;
-import com.nway.system.authorization.service.decision.SubjectContext;
-import com.nway.system.authorization.service.decision.SubjectContextResolver;
-import com.nway.system.common.web.PageVo;
-import com.nway.system.identity.domain.enums.UserStatusEnum;
-import com.nway.system.common.exception.NwaySystemException;
-import com.nway.system.identity.event.UserChangedEvent;
-import com.nway.system.common.security.LoginUserContext;
-import com.nway.system.common.tenant.TenantUtil;
-import com.nway.system.identity.support.TokenInvalidator;
-import com.nway.system.identity.service.TokenVersionPubSubService;
-import com.nway.system.identity.service.UserStatusCache;
-import com.nway.system.identity.dao.SysDeptDao;
-import com.nway.system.identity.dao.SysUserDeptDao;
-import com.nway.system.identity.entity.SysDept;
-import com.nway.system.identity.entity.SysUserDept;
-import com.nway.system.identity.dao.SysUserPositionDao;
-import com.nway.system.identity.dao.UserRoleDao;
-import com.nway.system.identity.entity.Role;
-import com.nway.system.identity.entity.UserRole;
-import com.nway.system.tenant.dao.TenantDao;
-import com.nway.system.tenant.entity.Tenant;
-import com.nway.system.identity.web.model.UserQuery;
-import com.nway.system.common.util.ConverterUtil;
-import com.nway.system.common.util.SensitiveDataUtil;
-import com.nway.system.identity.dao.UserDao;
-import com.nway.system.identity.dao.UserLoginKeyDao;
-import com.nway.system.identity.entity.User;
-import lombok.extern.slf4j.Slf4j;
+import java.util.List;
+import java.util.Map;
+import java.util.stream.Collectors;
+
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.lang3.Strings;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -44,10 +12,37 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
-import java.util.Collections;
-import java.util.List;
-import java.util.Map;
-import java.util.stream.Collectors;
+import com.nway.system.authorization.service.decision.AuthzDecisionService;
+import com.nway.system.authorization.service.decision.SubjectContext;
+import com.nway.system.authorization.service.decision.SubjectContextResolver;
+import com.nway.system.authorization.service.policy.PolicyService;
+import com.nway.system.common.exception.NwaySystemException;
+import com.nway.system.common.security.LoginUser;
+import com.nway.system.common.security.LoginUserContext;
+import com.nway.system.common.tenant.TenantUtil;
+import com.nway.system.common.util.ConverterUtil;
+import com.nway.system.common.util.SensitiveDataUtil;
+import com.nway.system.common.web.PageVo;
+import com.nway.system.identity.dao.SysDeptDao;
+import com.nway.system.identity.dao.SysUserDeptDao;
+import com.nway.system.identity.dao.SysUserPositionDao;
+import com.nway.system.identity.dao.UserDao;
+import com.nway.system.identity.dao.UserLoginKeyDao;
+import com.nway.system.identity.dao.UserRoleDao;
+import com.nway.system.identity.domain.enums.UserStatusEnum;
+import com.nway.system.identity.entity.Role;
+import com.nway.system.identity.entity.SysDept;
+import com.nway.system.identity.entity.SysUserDept;
+import com.nway.system.identity.entity.User;
+import com.nway.system.identity.entity.UserRole;
+import com.nway.system.identity.event.UserChangedEvent;
+import com.nway.system.identity.support.TokenInvalidator;
+import com.nway.system.identity.web.model.UserDto;
+import com.nway.system.identity.web.model.UserQuery;
+import com.nway.system.tenant.dao.TenantDao;
+import com.nway.system.tenant.entity.Tenant;
+
+import lombok.extern.slf4j.Slf4j;
 
 @Slf4j
 @Service

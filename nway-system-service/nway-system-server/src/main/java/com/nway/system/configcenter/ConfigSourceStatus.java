@@ -1,5 +1,7 @@
 package com.nway.system.configcenter;
 
+import com.fasterxml.jackson.annotation.JsonFormat;
+
 import java.time.Instant;
 import java.util.List;
 
@@ -20,7 +22,7 @@ public record ConfigSourceStatus(
         String source,
         String sourceName,
         String hash,
-        Instant loadedAt,
+        @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8") Instant loadedAt,
         Boolean dbAvailable,
         String warning,
         boolean loaded,

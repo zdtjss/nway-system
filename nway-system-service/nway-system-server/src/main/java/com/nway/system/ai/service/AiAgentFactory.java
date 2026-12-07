@@ -202,7 +202,7 @@ public class AiAgentFactory {
         HarnessAgent agent = HarnessAgent.builder()
                 .name(AGENT_ID)
                 .agentId(AGENT_ID)
-                .description("nway 办公智能体：理解提问、附件与当前页面，基于已接入的业务接口完成查询与办理；提交前需用户确认。")
+                .description("办公助手：理解提问、附件与当前页面，基于已接入的业务接口完成查询与办理；提交前需用户确认。")
                 .sysPrompt(systemPrompt)
                 .model(modelService.buildModel(modelEntity))
                 .toolkit(toolkit)
