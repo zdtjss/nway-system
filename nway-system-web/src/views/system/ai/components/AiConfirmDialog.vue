@@ -1,5 +1,5 @@
 <template>
-  <el-dialog v-model="visible" title="确认执行" width="min(1040px, 94vw)" :close-on-click-modal="false"
+  <el-dialog v-model="visible" :title="dialogTitle" width="min(1040px, 94vw)" :close-on-click-modal="false"
              class="confirm-dialog" @closed="onConfirmClosed">
     <div class="confirm-body">
       <div class="confirm-tip">以下操作会修改业务数据，请核对参数后执行。</div>
@@ -107,10 +107,10 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { Plus } from '@element-plus/icons-vue'
 import type { AiFieldDef, ChatEvent } from '@/api/ai'
-import { toolLabel } from '@/utils/aiTool'
+import { rememberedGroupName, toolLabel } from '@/utils/aiTool'
 import {
   rememberInterfaceFields,
   rememberedInterfaceFields,
@@ -141,6 +141,17 @@ const emit = defineEmits<{ (e: 'submit', payload: ConfirmSubmitPayload): void }>
 const visible = ref(false)
 const replyId = ref('')
 const confirmForms = ref<ConfirmForm[]>([])
+
+/**
+ * 标题轻量展示业务能力组：本次写接口命中已读取能力组的主目标时，
+ * 显示“确认执行：组名”；不引入计划协议，也不改变确认表单。
+ */
+const dialogTitle = computed(() => {
+  const names = Array.from(new Set(confirmForms.value
+    .map((form) => rememberedGroupName(form.interfaceCode))
+    .filter((name): name is string => !!name)))
+  return names.length ? `确认执行：${names.join('、')}` : '确认执行'
+})
 
 /**
  * 模型/事件里的入参可能是对象、JSON 字符串，或把参数平铺在 input 上。

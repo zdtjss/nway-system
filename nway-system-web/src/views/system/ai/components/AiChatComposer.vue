@@ -20,6 +20,14 @@
       </div>
     </div>
 
+    <div v-if="groupChip" class="group-chip">
+      <span class="group-chip-label">能力组</span>
+      <span class="group-chip-name">{{ groupChip.name || groupChip.groupCode }}</span>
+      <button type="button" class="group-chip-clear" title="移除能力组" @click="emit('clear-group')">
+        <el-icon><Close /></el-icon>
+      </button>
+    </div>
+
     <div class="composer-toolbar">
       <el-tooltip content="新对话" placement="top" :show-after="300">
         <button class="tool-btn icon-only" type="button" @click="emit('new-chat')">
@@ -146,7 +154,9 @@ const props = defineProps({
   chatModels: { type: Array as () => AiChatModelVo[], default: () => [] },
   autoSpeak: { type: Boolean, default: false },
   autoSpeakTips: { type: String, default: '' },
-  ttsSupported: { type: Boolean, default: false }
+  ttsSupported: { type: Boolean, default: false },
+  /** 已选择的能力组：输入区展示 chip，发送时锁定本轮能力组 */
+  groupChip: { type: Object as () => { groupCode: string; name?: string } | null, default: null }
 })
 
 const emit = defineEmits<{
@@ -155,6 +165,7 @@ const emit = defineEmits<{
   (e: 'new-chat'): void
   (e: 'toggle-voice'): void
   (e: 'toggle-auto-speak'): void
+  (e: 'clear-group'): void
 }>()
 
 const inputEl = ref<HTMLTextAreaElement | null>(null)
@@ -312,6 +323,52 @@ defineExpose({ focus, autoResize, addFiles: addAiFiles })
 .attach-retry {
   color: #3b5bdb;
   font-size: 12px;
+}
+
+.group-chip {
+  max-width: var(--chat-content-width);
+  margin: 0 auto 8px;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 8px 3px 10px;
+  border: 1px solid #dbe5f7;
+  border-radius: 999px;
+  background: #f7faff;
+  color: #3b5bdb;
+  font-size: 12px;
+  width: fit-content;
+}
+
+.group-chip-label {
+  color: #98a1b3;
+  font-size: 11px;
+}
+
+.group-chip-name {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.group-chip-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 16px;
+  height: 16px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #98a1b3;
+  cursor: pointer;
+}
+
+.group-chip-clear:hover {
+  background: #eaf1ff;
+  color: #3b5bdb;
 }
 
 .composer-toolbar {

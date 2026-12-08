@@ -4,11 +4,14 @@ import { getMessages, mergeAssistantMessages, streamChat, uploadChatFile } from 
 import { rememberInterfaceConfig, splitViewSegments } from '@/utils/aiView'
 import {
     INVOKE_TOOL,
+    buildGroupSelectionMessage,
     buildInterfaceSelectionMessage,
     buildToolViews,
     isConfigTool,
     isResultTool,
     markResolvedCandidates,
+    markResolvedGroups,
+    parseGroupCandidates,
     parseInterfaceSelection,
     restoreCompletedTools
 } from '@/utils/aiTool'
@@ -154,6 +157,11 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
                         target.candidates = selection.candidates
                         target.candidateQuery = selection.query
                     }
+                    const groupSelection = parseGroupCandidates(raw)
+                    if (groupSelection) {
+                        target.groups = groupSelection.groups
+                        target.groupQuery = groupSelection.query
+                    }
                 } else if (isResultTool(event.name)) {
                     const tool = target.tools.find((item) => item.id === event.toolCallId)
                     if (tool) {
@@ -295,7 +303,8 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
                 message: text,
                 fileIds,
                 pageContext,
-                selectedInterfaceCode: options.selectedInterfaceCode
+                selectedInterfaceCode: options.selectedInterfaceCode,
+                selectedGroupCode: options.selectedGroupCode
             }, (event) => handleAiEvent(event, target), controller.signal)
         } catch (e) {
             if (e?.name === 'AbortError') {
@@ -323,6 +332,14 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
         input.value = buildInterfaceSelectionMessage(candidate, msg.candidateQuery)
         // 同时把选择结果作为请求字段下发，后端检索时直接锁定该接口
         sendAi({ selectedInterfaceCode: candidate.interfaceCode })
+    }
+
+    /** 组候选点选：把 groupCode 作为明确的续聊指令发回，后端直接使用该能力组。 */
+    function selectAiGroup(msg, group) {
+        if (aiStreaming.value || msg.groupResolved || msg.selectedGroupCode) return
+        msg.selectedGroupCode = group.groupCode
+        input.value = buildGroupSelectionMessage(group, msg.groupQuery || msg.candidateQuery)
+        sendAi({ selectedGroupCode: group.groupCode })
     }
 
     function stopAi() {
@@ -356,6 +373,7 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
             const list = mergeAssistantMessages(res.data || []).map(toPanelMessage)
             restoreCompletedTools(list)
             markResolvedCandidates(list)
+            markResolvedGroups(list)
             aiMessages.value = list
             scrollToBottom(true)
         } catch (e) {
@@ -398,6 +416,11 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
                     if (selection) {
                         ui.candidates = selection.candidates
                         ui.candidateQuery = selection.query
+                    }
+                    const groupSelection = parseGroupCandidates(block.result)
+                    if (groupSelection) {
+                        ui.groups = groupSelection.groups
+                        ui.groupQuery = groupSelection.query
                     }
                     return
                 }
@@ -484,6 +507,7 @@ export function useAiChatSession({ input, attachments, scrollToBottom, followTai
         toggleAiTool,
         sendAi,
         selectAiCandidate,
+        selectAiGroup,
         stopAi,
         openConversation,
         newAiChat,

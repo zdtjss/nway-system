@@ -3,6 +3,7 @@
 --   业务场景：AI 接口 / 模型 / 提示词 / 会话 / 消息
 --   覆盖：
 --     - ai_interface：AI 接口元数据（含 access_mode 访问模式）
+--     - ai_interface_group：AI 业务能力组（面向模型的业务说明书）
 --     - ai_model：模型 Provider（含视觉 / 上下文 / 采样 / 思考等生成参数）
 --     - ai_prompt：提示词（SYSTEM / TASK / FEW_SHOT）
 --     - ai_conversation：会话索引
@@ -55,6 +56,35 @@ CREATE TABLE IF NOT EXISTS ai_interface (
   KEY idx_ai_interface_status (status, tenant_code),
   KEY idx_ai_interface_app (app_code)
 ) COMMENT='AI 接口元数据';
+
+-- AI 业务能力组：一个业务说明 + 1 个主目标接口 + N 个只读支撑接口提示
+--   组是「面向模型的业务说明书」，不是执行器：只保存步骤提示，不保存执行状态
+CREATE TABLE IF NOT EXISTS ai_interface_group (
+  id                    VARCHAR(32)  PRIMARY KEY,
+  group_code            VARCHAR(64)  NOT NULL COMMENT '全局唯一组编码',
+  name                  VARCHAR(100) NOT NULL COMMENT '组名称',
+  description           VARCHAR(1000) NOT NULL COMMENT '面向模型的业务能力描述',
+  app_code              VARCHAR(50)  NOT NULL COMMENT '归属应用，默认取主目标接口 appCode',
+  target_interface_code VARCHAR(64)  NOT NULL COMMENT '主目标接口编码，用于检索展示与权限继承',
+  steps_json            LONGTEXT     NOT NULL COMMENT '有序步骤提示 JSON 数组',
+  search_keywords       VARCHAR(1000) COMMENT '同义词/简称/业务黑话',
+  examples              LONGTEXT     COMMENT '用户表达示例 JSON 数组',
+  search_text           TEXT         COMMENT '组名称+描述+关键词+示例，保存时生成',
+  status                VARCHAR(20)  NOT NULL DEFAULT 'DRAFT' COMMENT 'DRAFT/PUBLISHED/OFFLINE',
+  version               INT          NOT NULL DEFAULT 1 COMMENT '版本号',
+  tenant_code           VARCHAR(20),
+  creator_id            VARCHAR(10),
+  creator_name          VARCHAR(50),
+  modifier_id           VARCHAR(10),
+  modifier_name         VARCHAR(50),
+  create_time           DATETIME,
+  modified_time         DATETIME,
+  is_deleted            BIT          DEFAULT b'0',
+  UNIQUE KEY uidx_ai_interface_group_code (group_code, is_deleted),
+  KEY idx_ai_interface_group_status (status, tenant_code),
+  KEY idx_ai_interface_group_target (target_interface_code),
+  KEY idx_ai_interface_group_app (app_code)
+) COMMENT='AI 业务能力组（说明书）';
 
 -- 模型 Provider：OpenAI 兼容端点
 CREATE TABLE IF NOT EXISTS ai_model (

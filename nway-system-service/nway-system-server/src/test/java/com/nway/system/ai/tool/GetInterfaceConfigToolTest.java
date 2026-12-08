@@ -2,6 +2,7 @@ package com.nway.system.ai.tool;
 
 import com.alibaba.fastjson2.JSON;
 import com.alibaba.fastjson2.JSONObject;
+import com.nway.system.ai.service.AiInterfaceGroupSearchService;
 import com.nway.system.ai.service.AiInterfaceSearchService;
 import com.nway.system.ai.service.AiInterfaceService;
 import com.nway.system.ai.service.AiPermissionService;
@@ -35,6 +36,7 @@ class GetInterfaceConfigToolTest {
     private AiInterfaceService interfaceService;
     private AiPermissionService permissionService;
     private AiInterfaceSearchService searchService;
+    private AiInterfaceGroupSearchService groupSearchService;
     private GetInterfaceConfigTool tool;
     private AiUserContext user;
 
@@ -43,11 +45,14 @@ class GetInterfaceConfigToolTest {
         interfaceService = mock(AiInterfaceService.class);
         permissionService = mock(AiPermissionService.class);
         searchService = mock(AiInterfaceSearchService.class);
+        groupSearchService = mock(AiInterfaceGroupSearchService.class);
         tool = new GetInterfaceConfigTool(
                 interfaceService,
                 searchService,
+                groupSearchService,
                 permissionService,
                 mock(AiSchemaCompiler.class));
+        when(groupSearchService.search(any(), anyString(), any(), anyInt())).thenReturn(List.of());
         when(permissionService.evaluate(any(), any())).thenReturn(
                 new AiPermissionService.PermissionDecision(true, "allowed", "decision-1",
                         "ai:interface", "PUBLIC", List.of()));

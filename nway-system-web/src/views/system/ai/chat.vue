@@ -39,7 +39,7 @@
                          :tool-collapsed="toolCollapsed" :speaking-id="speakingId" :tts-supported="ttsSupported"
                          @toggle-thinking="toggleThinking" @toggle-tool="toggleTool" @speak="speakAiMessage"
                          @preview-file="previewFile" @scroll-follow="trackFollowScroll"
-                         @select-candidate="onSelectCandidate" />
+                         @select-candidate="onSelectCandidate" @select-group="onSelectGroup" />
         </div>
       </div>
 
@@ -48,7 +48,8 @@
                       :stream-cancelable="streamCancelable" :can-send="canSend" :voice-active="voiceActive"
                       :voice-title="voiceTitle" :speech-supported="speechRecognitionSupported"
                       :chat-models="chatModels" :auto-speak="autoSpeak" :auto-speak-tips="autoSpeakTips"
-                      :tts-supported="ttsSupported" @send="send" @stop="stop" @new-chat="newChat"
+                      :tts-supported="ttsSupported" :group-chip="selectedGroup"
+                      @send="send" @stop="stop" @new-chat="newChat" @clear-group="selectedGroup = null"
                       @toggle-voice="toggleAiVoice" @toggle-auto-speak="toggleAutoSpeak">
         <template #toolbar-extra>
           <AiPromptManager :prompts="prompts" :quick-prompt-ids="quickPromptIds" :active-id="activeId"
@@ -100,9 +101,10 @@ import { useAiChatHistory } from '@/composables/useAiChatHistory'
 import { useAiVoice } from '@/composables/useAiVoice'
 import { useAiChatHandoffStore } from '@/stores/aiChatStore'
 import {
-  appendText, buildInterfaceSelectionMessage, buildToolViews, INVOKE_TOOL, isConfigTool,
-  markResolvedCandidates, parseInterfaceSelection, restoreCompletedTools,
-  type AiInterfaceCandidate
+  appendText, buildGroupSelectionMessage, buildInterfaceSelectionMessage, buildToolViews, INVOKE_TOOL,
+  isConfigTool, markResolvedCandidates, markResolvedGroups, parseGroupCandidates,
+  parseInterfaceSelection, restoreCompletedTools,
+  type AiGroupCandidate, type AiInterfaceCandidate
 } from '@/utils/aiTool'
 import { inputFieldLabel, rememberInterfaceConfig, splitViewSegments } from '@/utils/aiView'
 import { followBottom, followLast, trackFollowScroll } from '@/utils/scrollFollow'
@@ -183,6 +185,9 @@ const dragActive = ref(false)
 const viewerUrl = ref('')
 let abortController: AbortController | null = null
 
+/** 输入区展示的能力组 chip：点选组后锁定本轮能力组 */
+const selectedGroup = ref<AiGroupCandidate | null>(null)
+
 /** 轻量对话面板「完整对话」交接过来的内容，消费后立即清空 */
 const aiChatHandoff = useAiChatHandoffStore()
 
@@ -259,6 +264,7 @@ function newChat() {
   messages.value = []
   attachments.value = []
   input.value = ''
+  selectedGroup.value = null
 }
 
 /** 接管轻量对话面板交接的会话、消息、输入、附件与待确认操作，消费后清空。 */
@@ -316,6 +322,10 @@ function toHandoffMessage(raw: any): UiMessage {
     candidateQuery: raw.candidateQuery || '',
     selectedCandidateCode: raw.selectedCandidateCode || '',
     candidateResolved: !!raw.candidateResolved,
+    groups: raw.groups || [],
+    groupQuery: raw.groupQuery || '',
+    selectedGroupCode: raw.selectedGroupCode || '',
+    groupResolved: !!raw.groupResolved,
     streaming: false,
     // 「请到完整对话确认」的提示只在面板内展示，完整对话页直接弹出确认表单
     error: raw.needFullChat ? undefined : raw.error || undefined
@@ -337,6 +347,7 @@ async function openConversation(conv: AiConversationVo) {
     const list = mergeAssistantMessages(res.data || []).map(toUiMessage)
     restoreCompletedTools(list)
     markResolvedCandidates(list)
+    markResolvedGroups(list)
     messages.value = list
     scrollToBottom(true)
   } catch (e) {
@@ -370,6 +381,11 @@ function toUiMessage(message: AiMessage): UiMessage {
         if (selection) {
           ui.candidates = selection.candidates
           ui.candidateQuery = selection.query
+        }
+        const groupSelection = parseGroupCandidates(block.result)
+        if (groupSelection) {
+          ui.groups = groupSelection.groups
+          ui.groupQuery = groupSelection.query
         }
         return
       }
@@ -430,10 +446,14 @@ async function onConvCommand(command: string, conv: AiConversationVo) {
 
 // ==================== 发送 ====================
 
-async function send(options: { selectedInterfaceCode?: string } = {}) {
+async function send(options: { selectedInterfaceCode?: string; selectedGroupCode?: string } = {}) {
   if (!canSend.value || streaming.value) return
   stopAiVoice()
   stopAiSpeaking()
+  // 组 chip 只在点选后的本轮生效；用户手动发送新消息时清除
+  if (!options.selectedGroupCode) {
+    selectedGroup.value = null
+  }
   const text = input.value.trim()
   const files = attachments.value.filter((f) => !f.error && !f.uploading)
   const userMessage: UiMessage = {
@@ -464,7 +484,8 @@ async function send(options: { selectedInterfaceCode?: string } = {}) {
       message: text,
       fileIds: files.map((f) => f.fileId),
       modelId: selectedModelId.value || undefined,
-      selectedInterfaceCode: options.selectedInterfaceCode
+      selectedInterfaceCode: options.selectedInterfaceCode,
+      selectedGroupCode: options.selectedGroupCode
     }, onEvent, signal),
     assistant
   )
@@ -588,6 +609,11 @@ function handleEvent(event: ChatEvent, target: UiMessage) {
           target.candidates = selection.candidates
           target.candidateQuery = selection.query
         }
+        const groupSelection = parseGroupCandidates(raw)
+        if (groupSelection) {
+          target.groups = groupSelection.groups
+          target.groupQuery = groupSelection.query
+        }
         followStreamTail('.thinking-text')
         break
       }
@@ -685,6 +711,15 @@ function onSelectCandidate(msg: UiMessage, candidate: AiInterfaceCandidate) {
   input.value = buildInterfaceSelectionMessage(candidate, msg.candidateQuery)
   // 同时把选择结果作为请求字段下发，后端检索时直接锁定该接口
   nextTick(() => send({ selectedInterfaceCode: candidate.interfaceCode }))
+}
+
+/** 组候选点选：把 groupCode 作为明确的续聊指令发回，并在输入区展示组 chip。 */
+function onSelectGroup(msg: UiMessage, group: AiGroupCandidate) {
+  if (streaming.value || msg.groupResolved || msg.selectedGroupCode) return
+  msg.selectedGroupCode = group.groupCode
+  selectedGroup.value = group
+  input.value = buildGroupSelectionMessage(group, msg.groupQuery || msg.candidateQuery)
+  nextTick(() => send({ selectedGroupCode: group.groupCode }))
 }
 
 // ==================== 附件 ====================
@@ -872,7 +907,10 @@ function buildConfigThinking(raw?: string | null): string {
     return `查询接口配置失败：${data.message || data.error}`
   }
   const candidates = Array.isArray(data?.candidates) ? data.candidates : []
-  if (!candidates.length) return '查询接口配置：未匹配到可用接口'
+  const groups = Array.isArray(data?.groups) ? data.groups : []
+  if (!candidates.length && !groups.length) {
+    return '查询接口配置：未匹配到可用能力'
+  }
   const lines = candidates.map((item: any, index: number) => {
     const name = item?.name || item?.interfaceCode || '未命名接口'
     const code = item?.interfaceCode ? `（${item.interfaceCode}）` : ''
@@ -882,7 +920,14 @@ function buildConfigThinking(raw?: string | null): string {
       : ''
     return `${index + 1}. ${name}${code}${desc}${fields}`
   })
-  return [`查询接口配置：匹配到 ${candidates.length} 个接口`, ...lines].join('\n')
+  const summary: string[] = []
+  if (candidates.length) summary.push(`${candidates.length} 个接口`)
+  if (groups.length) summary.push(`${groups.length} 个能力组`)
+  const result = [`查询接口配置：匹配到 ${summary.join('、')}`, ...lines]
+  groups.forEach((group: any) => {
+    result.push(`能力组：${group?.name || group?.groupCode}（${group?.groupCode}）`)
+  })
+  return result.join('\n')
 }
 
 function uid() {

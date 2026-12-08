@@ -2,12 +2,14 @@ package com.nway.system.ai.tool;
 
 import com.alibaba.fastjson2.JSON;
 import com.nway.system.ai.service.AiErrors;
+import com.nway.system.ai.service.AiInterfaceGroupSearchService;
 import com.nway.system.ai.service.AiInterfaceSearchService;
 import com.nway.system.ai.service.AiInterfaceService;
 import com.nway.system.ai.service.AiLogs;
 import com.nway.system.ai.service.AiPermissionService;
 import com.nway.system.ai.service.AiSchemaCompiler;
 import com.nway.system.ai.domain.AiInterfaceConfig;
+import com.nway.system.ai.domain.AiInterfaceGroupConfig;
 import com.nway.system.ai.domain.AiOutputField;
 import com.nway.system.ai.domain.AiUserContext;
 import io.agentscope.core.message.ToolResultBlock;
@@ -41,11 +43,13 @@ public class GetInterfaceConfigTool extends ToolBase {
 
     private final AiInterfaceService interfaceService;
     private final AiInterfaceSearchService searchService;
+    private final AiInterfaceGroupSearchService groupSearchService;
     private final AiPermissionService permissionService;
     private final AiSchemaCompiler schemaCompiler;
 
     public GetInterfaceConfigTool(AiInterfaceService interfaceService,
                                   AiInterfaceSearchService searchService,
+                                  AiInterfaceGroupSearchService groupSearchService,
                                   AiPermissionService permissionService,
                                   AiSchemaCompiler schemaCompiler) {
         super(ToolBase.builder()
@@ -55,12 +59,15 @@ public class GetInterfaceConfigTool extends ToolBase {
                         1) query：直接传用户原始意图（不要改写成接口名），系统会做规则+语义检索；
                         2) interfaceCode：精确读取某个接口的完整入参/出参定义。
                         返回的 inputSchema 决定 query_interfaces / invoke_interface 的 args 字段；不要臆造字段。
+                        query 检索结果可能同时包含 groups（业务能力组）：
+                        - groups：一个业务功能需要多个接口配合时，先判断是否使用组；使用则调用 get_interface_group。
                         """)
                 .inputSchema(inputSchema())
                 .readOnly(true)
                 .concurrencySafe(true));
         this.interfaceService = interfaceService;
         this.searchService = searchService;
+        this.groupSearchService = groupSearchService;
         this.permissionService = permissionService;
         this.schemaCompiler = schemaCompiler;
     }
@@ -87,6 +94,23 @@ public class GetInterfaceConfigTool extends ToolBase {
         String selectedInterfaceCode = StringUtils.trimToEmpty(user.getSelectedInterfaceCode());
         if (StringUtils.isNotBlank(selectedInterfaceCode)) {
             interfaceCode = selectedInterfaceCode;
+        }
+        // 用户已从组候选卡片明确选择组：本轮直接返回该组，不再按 query 重新检索
+        String selectedGroupCode = StringUtils.trimToEmpty(user.getSelectedGroupCode());
+        if (StringUtils.isNotBlank(selectedGroupCode) && StringUtils.isBlank(interfaceCode)) {
+            AiInterfaceGroupConfig group = groupSearchService.getPublished(user, selectedGroupCode);
+            if (group != null) {
+                Map<String, Object> body = new LinkedHashMap<>();
+                body.put("groups", List.of(groupSearchService.describe(user, group, 1.0, null)));
+                body.put("candidates", List.of());
+                body.put("next", "用户已选择业务能力组：调用 get_interface_group(groupCode=\""
+                        + group.getGroupCode() + "\") 获取步骤提示，再按步骤调用 invoke_interface / query_interfaces");
+                // 只锁定本轮首次检索：后续为多写需求继续检索其它接口时恢复正常检索
+                user.setSelectedGroupCode(null);
+                log.info("工具调用完成 tool={} session={} toolCallId={} selectedGroupCode={}",
+                        NAME, sessionId, toolCallId, group.getGroupCode());
+                return ToolResultBlock.text(JSON.toJSONString(body));
+            }
         }
         if (StringUtils.isNotBlank(interfaceCode)) {
             AiInterfaceConfig config = interfaceService.getPublishedByCode(user.effectiveTenantCode(), interfaceCode);
@@ -121,18 +145,29 @@ public class GetInterfaceConfigTool extends ToolBase {
                 NAME, sessionId, toolCallId, AiLogs.truncate(query, 120),
                 AiLogs.truncate(searchText, 200), appCode, topK);
         List<AiInterfaceSearchService.ScoredConfig> results = searchService.search(user, searchText, appCode, topK);
-        if (results.isEmpty()) {
+        // 组与接口候选使用同一份查询文本检索，v1 与接口候选同时返回，不压制接口
+        List<AiInterfaceGroupSearchService.ScoredGroup> groups =
+                groupSearchService.search(user, searchText, appCode, 3);
+        if (results.isEmpty() && groups.isEmpty()) {
             log.warn("工具调用无匹配 tool={} session={} toolCallId={} query={}", NAME, sessionId,
                     toolCallId, AiLogs.truncate(searchText, 120));
-            return error(AiErrors.NO_MATCH, "未找到与该意图匹配的接口，请换一种描述或向用户确认");
+            return error(AiErrors.NO_MATCH, "未找到与该意图匹配的接口或业务能力组，请换一种描述或向用户确认");
         }
         List<Map<String, Object>> candidates = new ArrayList<>();
         for (AiInterfaceSearchService.ScoredConfig scored : results) {
             candidates.add(candidate(scored.config(), scored.score()));
         }
+        List<Map<String, Object>> groupNodes = new ArrayList<>();
+        for (AiInterfaceGroupSearchService.ScoredGroup scored : groups) {
+            groupNodes.add(groupSearchService.describe(user, scored.group(), scored.score(), scored.matchedExamples()));
+        }
         // 低于阈值说明只是弱命中：允许模型看到候选，但禁止直接调用，避免拿无关接口编造结论
-        boolean lowConfidence = results.get(0).score() < AiInterfaceSearchService.CONFIDENT_SCORE;
+        boolean lowConfidence = !results.isEmpty()
+                && results.get(0).score() < AiInterfaceSearchService.CONFIDENT_SCORE;
         Map<String, Object> body = new LinkedHashMap<>();
+        if (!groupNodes.isEmpty()) {
+            body.put("groups", groupNodes);
+        }
         body.put("candidates", candidates);
         if (lowConfidence) {
             body.put("lowConfidence", true);
@@ -141,11 +176,14 @@ public class GetInterfaceConfigTool extends ToolBase {
             body.put("query", StringUtils.defaultIfBlank(user.getCurrentMessage(), searchText));
             body.put("next", "候选置信度低，已向用户展示候选卡片：不要重复罗列候选，只提示用户从卡片选择或补充业务对象；不要调用 query_interfaces、invoke_interface 或 export_query_data");
         } else {
-            body.put("next", "选择最匹配的 interfaceCode，补充用户已明确的信息后调用：只看结果用 query_interfaces；需要分析、多步调用或写操作用 invoke_interface；导出原始数据用 export_query_data；缺失必填字段时先向用户追问");
+            body.put("next", "如 groups 匹配业务需求，先调用 get_interface_group 获取步骤提示；"
+                    + "依赖型查询/写操作用 invoke_interface，只看结果用 query_interfaces");
         }
-        log.info("工具调用完成 tool={} session={} toolCallId={} query={} candidates={} top={} lowConfidence={} elapsed={}ms",
+        log.info("工具调用完成 tool={} session={} toolCallId={} query={} candidates={} top={} groups={} "
+                        + "lowConfidence={} elapsed={}ms",
                 NAME, sessionId, toolCallId, AiLogs.truncate(searchText, 120), candidates.size(),
-                topCandidates(results), lowConfidence, System.currentTimeMillis() - start);
+                topCandidates(results), groupNodes.size(), lowConfidence,
+                System.currentTimeMillis() - start);
         return ToolResultBlock.text(JSON.toJSONString(body));
     }
 

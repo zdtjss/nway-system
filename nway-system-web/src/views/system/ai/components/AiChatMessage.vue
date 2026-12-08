@@ -67,6 +67,12 @@
         </div>
       </div>
 
+      <AiGroupCandidates v-if="msg.groups && msg.groups.length"
+                         :groups="msg.groups"
+                         :disabled="!!msg.streaming || !!msg.groupResolved || !!msg.selectedGroupCode"
+                         :selected-code="msg.selectedGroupCode"
+                         @select="emit('select-group', msg, $event)" />
+
       <AiInterfaceCandidates v-if="msg.candidates && msg.candidates.length"
                              :candidates="msg.candidates"
                              :disabled="!!msg.streaming || !!msg.candidateResolved || !!msg.selectedCandidateCode"
@@ -105,8 +111,11 @@ import { ArrowRight, ChatDotRound, Document, Headset, Mute } from '@element-plus
 import AiMarkdown from '@/components/ai/AiMarkdown.vue'
 import AiViewBlock from '@/components/ai/AiViewBlock.vue'
 import AiInterfaceCandidates from '@/components/ai/AiInterfaceCandidates.vue'
+import AiGroupCandidates from '@/components/ai/AiGroupCandidates.vue'
 import type { AiFileVo } from '@/api/ai'
-import { toolLabel, type AiInterfaceCandidate } from '@/utils/aiTool'
+import {
+  toolLabel, type AiGroupCandidate, type AiInterfaceCandidate
+} from '@/utils/aiTool'
 import { toolResultText } from '@/utils/aiView'
 import { formatFileSize } from '@/utils/fileSize'
 import type { UiMessage, UiTool } from './types'
@@ -126,6 +135,7 @@ const emit = defineEmits<{
   (e: 'preview-file', file: AiFileVo): void
   (e: 'scroll-follow', event: Event): void
   (e: 'select-candidate', message: UiMessage, candidate: AiInterfaceCandidate): void
+  (e: 'select-group', message: UiMessage, group: AiGroupCandidate): void
 }>()
 
 function hasToolBody(tool: UiTool) {

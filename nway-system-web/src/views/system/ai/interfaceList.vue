@@ -91,11 +91,13 @@
             </el-table-column>
             <el-table-column prop="version" label="版本" width="80" />
             <el-table-column prop="modifiedTime" label="更新时间" width="170" />
-            <el-table-column label="操作" width="270" fixed="right">
+            <el-table-column label="操作" width="390" fixed="right">
               <template #default="scope">
                 <el-button link type="primary" @click="openPermissions(scope.row)">权限</el-button>
                 <el-button link type="primary" @click="openEdit(scope.row)">编辑</el-button>
                 <el-button link type="primary" @click="openTest(scope.row)">测试</el-button>
+                <el-button link type="primary" @click="createGroupFromInterface(scope.row)">建组</el-button>
+                <el-button link type="primary" @click="openReferences(scope.row)">引用组</el-button>
                 <el-button v-if="scope.row.status !== 'PUBLISHED'" link type="success"
                            @click="publish(scope.row)">发布</el-button>
                 <el-button v-else link type="warning" @click="offline(scope.row)">下线</el-button>
@@ -108,6 +110,10 @@
         <div class="pager">
           <span class="total">共 {{ interfaces.length }} 个接口</span>
         </div>
+      </el-tab-pane>
+
+      <el-tab-pane label="接口组" name="group">
+        <InterfaceGroupPanel ref="groupPanelRef" />
       </el-tab-pane>
 
       <el-tab-pane label="模型设置" name="model">
@@ -423,6 +429,41 @@
       </template>
     </el-dialog>
 
+    <!-- 引用该接口的接口组 -->
+    <el-dialog v-model="referenceVisible" title="引用该接口的接口组" width="760px">
+      <div class="reference-tip">
+        接口「{{ referenceRow?.name || referenceRow?.interfaceCode }}」被以下接口组引用；删除组不会删除接口。
+      </div>
+      <el-table v-loading="referenceLoading" :data="referenceGroups" size="small" border stripe
+                empty-text="暂无接口组引用该接口" max-height="52vh">
+        <el-table-column label="接口组" min-width="210">
+          <template #default="{ row }">
+            <div class="reference-name">{{ row.name }}</div>
+            <div class="reference-code">{{ row.groupCode }}</div>
+          </template>
+        </el-table-column>
+        <el-table-column label="引用位置" min-width="170">
+          <template #default="{ row }">
+            <el-tag v-for="(ref, index) in row.references" :key="ref.stepNo ?? index" size="small"
+                    :type="ref.role === 'TARGET' ? 'warning' : 'info'" class="reference-tag">
+              {{ ref.role === 'TARGET' ? '主目标' : `支撑步骤 #${ref.stepNo ?? '-'}` }}
+            </el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="状态" width="100">
+          <template #default="{ row }">
+            <el-tag size="small" :type="statusTag(row.status)">{{ statusLabel(row.status) }}</el-tag>
+          </template>
+        </el-table-column>
+        <el-table-column label="应用" width="120">
+          <template #default="{ row }">{{ appLabel(row.appCode) }}</template>
+        </el-table-column>
+      </el-table>
+      <template #footer>
+        <el-button @click="referenceVisible = false">关闭</el-button>
+      </template>
+    </el-dialog>
+
     <!-- 导入 -->
     <el-dialog v-model="importVisible" title="导入接口配置" width="760px">
       <div class="import-tip">
@@ -676,16 +717,18 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onMounted, reactive, ref } from 'vue'
+import { computed, nextTick, onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import { FullScreen, Link, Plus, QuestionFilled, ScaleToOriginal } from '@element-plus/icons-vue'
+import InterfaceGroupPanel from '@/components/interfaceGroup/InterfaceGroupPanel.vue'
 import {
   checkInterfacePermission, deleteInterface, deleteModel, exportInterfaces, getInterface,
-  getInterfacePermissions, importInterfaces,
+  getInterfacePermissions, importInterfaces, listGroupsByInterface,
   listInterfaceApps, listInterfaceTenants, listInterfaces, listModels, offlineInterface,
   previewInterfacePermissions, publishInterface,
   saveInterface, saveInterfaceGlobalPermissions, saveInterfacePermissions, saveModel, testInterface,
-  type AiFieldDef, type AiInterfaceAppOption, type AiInterfaceConfig, type AiInterfaceVo,
+  type AiFieldDef, type AiGroupInterfaceReference, type AiInterfaceAppOption, type AiInterfaceConfig,
+  type AiInterfaceVo,
   type AiInvokeResultVo, type AiModelVo, type AiOutputField, type AiOutputItem,
   type AiPermissionCheck, type AiPermissionDetail, type AiPermissionGrantPayload, type AiTenantOption
 } from '@/api/ai'
@@ -697,6 +740,7 @@ import { getTenantName } from '@/utils/auth'
 import { parseCurl, type ParsedCurl } from '@/utils/curlParser'
 
 const activeTab = ref('interface')
+const groupPanelRef = ref<any>(null)
 const loading = ref(false)
 const saving = ref(false)
 const interfaces = ref<AiInterfaceVo[]>([])
@@ -765,6 +809,13 @@ const testTargetUrl = computed(() => (testRow.value ? targetUrl(testRow.value) :
 const importVisible = ref(false)
 const importText = ref('')
 const importing = ref(false)
+
+// ==================== 接口组引用反查 ====================
+
+const referenceVisible = ref(false)
+const referenceLoading = ref(false)
+const referenceRow = ref<AiInterfaceVo | null>(null)
+const referenceGroups = ref<AiGroupInterfaceReference[]>([])
 
 const curlVisible = ref(false)
 const curlText = ref('')
@@ -975,6 +1026,29 @@ function openCreate() {
   invokeConfigText.value = '{}'
   editFullscreen.value = false
   editVisible.value = true
+}
+
+// ==================== 接口组入口 ====================
+
+/** 以当前接口为主目标创建接口组：先切到组页签，再打开编排弹窗 */
+async function createGroupFromInterface(row: AiInterfaceVo) {
+  activeTab.value = 'group'
+  await nextTick()
+  groupPanelRef.value?.openCreateFromInterface(row)
+}
+
+/** 反查：哪些接口组引用了当前接口（主目标或支撑步骤） */
+async function openReferences(row: AiInterfaceVo) {
+  referenceRow.value = row
+  referenceGroups.value = []
+  referenceVisible.value = true
+  referenceLoading.value = true
+  try {
+    const res = await listGroupsByInterface(row.interfaceCode)
+    referenceGroups.value = res.data || []
+  } finally {
+    referenceLoading.value = false
+  }
 }
 
 // ==================== 从 cURL 新建 ====================
@@ -2263,6 +2337,27 @@ function statusTag(status?: string) {
   margin-left: 6px;
   color: #8f959e;
   font-size: 12px;
+}
+
+.reference-tip {
+  margin-bottom: 10px;
+  color: #8f959e;
+  font-size: 12px;
+}
+
+.reference-name {
+  color: #2f3a52;
+  font-weight: 600;
+}
+
+.reference-code {
+  color: #98a1b3;
+  font-size: 11px;
+  font-family: Consolas, Monaco, monospace;
+}
+
+.reference-tag {
+  margin-right: 4px;
 }
 
 .permission-meta {

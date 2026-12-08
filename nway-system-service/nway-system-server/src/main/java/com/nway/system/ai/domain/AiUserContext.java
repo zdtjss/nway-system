@@ -43,6 +43,9 @@ public class AiUserContext {
     /** 用户从候选卡片中明确选择的接口编码：检索时直接读取该接口，跳过再次匹配 */
     private String selectedInterfaceCode;
 
+    /** 用户从组候选卡片中明确选择的业务能力组编码：本轮直接使用该组 */
+    private String selectedGroupCode;
+
     /** 实际业务租户：管理员切到工作租户后以工作租户为准 */
     public String effectiveTenantCode() {
         return workTenantCode == null || workTenantCode.isBlank() ? tenantCode : workTenantCode;

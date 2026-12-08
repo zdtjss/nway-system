@@ -1,6 +1,8 @@
 import type { AiFileVo } from '@/api/ai'
 import type { AiSegment, AiView } from '@/utils/aiView'
-import type { AiInterfaceCandidate } from '@/utils/aiTool'
+import type {
+  AiGroupCandidate, AiInterfaceCandidate
+} from '@/utils/aiTool'
 
 export interface UiTool {
   id: string
@@ -34,6 +36,14 @@ export interface UiMessage {
   selectedCandidateCode?: string
   /** 历史消息中已通过后续用户消息完成选择 */
   candidateResolved?: boolean
+  /** 业务能力组候选 */
+  groups?: AiGroupCandidate[]
+  /** 组候选对应的用户原始问题，点选后用于续聊 */
+  groupQuery?: string
+  /** 用户已选择的能力组编码 */
+  selectedGroupCode?: string
+  /** 历史消息中已通过后续用户消息完成组选择 */
+  groupResolved?: boolean
 }
 
 export interface PromptDraft {

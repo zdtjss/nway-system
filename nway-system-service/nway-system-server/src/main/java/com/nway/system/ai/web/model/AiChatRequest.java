@@ -27,4 +27,7 @@ public class AiChatRequest {
 
     /** 用户从低置信度候选卡片中明确选择的接口编码（可选） */
     private String selectedInterfaceCode;
+
+    /** 用户从组候选卡片中明确选择的业务能力组编码（可选） */
+    private String selectedGroupCode;
 }

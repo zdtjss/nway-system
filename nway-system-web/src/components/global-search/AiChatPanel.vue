@@ -49,7 +49,7 @@
                 :tool-collapsed="aiToolCollapsed" :speaking-id="speakingId" :tts-supported="ttsSupported"
                 @toggle-thinking="toggleAiThinking" @toggle-tool="toggleAiTool" @speak="speakAiMessage"
                 @open-full-chat="openFullChat" @preview-file="previewAiFile" @scroll-follow="trackFollowScroll"
-                @select-candidate="selectAiCandidate" />
+                @select-candidate="selectAiCandidate" @select-group="selectAiGroup" />
         </div>
 
         <AiComposer v-show="!aiHistoryOpen" ref="composerRef" v-model:input="input"
@@ -140,6 +140,7 @@ const {
     toggleAiTool,
     sendAi,
     selectAiCandidate,
+    selectAiGroup,
     stopAi,
     openConversation,
     newAiChat,

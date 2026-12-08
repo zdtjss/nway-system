@@ -9,6 +9,8 @@ import com.nway.system.ai.service.AiDataExportService;
 import com.nway.system.ai.service.AiDataSize;
 import com.nway.system.ai.service.AiExportService;
 import com.nway.system.ai.service.AiInterfaceCallService;
+import com.nway.system.ai.service.AiInterfaceGroupSearchService;
+import com.nway.system.ai.service.AiInterfaceGroupService;
 import com.nway.system.ai.service.AiInterfaceSearchService;
 import com.nway.system.ai.service.AiInterfaceService;
 import com.nway.system.ai.service.AiInvoker;
@@ -21,6 +23,7 @@ import com.nway.system.ai.tool.ExportConversationTool;
 import com.nway.system.ai.tool.ExportQueryDataTool;
 import com.nway.system.ai.tool.ExportToolResultTool;
 import com.nway.system.ai.tool.GetInterfaceConfigTool;
+import com.nway.system.ai.tool.GetInterfaceGroupTool;
 import com.nway.system.ai.tool.InvokeInterfaceTool;
 import com.nway.system.ai.tool.LookupOptionsTool;
 import com.nway.system.ai.tool.QueryInterfaceTool;
@@ -42,9 +45,22 @@ public class AiToolConfig {
     @Bean
     public GetInterfaceConfigTool getInterfaceConfigTool(AiInterfaceService interfaceService,
                                                          AiInterfaceSearchService searchService,
+                                                         AiInterfaceGroupSearchService groupSearchService,
                                                          AiPermissionService permissionService,
                                                          AiSchemaCompiler schemaCompiler) {
-        return new GetInterfaceConfigTool(interfaceService, searchService, permissionService, schemaCompiler);
+        return new GetInterfaceConfigTool(interfaceService, searchService, groupSearchService,
+                permissionService, schemaCompiler);
+    }
+
+    /**
+     * 业务能力组说明书：按组编码读取步骤提示与目标接口 Schema。
+     */
+    @Bean
+    public GetInterfaceGroupTool getInterfaceGroupTool(AiInterfaceGroupService groupService,
+                                                       AiInterfaceService interfaceService,
+                                                       AiPermissionService permissionService,
+                                                       AiSchemaCompiler schemaCompiler) {
+        return new GetInterfaceGroupTool(groupService, interfaceService, permissionService, schemaCompiler);
     }
 
     /**

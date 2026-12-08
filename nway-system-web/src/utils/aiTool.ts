@@ -13,6 +13,7 @@ import {
 /** 接口检索（新名称）；旧会话仍使用 get_interface_config */
 export const SEARCH_TOOL = 'search_interfaces'
 export const CONFIG_TOOL = 'get_interface_config'
+export const GROUP_TOOL = 'get_interface_group'
 export const INVOKE_TOOL = 'invoke_interface'
 export const QUERY_TOOL = 'query_interface'
 export const QUERY_BATCH_TOOL = 'query_interfaces'
@@ -37,9 +38,10 @@ export function isConfigTool(name?: string): boolean {
   return !!name && CONFIG_TOOLS.has(name)
 }
 
-/** 会返回业务结果的工具：接口调用 / 查询 / 导出 */
+/** 会返回业务结果的工具：接口调用 / 查询 / 导出 / 能力组说明 */
 export function isResultTool(name?: string): boolean {
-  return name === INVOKE_TOOL || (!!name && QUERY_TOOLS.has(name)) || (!!name && EXPORT_TOOLS.has(name))
+  return name === INVOKE_TOOL || name === GROUP_TOOL
+    || (!!name && QUERY_TOOLS.has(name)) || (!!name && EXPORT_TOOLS.has(name))
 }
 
 /** 低置信度检索返回的候选接口：用于前端候选确认卡片 */
@@ -102,6 +104,149 @@ export function buildInterfaceSelectionMessage(candidate: AiInterfaceCandidate, 
   return query ? `${base}原问题：${query}` : `${base}上一轮请求。`
 }
 
+// ==================== 业务能力组 ====================
+
+/** 组步骤摘要：用于候选卡片展示步骤链路 */
+export interface AiGroupStepBrief {
+  stepNo?: number
+  interfaceCode: string
+  name?: string
+  role?: string
+  write?: boolean
+}
+
+/** search_interfaces 返回的业务能力组候选 */
+export interface AiGroupCandidate {
+  groupCode: string
+  name: string
+  description?: string
+  targetInterfaceCode?: string
+  targetInterfaceName?: string
+  riskLevel?: string
+  stepCount?: number
+  writeCount?: number
+  score?: number
+  steps?: AiGroupStepBrief[]
+  matchedExamples?: string[]
+}
+
+export interface AiGroupSelection {
+  groups: AiGroupCandidate[]
+  query: string
+}
+
+/**
+ * 已检索/已读取的能力组：主目标接口编码 → 组名。
+ * 仅用于写操作确认弹窗的轻量标题展示，不参与执行协议。
+ */
+const groupNameByInterface = new Map<string, string>()
+
+function rememberGroupName(targetInterfaceCode?: string, groupName?: string) {
+  const target = (targetInterfaceCode || '').trim()
+  const name = (groupName || '').trim()
+  if (target && name) groupNameByInterface.set(target, name)
+}
+
+/** 写操作确认弹窗：接口为某个已读取能力组的主目标时返回组名 */
+export function rememberedGroupName(interfaceCode?: string): string | undefined {
+  if (!interfaceCode) return undefined
+  return groupNameByInterface.get(interfaceCode)
+}
+
+/**
+ * 解析 search_interfaces 返回的 groups。
+ * 与低置信度候选互不影响：组和接口候选可以同时返回。
+ */
+export function parseGroupCandidates(raw?: string | null): AiGroupSelection | null {
+  if (!raw) return null
+  let data: any
+  try {
+    data = JSON.parse(raw)
+  } catch (e) {
+    return null
+  }
+  if (!data || data.error) return null
+  const groups = (Array.isArray(data.groups) ? data.groups : [])
+    .filter((item: any) => item && typeof item.groupCode === 'string' && item.groupCode.trim())
+    .map((item: any): AiGroupCandidate => {
+      const score = Number(item.score)
+      return {
+        groupCode: item.groupCode.trim(),
+        name: typeof item.name === 'string' && item.name.trim() ? item.name.trim() : item.groupCode.trim(),
+        description: typeof item.description === 'string' ? item.description : '',
+        targetInterfaceCode: typeof item.targetInterfaceCode === 'string' ? item.targetInterfaceCode : '',
+        targetInterfaceName: typeof item.targetInterfaceName === 'string' ? item.targetInterfaceName : '',
+        riskLevel: typeof item.riskLevel === 'string' ? item.riskLevel : '',
+        stepCount: Number.isFinite(Number(item.stepCount)) ? Number(item.stepCount) : undefined,
+        writeCount: Number.isFinite(Number(item.writeCount)) ? Number(item.writeCount) : 0,
+        score: Number.isFinite(score) ? score : undefined,
+        steps: Array.isArray(item.steps) ? item.steps : [],
+        matchedExamples: Array.isArray(item.matchedExamples) ? item.matchedExamples : []
+      }
+    })
+  if (!groups.length) return null
+  groups.forEach((group) => rememberGroupName(group.targetInterfaceCode, group.name))
+  return {
+    groups,
+    query: typeof data.query === 'string' ? data.query : ''
+  }
+}
+
+/** 用户点选能力组后发送的续聊指令：带 groupCode，后端检索时直接锁定该组。 */
+export function buildGroupSelectionMessage(group: AiGroupCandidate, question?: string): string {
+  const name = group.name || group.groupCode
+  const base = `已选择能力组「${name}」（${group.groupCode}），请直接使用该能力组继续处理`
+  const query = (question || '').trim()
+  return query ? `${base}原问题：${query}` : `${base}上一轮请求。`
+}
+
+/** 历史消息中，后续用户消息已明确选择能力组时，旧组候选卡片不再允许点击。 */
+export function markResolvedGroups(messages: Array<{ role?: string; text?: string; groups?: AiGroupCandidate[]; groupResolved?: boolean }>): void {
+  messages.forEach((message, index) => {
+    if (!message.groups?.length || message.groupResolved) return
+    const laterUserTexts = messages.slice(index + 1)
+      .filter((item) => item.role === 'user')
+      .map((item) => item.text || '')
+    if (!laterUserTexts.length) return
+    const codes = message.groups.map((group) => group.groupCode)
+    message.groupResolved = laterUserTexts.some((text) =>
+      text.includes('已选择能力组') || codes.some((code) => code && text.includes(code)))
+  })
+}
+
+/** get_interface_group 结果渲染为步骤清单，便于用户核对模型将执行的步骤。 */
+export function buildGroupViews(result?: string): AiView[] {
+  if (!result) return []
+  let data: any
+  try {
+    data = JSON.parse(result)
+  } catch (e) {
+    return []
+  }
+  if (!data || data.error || !data.groupCode) return []
+  // 组详情已读取：记录主目标对应的组名，写操作确认弹窗据此展示业务能力组标题
+  rememberGroupName(typeof data.targetInterfaceCode === 'string' ? data.targetInterfaceCode : '',
+    typeof data.name === 'string' ? data.name : data.groupCode)
+  const list = (data.steps || []).map((step: any) => {
+    const role = step.role === 'TARGET' ? '主目标' : '只读'
+    const write = step.riskLevel === 'WRITE' || step.riskLevel === 'HIGH_RISK' ? ' · 提交时确认' : ''
+    const unavailable = step.available === false ? ` · 不可用（${step.reason || '无权限'}）` : ''
+    const note = step.note ? ` — ${step.note}` : ''
+    return {
+      text: `${step.stepNo || ''}. ${step.name || step.interfaceCode}（${role}${write}）${note}${unavailable}`,
+      kind: 'text' as const
+    }
+  })
+  return [{
+    type: 'list',
+    title: `能力组：${data.name || data.groupCode}`,
+    message: data.description,
+    list,
+    interfaceCode: data.groupCode,
+    interfaceName: data.name
+  }]
+}
+
 interface CandidateCarrier {
   role?: string
   text?: string
@@ -129,9 +274,10 @@ export function buildToolView(name?: string, result?: string): AiView | null {
   return views.length ? views[0] : null
 }
 
-/** 工具结果视图列表：批量查询每个结果一个卡片；其余工具最多一个。 */
+/** 工具结果视图列表：批量查询每个结果一个卡片；能力组渲染步骤清单；其余最多一个。 */
 export function buildToolViews(name?: string, result?: string): AiView[] {
   if (name === QUERY_BATCH_TOOL) return buildBatchQueryViews(result)
+  if (name === GROUP_TOOL) return buildGroupViews(result)
   if (name && EXPORT_TOOLS.has(name)) {
     const view = buildExportView(result)
     return view ? [view] : []
@@ -144,6 +290,7 @@ export function buildToolViews(name?: string, result?: string): AiView[] {
 /** 工具名称展示文案。 */
 export function toolLabel(name?: string): string {
   if (name === SEARCH_TOOL || name === CONFIG_TOOL) return '查询接口配置'
+  if (name === GROUP_TOOL) return '读取业务能力组'
   if (name === QUERY_TOOL) return '查询结果'
   if (name === QUERY_BATCH_TOOL) return '批量查询结果'
   if (name === INVOKE_TOOL) return '调用业务接口'

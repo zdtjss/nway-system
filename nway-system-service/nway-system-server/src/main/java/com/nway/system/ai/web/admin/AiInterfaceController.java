@@ -6,6 +6,7 @@ import com.alibaba.fastjson2.JSONObject;
 import com.nway.system.tenant.service.TenantNameResolver;
 import com.nway.system.tenant.service.TenantService;
 import com.nway.system.ai.service.AiInterfacePermissionService;
+import com.nway.system.ai.service.AiInterfaceGroupService;
 import com.nway.system.ai.service.AiInterfaceService;
 import com.nway.system.ai.domain.AiInterfaceConfig;
 import com.nway.system.ai.web.model.AiInterfaceVo;
@@ -46,6 +47,8 @@ public class AiInterfaceController {
 
     private final AiInterfaceService interfaceService;
 
+    private final AiInterfaceGroupService groupService;
+
     private final AiInterfacePermissionService permissionService;
 
     private final AppDao appDao;
@@ -57,12 +60,14 @@ public class AiInterfaceController {
     private final AuthorizationGuard authorizationGuard;
 
     public AiInterfaceController(AiInterfaceService interfaceService,
+                                 AiInterfaceGroupService groupService,
                                  AiInterfacePermissionService permissionService,
                                  AppDao appDao,
                                  TenantService tenantService,
                                  TenantNameResolver tenantNameResolver,
                                  AuthorizationGuard authorizationGuard) {
         this.interfaceService = interfaceService;
+        this.groupService = groupService;
         this.permissionService = permissionService;
         this.appDao = appDao;
         this.tenantService = tenantService;
@@ -107,6 +112,16 @@ public class AiInterfaceController {
     @GetMapping("{id}")
     public Result<AiInterfaceVo> get(@PathVariable String id) {
         return Result.ok(interfaceService.getById(id));
+    }
+
+    /**
+     * 建组适配性：返回主目标接口「完全由用户填写」的必填字段数与提示阈值。
+     * <p>
+     * 超过阈值时仅作提示，不阻断建组/发布；由模型在对话中引导用户到业务页面办理。
+     */
+    @GetMapping("{id}/group-eligibility")
+    public Result<Map<String, Object>> groupEligibility(@PathVariable String id) {
+        return Result.ok(groupService.eligibility(id));
     }
 
     @PostMapping

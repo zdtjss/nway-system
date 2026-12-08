@@ -288,6 +288,172 @@ export const testInterface = (id: string, args: Record<string, any>, confirm = f
   http.post<Result<AiInvokeResultVo>>(`/ai/interfaces/${id}/test`, { args, confirm },
     { timeout: TEST_TIMEOUT_MS }).then((r: any) => r.data)
 
+// ==================== 接口组 ====================
+
+/** 组步骤参数提示：只是给模型看的建议，不做运行时强制绑定 */
+export interface AiGroupStepParamHint {
+  arg: string
+  from: string
+}
+
+/** 组步骤：TARGET（主目标，唯一）/ SUPPORT（只读支撑） */
+export interface AiGroupStep {
+  stepNo: number
+  stepKey: string
+  interfaceCode: string
+  role: 'TARGET' | 'SUPPORT'
+  note?: string
+  paramHints?: AiGroupStepParamHint[]
+}
+
+export interface AiInterfaceGroupConfig {
+  id?: string
+  groupCode: string
+  name: string
+  description: string
+  appCode: string
+  targetInterfaceCode: string
+  steps: AiGroupStep[]
+  searchKeywords?: string
+  examples?: string[]
+  status?: string
+  version?: number
+  tenantCode?: string
+}
+
+/** 组成员（含接口名称、状态与是否写操作） */
+export interface AiInterfaceGroupStepVo extends AiGroupStep {
+  write?: boolean
+  name?: string
+  appCode?: string
+  httpMethod?: string
+  riskLevel?: string
+  status?: string
+}
+
+export interface AiInterfaceGroupVo extends AiInterfaceGroupConfig {
+  id: string
+  primaryTarget?: {
+    interfaceCode: string
+    name?: string
+    appCode?: string
+    httpMethod?: string
+    riskLevel?: string
+    status?: string
+  }
+  members?: AiInterfaceGroupStepVo[]
+  readOnly?: boolean
+  writeCount?: number
+  createTime?: string
+  modifiedTime?: string
+}
+
+/** 发布检查清单 */
+export interface AiGroupPublishCheck {
+  passed: boolean
+  errors: string[]
+  warnings: string[]
+  targetPublished: boolean
+  membersPublished: boolean
+  writeRuleValid: boolean
+  tenantValid: boolean
+  userFilledFieldCount: number
+  maxUserFields: number
+  fieldThresholdValid: boolean
+  missingPermissions: string[]
+  readOnly: boolean
+  writeCount: number
+}
+
+/** 建组提示：目标接口用户填写字段数与提示阈值（超过阈值仅提示，不阻断建组/发布） */
+export interface AiGroupEligibility {
+  interfaceCode: string
+  userFilledFieldCount: number
+  maxUserFields: number
+  eligible: boolean
+  message?: string
+}
+
+/** 组权限覆盖诊断：角色 × 成员接口矩阵 */
+export interface AiGroupCoverageRole {
+  roleId: string
+  roleCode?: string
+  roleName?: string
+  tenantCode?: string
+}
+
+export interface AiGroupCoverageMember {
+  stepNo?: number
+  stepKey?: string
+  role?: string
+  interfaceCode: string
+  name?: string
+  write?: boolean
+  accessMode?: string
+  available?: boolean
+  /** roleId → ALLOW / DENY / NONE / PUBLIC / UNAVAILABLE */
+  permissions?: Record<string, string>
+}
+
+export interface AiGroupPermissionCoverage {
+  id: string
+  groupCode: string
+  name: string
+  tenantCode?: string
+  roles: AiGroupCoverageRole[]
+  members: AiGroupCoverageMember[]
+  roleCount: number
+  coveredRoleCount: number
+  roleTruncated: boolean
+  maxRoles: number
+}
+
+/** 接口被哪些接口组引用 */
+export interface AiGroupInterfaceReference {
+  id: string
+  groupCode: string
+  name: string
+  status?: string
+  appCode?: string
+  tenantCode?: string
+  target: boolean
+  references: Array<{ stepNo?: number; stepKey?: string; role?: string }>
+}
+
+export const listInterfaceGroups = (params?: Record<string, any>) =>
+  http.get<Result<AiInterfaceGroupVo[]>>('/ai/interface-groups', { params }).then((r: any) => r.data)
+
+export const getInterfaceGroup = (id: string) =>
+  http.get<Result<AiInterfaceGroupVo>>(`/ai/interface-groups/${id}`).then((r: any) => r.data)
+
+export const saveInterfaceGroup = (config: AiInterfaceGroupConfig) =>
+  http.post<Result<AiInterfaceGroupVo>>('/ai/interface-groups', config).then((r: any) => r.data)
+
+export const publishInterfaceGroup = (id: string) =>
+  http.post<Result<void>>(`/ai/interface-groups/${id}/publish`).then((r: any) => r.data)
+
+export const offlineInterfaceGroup = (id: string) =>
+  http.post<Result<void>>(`/ai/interface-groups/${id}/offline`).then((r: any) => r.data)
+
+export const deleteInterfaceGroup = (id: string) =>
+  http.delete<Result<void>>(`/ai/interface-groups/${id}`).then((r: any) => r.data)
+
+export const getGroupPublishCheck = (id: string) =>
+  http.get<Result<AiGroupPublishCheck>>(`/ai/interface-groups/${id}/publish-check`).then((r: any) => r.data)
+
+/** 组权限覆盖诊断：按角色 × 成员接口返回授权矩阵 */
+export const getGroupPermissionCoverage = (id: string) =>
+  http.get<Result<AiGroupPermissionCoverage>>(`/ai/interface-groups/${id}/permission-coverage`)
+    .then((r: any) => r.data)
+
+/** 反查：哪些接口组引用了该接口（主目标或支撑步骤） */
+export const listGroupsByInterface = (interfaceCode: string) =>
+  http.get<Result<AiGroupInterfaceReference[]>>('/ai/interface-groups/by-interface',
+    { params: { interfaceCode } }).then((r: any) => r.data)
+
+export const getGroupEligibility = (interfaceId: string) =>
+  http.get<Result<AiGroupEligibility>>(`/ai/interfaces/${interfaceId}/group-eligibility`).then((r: any) => r.data)
+
 // ==================== 接口权限 ====================
 
 export interface AiPermissionGrantPayload {

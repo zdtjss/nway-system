@@ -14,3 +14,4 @@ scripts/mock-business-api/__pycache__/
 nway-system-web/dist/
 # HTTPS 证书由 build.py 首次构建时自动生成，不入库
 certs/
+nway-system-web/tsconfig.app.tsbuildinfo

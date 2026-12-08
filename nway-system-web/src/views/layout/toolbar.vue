@@ -156,6 +156,7 @@ import http from '@/js/httpProxy.js'
 import auth from '@/js/auth.js'
 import { storeToRefs } from 'pinia'
 import { useCurrentPageStore } from '@/stores/menuStore'
+import { notifyPageActivated } from '@/js/subAppBridge'
 import { client, parsers, server } from '@passwordless-id/webauthn'
 import { SwitchButton } from '@element-plus/icons-vue'
 import UserPanelContent from './UserPanelContent.vue'
@@ -319,7 +320,22 @@ function loadMenu() {
 }
 function changeTab(page) { currentPageStore.showPage(page) }
 function showHome() { currentPageStore.showPage(favorite.value.index, true); currentPageStore.setShowIndex(true); router.push({ path: "/main" }) }
-function close(menu) { currentPageStore.del(menu); if (currentPageStore.pageList.length === 0) { showHome() } }
+/**
+ * 关闭页签：由某页签打开的页面（openedFrom）关闭时回到来源页签并通知其刷新，
+ * 与子应用关闭页签的行为保持一致。
+ */
+function close(menu) {
+  const wasCurrent = currentPageStore.currentUrl === menu.url
+  const returnMenu = menu.openedFrom
+    ? currentPageStore.pageList.find((item) => item.url === menu.openedFrom)
+    : null
+  currentPageStore.del(menu)
+  if (wasCurrent && returnMenu && currentPageStore.pageList.includes(returnMenu)) {
+    currentPageStore.showPage(returnMenu)
+    notifyPageActivated(returnMenu)
+  }
+  if (currentPageStore.pageList.length === 0) { showHome() }
+}
 
 async function register() {
   if (!client.isAvailable()) { ElMessage({ showClose: true, message: '您的设备不支持生物识别', type: 'error' }); return }

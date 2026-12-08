@@ -125,6 +125,8 @@ public class AiChatService {
         user.setCurrentMessage(request.getMessage());
         // 用户从候选卡片点选后，本轮检索直接锁定该接口
         user.setSelectedInterfaceCode(request.getSelectedInterfaceCode());
+        // 用户从组候选卡片点选后，本轮直接使用该业务能力组
+        user.setSelectedGroupCode(request.getSelectedGroupCode());
         if (newConversation) {
             // 新会话进入历史记录时用模型生成的主题作为标题，与首轮回答并行执行
             conversationService.generateTitle(conversation.getId(), user, request.getMessage());

@@ -7,6 +7,7 @@ import com.nway.system.ai.tool.ExportConversationTool;
 import com.nway.system.ai.tool.ExportQueryDataTool;
 import com.nway.system.ai.tool.ExportToolResultTool;
 import com.nway.system.ai.tool.GetInterfaceConfigTool;
+import com.nway.system.ai.tool.GetInterfaceGroupTool;
 import com.nway.system.ai.tool.InvokeInterfaceTool;
 import com.nway.system.ai.tool.LookupOptionsTool;
 import com.nway.system.ai.tool.QueryInterfaceTool;
@@ -56,6 +57,7 @@ public class AiAgentFactory {
     private final AgentStateStore stateStore;
     private final AiModelService modelService;
     private final GetInterfaceConfigTool getInterfaceConfigTool;
+    private final GetInterfaceGroupTool getInterfaceGroupTool;
     private final QueryInterfaceTool queryInterfaceTool;
     private final QueryInterfacesTool queryInterfacesTool;
     private final InvokeInterfaceTool invokeInterfaceTool;
@@ -75,6 +77,7 @@ public class AiAgentFactory {
 
     public AiAgentFactory(AgentStateStore stateStore, AiModelService modelService,
                           GetInterfaceConfigTool getInterfaceConfigTool,
+                          GetInterfaceGroupTool getInterfaceGroupTool,
                           @Qualifier("queryInterfaceTool") QueryInterfaceTool queryInterfaceTool,
                           @Qualifier("queryInterfacesTool") QueryInterfacesTool queryInterfacesTool,
                           @Qualifier("invokeInterfaceTool") InvokeInterfaceTool invokeInterfaceTool,
@@ -91,6 +94,7 @@ public class AiAgentFactory {
         this.stateStore = stateStore;
         this.modelService = modelService;
         this.getInterfaceConfigTool = getInterfaceConfigTool;
+        this.getInterfaceGroupTool = getInterfaceGroupTool;
         this.queryInterfaceTool = queryInterfaceTool;
         this.queryInterfacesTool = queryInterfacesTool;
         this.invokeInterfaceTool = invokeInterfaceTool;
@@ -179,6 +183,7 @@ public class AiAgentFactory {
                                boolean lookupOptionsEnabled, boolean readFileEnabled) {
         Toolkit toolkit = new Toolkit();
         toolkit.registerAgentTool(getInterfaceConfigTool);
+        toolkit.registerAgentTool(getInterfaceGroupTool);
         if (limits.isQueryBatchEnabled()) {
             toolkit.registerAgentTool(queryInterfacesTool);
         } else {

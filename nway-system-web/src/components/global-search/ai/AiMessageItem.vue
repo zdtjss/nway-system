@@ -34,6 +34,11 @@
                         </div>
                     </div>
                 </template>
+                <AiGroupCandidates v-if="msg.groups && msg.groups.length"
+                    :groups="msg.groups"
+                    :disabled="!!msg.streaming || !!msg.groupResolved || !!msg.selectedGroupCode"
+                    :selected-code="msg.selectedGroupCode" compact
+                    @select="emit('select-group', msg, $event)" />
                 <AiInterfaceCandidates v-if="msg.candidates && msg.candidates.length"
                     :candidates="msg.candidates"
                     :disabled="!!msg.streaming || !!msg.candidateResolved || !!msg.selectedCandidateCode"
@@ -90,6 +95,7 @@ import { ArrowRight, Document, Headset, Mute, TopRight } from '@element-plus/ico
 import AiMarkdown from '@/components/ai/AiMarkdown.vue'
 import AiViewBlock from '@/components/ai/AiViewBlock.vue'
 import AiInterfaceCandidates from '@/components/ai/AiInterfaceCandidates.vue'
+import AiGroupCandidates from '@/components/ai/AiGroupCandidates.vue'
 import { formatFileSize } from '@/utils/fileSize'
 
 const props = defineProps({
@@ -102,7 +108,7 @@ const props = defineProps({
 
 const emit = defineEmits([
     'toggle-thinking', 'toggle-tool', 'speak', 'open-full-chat', 'preview-file', 'scroll-follow',
-    'select-candidate'
+    'select-candidate', 'select-group'
 ])
 
 // 消息中是否包含结构化视图，面板内视图块需要占满气泡宽度
@@ -113,7 +119,8 @@ const hasView = computed(() => {
         && props.msg.tools.some((tool) => !!(tool.view || (tool.views && tool.views.length)))
     // 低置信度候选卡片需要完整宽度，避免窄面板内按钮被挤压
     const hasCandidates = Array.isArray(props.msg.candidates) && props.msg.candidates.length > 0
-    return hasSegmentView || hasToolView || hasCandidates
+    const hasGroups = Array.isArray(props.msg.groups) && props.msg.groups.length > 0
+    return hasSegmentView || hasToolView || hasCandidates || hasGroups
 })
 
 /** 批量查询等场景一个工具会有多个结果视图，统一按列表渲染。 */
