@@ -58,16 +58,13 @@ public class QueryInterfaceTool extends InvokeInterfaceTool {
                               AiInvoker invoker, AiAuditService auditService,
                               AiPermissionService permissionService,
                               AiChatFileService chatFileService) {
-        super(NAME, DESCRIPTION, true, interfaceService, validator, invoker, auditService,
-                permissionService, chatFileService);
+        super(NAME, DESCRIPTION, true, interfaceService, validator, invoker, auditService, permissionService, chatFileService);
     }
 
     @Override
     public Mono<ToolResultBlock> callAsync(ToolCallParam param) {
-        AiUserContext user = param.getRuntimeContext() == null
-                ? null : param.getRuntimeContext().get(AiUserContext.class);
-        if (user != null && StringUtils.isNotBlank(user.getCurrentMessage())
-                && EXPORT_INTENT.matcher(user.getCurrentMessage()).find()) {
+        AiUserContext user = param.getRuntimeContext() == null ? null : param.getRuntimeContext().get(AiUserContext.class);
+        if (user != null && StringUtils.isNotBlank(user.getCurrentMessage()) && EXPORT_INTENT.matcher(user.getCurrentMessage()).find()) {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("success", false);
             body.put("error", AiErrors.INVALID_ARGUMENT);

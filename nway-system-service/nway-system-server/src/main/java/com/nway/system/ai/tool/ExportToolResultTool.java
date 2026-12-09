@@ -43,14 +43,12 @@ public class ExportToolResultTool extends ToolBase {
             """;
 
     /** 可作为导出源的查询/调用工具 */
-    private static final Set<String> SOURCE_TOOLS = Set.of(
-            "query_interface", "query_interfaces", "invoke_interface");
+    private static final Set<String> SOURCE_TOOLS = Set.of("query_interface", "query_interfaces", "invoke_interface");
 
     private final AiConversationHistoryReader historyReader;
     private final AiConversationExportService exportService;
 
-    public ExportToolResultTool(AiConversationHistoryReader historyReader,
-                                AiConversationExportService exportService) {
+    public ExportToolResultTool(AiConversationHistoryReader historyReader, AiConversationExportService exportService) {
         super(ToolBase.builder()
                 .name(NAME)
                 .description(DESCRIPTION)
@@ -69,8 +67,7 @@ public class ExportToolResultTool extends ToolBase {
     private ToolResultBlock execute(ToolCallParam param) {
         String sessionId = AiLogs.sessionId(param);
         String toolCallId = AiLogs.toolCallId(param);
-        AiUserContext user = param.getRuntimeContext() == null
-                ? null : param.getRuntimeContext().get(AiUserContext.class);
+        AiUserContext user = param.getRuntimeContext() == null ? null : param.getRuntimeContext().get(AiUserContext.class);
         if (user == null) {
             return error(AiErrors.USER_CONTEXT_MISSING, "缺少用户上下文", true);
         }

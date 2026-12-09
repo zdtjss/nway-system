@@ -76,8 +76,7 @@ public class GetInterfaceGroupTool extends ToolBase {
         String toolCallId = AiLogs.toolCallId(param);
         AiUserContext user = param.getRuntimeContext() == null ? null : param.getRuntimeContext().get(AiUserContext.class);
         if (user == null) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文",
-                    NAME, sessionId, toolCallId);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文", NAME, sessionId, toolCallId);
             return error(AiErrors.USER_CONTEXT_MISSING, "缺少用户上下文");
         }
         Map<String, Object> input = param.getInput() == null ? Map.of() : param.getInput();
@@ -92,8 +91,7 @@ public class GetInterfaceGroupTool extends ToolBase {
         if (group == null) {
             return error(AiErrors.NO_MATCH, "未找到可用业务能力组：" + groupCode);
         }
-        AiInterfaceConfig target = interfaceService.getPublishedByCode(
-                user.effectiveTenantCode(), group.getTargetInterfaceCode());
+        AiInterfaceConfig target = interfaceService.getPublishedByCode(user.effectiveTenantCode(), group.getTargetInterfaceCode());
         if (target == null || !permissionService.isInterfaceAllowed(user, target)) {
             return error(AiErrors.NO_MATCH, "未找到可用业务能力组：" + groupCode);
         }
@@ -104,8 +102,7 @@ public class GetInterfaceGroupTool extends ToolBase {
         List<AiGroupStep> ordered = new ArrayList<>(group.getSteps() == null ? List.of() : group.getSteps());
         ordered.sort(Comparator.comparing(step -> step.getStepNo() == null ? Integer.MAX_VALUE : step.getStepNo()));
         for (AiGroupStep step : ordered) {
-            AiInterfaceConfig member = interfaceService.getPublishedByCode(
-                    user.effectiveTenantCode(), step.getInterfaceCode());
+            AiInterfaceConfig member = interfaceService.getPublishedByCode(user.effectiveTenantCode(), step.getInterfaceCode());
             Map<String, Object> node = new LinkedHashMap<>();
             node.put("stepNo", step.getStepNo());
             node.put("stepKey", step.getStepKey());

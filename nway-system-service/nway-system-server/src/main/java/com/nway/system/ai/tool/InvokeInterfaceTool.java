@@ -111,8 +111,7 @@ public class InvokeInterfaceTool extends ToolBase {
     }
 
     @Override
-    public Mono<PermissionDecision> checkPermissions(Map<String, Object> input,
-                                                     PermissionContextState context) {
+    public Mono<PermissionDecision> checkPermissions(Map<String, Object> input, PermissionContextState context) {
         String interfaceCode = input == null ? null : string(input.get("interfaceCode"));
         AiInterfaceConfig config = interfaceService.getAnyPublishedByCode(interfaceCode);
         if (config != null && config.isWrite()) {
@@ -135,25 +134,21 @@ public class InvokeInterfaceTool extends ToolBase {
     private ToolResultBlock execute(ToolCallParam param) {
         String sessionId = AiLogs.sessionId(param);
         String toolCallId = AiLogs.toolCallId(param);
-        AiUserContext user = param.getRuntimeContext() == null
-                ? null : param.getRuntimeContext().get(AiUserContext.class);
+        AiUserContext user = param.getRuntimeContext() == null ? null : param.getRuntimeContext().get(AiUserContext.class);
         if (user == null) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文",
-                    getName(), sessionId, toolCallId);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文", getName(), sessionId, toolCallId);
             return error(AiErrors.USER_CONTEXT_MISSING, "缺少用户上下文", null);
         }
         Map<String, Object> input = param.getInput() == null ? Map.of() : param.getInput();
         String interfaceCode = string(input.get("interfaceCode"));
         if (StringUtils.isBlank(interfaceCode)) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} error=interfaceCode 为空",
-                    getName(), sessionId, toolCallId);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} error=interfaceCode 为空", getName(), sessionId, toolCallId);
             return error(AiErrors.INVALID_ARGUMENT, "interfaceCode 不能为空", null);
         }
 
         AiInterfaceCallService.CallResult call;
         try {
-            call = callService.call(user, interfaceCode, input.get("args"), !directQuery,
-                    getName(), sessionId, toolCallId);
+            call = callService.call(user, interfaceCode, input.get("args"), !directQuery, getName(), sessionId, toolCallId);
         } catch (AiInterfaceCallService.CallException e) {
             return error(e.getErrorCode(), e.getMessage(), interfaceCode);
         }
@@ -161,8 +156,7 @@ public class InvokeInterfaceTool extends ToolBase {
         if (!call.success()) {
             if (call.truncated()) {
                 // 1MB 截断不再当作成功文本返回：直接 handoff，避免模型基于残缺 JSON 编造结论
-                return ToolResultBlock.text(JSON.toJSONString(
-                        AiHandoff.truncated(interfaceCode, call.rawBytes())));
+                return ToolResultBlock.text(JSON.toJSONString(AiHandoff.truncated(interfaceCode, call.rawBytes())));
             }
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("success", false);
@@ -170,8 +164,7 @@ public class InvokeInterfaceTool extends ToolBase {
             body.put("error", call.errorCode());
             body.put("message", call.message());
             body.put("latencyMs", call.invoke() == null ? 0 : call.invoke().getLatencyMs());
-            return ToolResultBlock.text(JSON.toJSONString(body))
-                    .withState(ToolResultState.ERROR);
+            return ToolResultBlock.text(JSON.toJSONString(body)).withState(ToolResultState.ERROR);
         }
 
         Object data = call.invoke().getData();
@@ -187,8 +180,7 @@ public class InvokeInterfaceTool extends ToolBase {
      */
     private ToolResultBlock directResult(String interfaceCode, AiInterfaceCallService.CallResult call,
                                          Object data, AiDataSize.Size size) {
-        AiDataSize.DisplayData display = dataSize.fitForDisplay(
-                data, call.config().getOutputSchema(), limits);
+        AiDataSize.DisplayData display = dataSize.fitForDisplay(data, call.config().getOutputSchema(), limits);
         boolean truncated = display.truncated();
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("success", true);
@@ -215,23 +207,18 @@ public class InvokeInterfaceTool extends ToolBase {
     private ToolResultBlock analysisResult(String interfaceCode, AiInterfaceCallService.CallResult call,
                                            Object data, AiDataSize.Size size, ToolCallParam param) {
         if (call.truncated()) {
-            return ToolResultBlock.text(JSON.toJSONString(
-                    AiHandoff.truncated(interfaceCode, call.rawBytes())));
+            return ToolResultBlock.text(JSON.toJSONString(AiHandoff.truncated(interfaceCode, call.rawBytes())));
         }
         if (dataSize.exceedsAnalysis(size, limits)) {
             log.info("工具结果超过分析上限 interfaceCode={} rows={} chars={} total={} maxRows={} maxChars={} maxTotal={}",
                     interfaceCode, size.rows(), size.chars(), size.total(),
                     limits.getAnalysisMaxRows(), limits.getAnalysisMaxChars(), limits.getAnalysisMaxTotal());
-            return ToolResultBlock.text(JSON.toJSONString(
-                    AiHandoff.analysisTooLarge(interfaceCode, size, limits)));
+            return ToolResultBlock.text(JSON.toJSONString(AiHandoff.analysisTooLarge(interfaceCode, size, limits)));
         }
-        AiTurnBudget budget = param.getRuntimeContext() == null
-                ? null : param.getRuntimeContext().get(AiTurnBudget.class);
+        AiTurnBudget budget = param.getRuntimeContext() == null ? null : param.getRuntimeContext().get(AiTurnBudget.class);
         if (budget != null && budget.consume(size.chars())) {
-            log.info("本轮分析预算耗尽 interfaceCode={} chars={} used={} max={}", interfaceCode,
-                    size.chars(), budget.getUsedChars(), budget.getMaxChars());
-            return ToolResultBlock.text(JSON.toJSONString(
-                    AiHandoff.turnBudgetExceeded(interfaceCode, budget)));
+            log.info("本轮分析预算耗尽 interfaceCode={} chars={} used={} max={}", interfaceCode, size.chars(), budget.getUsedChars(), budget.getMaxChars());
+            return ToolResultBlock.text(JSON.toJSONString(AiHandoff.turnBudgetExceeded(interfaceCode, budget)));
         }
 
         Map<String, Object> body = new LinkedHashMap<>();
