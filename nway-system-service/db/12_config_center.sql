@@ -97,7 +97,7 @@ VALUES
   -- ==================== 外部身份认证（运行期） ====================
   ('cfg_login_enabled', 'nway.login.external.enabled', 'false', 'BOOLEAN', 'login', '启用外部身份认证',
    '关闭后使用平台本地密码认证', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
-  ('cfg_login_base_url', 'nway.login.external.base-url', 'http://localhost:8085/eccp-portal2', 'STRING', 'login',
+  ('cfg_login_base_url', 'nway.login.external.base-url', 'http://localhost:8085/portal', 'STRING', 'login',
    '外部认证服务地址', '含 context-path', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
   ('cfg_login_path', 'nway.login.external.login-path', '/portal/user/login', 'STRING', 'login', '外部登录路径',
    '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
