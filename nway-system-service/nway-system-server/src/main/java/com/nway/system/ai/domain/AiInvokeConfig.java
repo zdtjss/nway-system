@@ -6,7 +6,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 调用契约（对应 ai-interface.schema.json invokeConfig）。
+ * 调用契约。
  *
  * @author nway
  */

@@ -5,7 +5,7 @@ import lombok.Data;
 import java.util.List;
 
 /**
- * 出参字段定义（对应 ai-interface.schema.json outputField）。
+ * 出参字段定义。
  *
  * @author nway
  */

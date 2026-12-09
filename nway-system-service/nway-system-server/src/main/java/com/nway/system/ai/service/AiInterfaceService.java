@@ -105,7 +105,7 @@ public class AiInterfaceService {
     // ==================== 管理端 ====================
 
     /**
-     * 导出全部配置（符合 ai-interface.schema.json 的 interfaces 数组）。
+     * 导出全部配置。
      * <p>
      * {@code includeSecrets=false} 时统一把 {@code invokeConfig.headers} 的<b>值</b>打码
      * （保留 key，便于导入时识别需要补充的凭据）；{@code baseUrl} 保留（导入需要）。

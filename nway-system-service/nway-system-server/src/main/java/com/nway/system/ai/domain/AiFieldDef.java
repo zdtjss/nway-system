@@ -7,7 +7,7 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 入参字段定义（对应 ai-interface.schema.json inputField）。
+ * 入参字段定义。
  *
  * @author nway
  */

@@ -5,7 +5,7 @@ import lombok.Data;
 import java.util.List;
 
 /**
- * 接口配置（对应 ai-interface.schema.json interface）。
+ * 接口配置。
  *
  * @author nway
  */
