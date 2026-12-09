@@ -169,10 +169,10 @@ onBeforeUnmount(() => {
     height: 40px;
     box-sizing: border-box;
     border-radius: 50%;
-    /* 默认透明，避免遮挡其下方内容；悬停/展开时再显示完整样式 */
-    background: transparent;
-    border: 1px solid transparent;
-    box-shadow: none;
+    /* 常显完整样式，不再区分悬停/非悬停 */
+    background: #0078d7;
+    border: 1px solid #0078d7;
+    box-shadow: 0 4px 18px rgba(0, 120, 215, 0.35);
     display: flex;
     align-items: center;
     justify-content: center;
@@ -180,13 +180,6 @@ onBeforeUnmount(() => {
     user-select: none;
     touch-action: none;
     transition: background-color 0.18s, border-color 0.18s, box-shadow 0.18s;
-}
-
-.gs-icon:hover,
-.gs-icon.is-active {
-    background: #0078d7;
-    border-color: #0078d7;
-    box-shadow: 0 4px 18px rgba(0, 120, 215, 0.35);
 }
 
 .gs-root.is-ai-open .gs-icon {
@@ -222,14 +215,10 @@ onBeforeUnmount(() => {
     background-repeat: no-repeat;
     background-position: center;
     pointer-events: none;
-    /* 默认淡显，保留可发现性，同时能看清被遮挡的内容 */
-    opacity: 0.3;
-    transition: opacity 0.18s, filter 0.18s;
-}
-
-.gs-icon:hover .gs-icon-img,
-.gs-icon.is-active .gs-icon-img {
+    /* 常显白色图标，与悬停时的样式保持一致 */
     opacity: 1;
+    margin-left: 3px;
+    margin-top: 3px;
     filter: brightness(0) invert(1);
 }
 
