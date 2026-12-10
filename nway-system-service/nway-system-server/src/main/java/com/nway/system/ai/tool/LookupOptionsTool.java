@@ -67,39 +67,32 @@ public class LookupOptionsTool extends ToolBase {
         long start = System.currentTimeMillis();
         String sessionId = AiLogs.sessionId(param);
         String toolCallId = AiLogs.toolCallId(param);
-        AiUserContext user = param.getRuntimeContext() == null
-                ? null : param.getRuntimeContext().get(AiUserContext.class);
+        AiUserContext user = param.getRuntimeContext() == null ? null : param.getRuntimeContext().get(AiUserContext.class);
         if (user == null) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文",
-                    NAME, sessionId, toolCallId);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文", NAME, sessionId, toolCallId);
             return error(AiErrors.USER_CONTEXT_MISSING, "缺少用户上下文");
         }
         Map<String, Object> input = param.getInput() == null ? Map.of() : param.getInput();
         String interfaceCode = string(input.get("interfaceCode"));
         String fieldKey = string(input.get("fieldKey"));
         if (StringUtils.isBlank(interfaceCode) || StringUtils.isBlank(fieldKey)) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} error=interfaceCode 或 fieldKey 为空",
-                    NAME, sessionId, toolCallId);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} error=interfaceCode 或 fieldKey 为空", NAME, sessionId, toolCallId);
             return error(AiErrors.INVALID_ARGUMENT, "interfaceCode 与 fieldKey 不能为空");
         }
         AiInterfaceConfig config = interfaceService.getPublishedByCode(user.effectiveTenantCode(), interfaceCode);
         if (config == null) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} interfaceCode={} error=接口不存在或未发布",
-                    NAME, sessionId, toolCallId, interfaceCode);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} interfaceCode={} error=接口不存在或未发布", NAME, sessionId, toolCallId, interfaceCode);
             return error(AiErrors.NO_MATCH, "接口不存在或未发布：" + interfaceCode);
         }
         AiPermissionService.PermissionDecision permission = permissionService.evaluate(user, config);
         if (!permission.allowed()) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} interfaceCode={} employeeId={} "
-                            + "error=无访问权限 reason={} decisionId={}",
-                    NAME, sessionId, toolCallId, interfaceCode, user.getEmployeeId(),
-                    permission.reason(), permission.decisionId());
+            log.warn("工具调用失败 tool={} session={} toolCallId={} interfaceCode={} employeeId={} error=无访问权限 reason={} decisionId={}",
+                    NAME, sessionId, toolCallId, interfaceCode, user.getEmployeeId(), permission.reason(), permission.decisionId());
             return error(AiErrors.PERMISSION_DENIED, "当前用户无权访问该接口");
         }
         AiFieldDef field = findField(config.getInputSchema(), fieldKey);
         if (field == null) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} interfaceCode={} fieldKey={} error=字段不存在",
-                    NAME, sessionId, toolCallId, interfaceCode, fieldKey);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} interfaceCode={} fieldKey={} error=字段不存在", NAME, sessionId, toolCallId, interfaceCode, fieldKey);
             return error(AiErrors.INVALID_ARGUMENT, "字段不存在：" + fieldKey);
         }
         String keyword = string(input.get("keyword"));
@@ -115,8 +108,7 @@ public class LookupOptionsTool extends ToolBase {
         if (options == null || options.isEmpty()) {
             log.warn("工具调用无候选值 tool={} session={} toolCallId={} interfaceCode={} fieldKey={} keyword={}",
                     NAME, sessionId, toolCallId, interfaceCode, fieldKey, keyword);
-            return error(AiErrors.OPTION_SOURCE_UNAVAILABLE,
-                    "字段 " + field.getLabel() + " 未返回候选值，请向用户确认或改用其他关键词");
+            return error(AiErrors.OPTION_SOURCE_UNAVAILABLE, "字段 " + field.getLabel() + " 未返回候选值，请向用户确认或改用其他关键词");
         }
         List<Map<String, Object>> rows = new ArrayList<>();
         for (AiFieldDef.AiOption option : options) {
@@ -128,9 +120,8 @@ public class LookupOptionsTool extends ToolBase {
             row.put("value", option.getValue());
             rows.add(row);
         }
-        log.info("工具调用完成 tool={} session={} toolCallId={} interfaceCode={} fieldKey={} total={} returned={} "
-                        + "elapsed={}ms", NAME, sessionId, toolCallId, interfaceCode, fieldKey,
-                options.size(), rows.size(), System.currentTimeMillis() - start);
+        log.info("工具调用完成 tool={} session={} toolCallId={} interfaceCode={} fieldKey={} total={} returned={} elapsed={}ms",
+                NAME, sessionId, toolCallId, interfaceCode, fieldKey, options.size(), rows.size(), System.currentTimeMillis() - start);
         Map<String, Object> body = new LinkedHashMap<>();
         body.put("interfaceCode", interfaceCode);
         body.put("fieldKey", fieldKey);

@@ -182,7 +182,7 @@ public final class AiSseSupport {
     /** returnDirect 工具合成的最终正文事件；结果已通过工具卡片展示。 */
     private static boolean isReturnDirect(AgentEvent event) {
         Map<String, Object> metadata = event.getMetadata();
-        return metadata != null && GenerateReason.TOOL_RETURN_DIRECT.name()
-                .equals(metadata.get(AgentEvent.METADATA_GENERATE_REASON));
+        return metadata != null
+                && GenerateReason.TOOL_RETURN_DIRECT.name().equals(metadata.get(AgentEvent.METADATA_GENERATE_REASON));
     }
 }

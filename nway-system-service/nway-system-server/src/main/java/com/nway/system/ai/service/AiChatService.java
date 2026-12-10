@@ -132,8 +132,7 @@ public class AiChatService {
             conversationService.generateTitle(conversation.getId(), user, request.getMessage());
         }
         HarnessAgent agent = agent(user, request.getModelId());
-        RuntimeContext context = runtimeContext(user, conversation,
-                new AiTurnBudget(limits.getTurnAnalysisMaxChars()));
+        RuntimeContext context = runtimeContext(user, conversation, new AiTurnBudget(limits.getTurnAnalysisMaxChars()));
 
         List<ContentBlock> blocks = new ArrayList<>();
         if (StringUtils.isNotBlank(request.getMessage())) {
@@ -150,11 +149,9 @@ public class AiChatService {
         }
         Msg msg = Msg.builder().role(MsgRole.USER).content(blocks).build();
 
-        log.info("AI 对话开始 conversationId={} employeeId={} tenant={} newConversation={} messageChars={} "
-                        + "pageContextChars={} files={}",
+        log.info("AI 对话开始 conversationId={} employeeId={} tenant={} newConversation={} messageChars={} pageContextChars={} files={}",
                 conversation.getId(), user.getEmployeeId(), user.effectiveTenantCode(), newConversation,
-                StringUtils.length(request.getMessage()),
-                StringUtils.length(pageContext),
+                StringUtils.length(request.getMessage()), StringUtils.length(pageContext),
                 request.getFileIds() == null ? 0 : request.getFileIds().size());
         AtomicBoolean lengthLimited = new AtomicBoolean(false);
         Flux<AgentEvent> events = instrument(retryWhenSessionBusy(() -> agent.streamEvents(msg, context)),

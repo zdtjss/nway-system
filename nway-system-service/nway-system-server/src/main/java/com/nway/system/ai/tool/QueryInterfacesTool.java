@@ -94,11 +94,9 @@ public class QueryInterfacesTool extends ToolBase {
     private ToolResultBlock execute(ToolCallParam param) {
         String sessionId = AiLogs.sessionId(param);
         String toolCallId = AiLogs.toolCallId(param);
-        AiUserContext user = param.getRuntimeContext() == null
-                ? null : param.getRuntimeContext().get(AiUserContext.class);
+        AiUserContext user = param.getRuntimeContext() == null ? null : param.getRuntimeContext().get(AiUserContext.class);
         if (user == null) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文",
-                    NAME, sessionId, toolCallId);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文", NAME, sessionId, toolCallId);
             return error(AiErrors.USER_CONTEXT_MISSING, "缺少用户上下文");
         }
         if (StringUtils.isNotBlank(user.getCurrentMessage())
@@ -114,8 +112,7 @@ public class QueryInterfacesTool extends ToolBase {
             return error(AiErrors.INVALID_ARGUMENT, "calls 不能为空");
         }
         if (list.size() > limits.getQueryBatchMaxCalls()) {
-            return error(AiErrors.INVALID_ARGUMENT,
-                    "一次最多查询 " + limits.getQueryBatchMaxCalls() + " 个接口");
+            return error(AiErrors.INVALID_ARGUMENT, "一次最多查询 " + limits.getQueryBatchMaxCalls() + " 个接口");
         }
 
         List<Call> calls = new ArrayList<>(list.size());
@@ -133,11 +130,9 @@ public class QueryInterfacesTool extends ToolBase {
 
         // 写接口整批拒绝：避免只读工具绕过确认流程
         for (Call call : calls) {
-            AiInterfaceConfig config = interfaceService.getPublishedByCode(
-                    user.effectiveTenantCode(), call.interfaceCode());
+            AiInterfaceConfig config = interfaceService.getPublishedByCode(user.effectiveTenantCode(), call.interfaceCode());
             if (config != null && config.isWrite()) {
-                log.warn("批量查询拒绝写接口 tool={} session={} toolCallId={} interfaceCode={}",
-                        NAME, sessionId, toolCallId, call.interfaceCode());
+                log.warn("批量查询拒绝写接口 tool={} session={} toolCallId={} interfaceCode={}", NAME, sessionId, toolCallId, call.interfaceCode());
                 return error(AiErrors.PERMISSION_DENIED,
                         "批量查询只支持只读接口，包含写接口：" + config.getName()
                                 + "；写操作请使用 invoke_interface");
@@ -145,8 +140,7 @@ public class QueryInterfacesTool extends ToolBase {
         }
 
         log.info("工具调用开始 tool={} session={} toolCallId={} calls={} interfaces={}",
-                NAME, sessionId, toolCallId, calls.size(),
-                calls.stream().map(Call::interfaceCode).toList());
+                NAME, sessionId, toolCallId, calls.size(), calls.stream().map(Call::interfaceCode).toList());
 
         List<Map<String, Object>> results = new ArrayList<>(calls.size());
         boolean anyTruncated = false;
@@ -178,8 +172,7 @@ public class QueryInterfacesTool extends ToolBase {
         }
         AiInterfaceCallService.CallResult result;
         try {
-            result = callService.call(user, call.interfaceCode(), call.args(), false,
-                    NAME, sessionId, toolCallId);
+            result = callService.call(user, call.interfaceCode(), call.args(), false, NAME, sessionId, toolCallId);
         } catch (AiInterfaceCallService.CallException e) {
             item.put("success", false);
             item.put("error", e.getErrorCode());
@@ -199,8 +192,7 @@ public class QueryInterfacesTool extends ToolBase {
 
         Object data = result.invoke().getData();
         AiDataSize.Size size = dataSize.measure(data);
-        AiDataSize.DisplayData display = dataSize.fitForDisplay(
-                data, result.config().getOutputSchema(), limits);
+        AiDataSize.DisplayData display = dataSize.fitForDisplay(data, result.config().getOutputSchema(), limits);
         boolean truncated = display.truncated();
         item.put("success", true);
         item.put("interfaceName", result.interfaceName());

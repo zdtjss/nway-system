@@ -63,24 +63,21 @@ public class ReadFileTool extends ToolBase {
         AiUserContext user = param.getRuntimeContext() == null
                 ? null : param.getRuntimeContext().get(AiUserContext.class);
         if (user == null) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文",
-                    NAME, sessionId, toolCallId);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文", NAME, sessionId, toolCallId);
             return error(AiErrors.USER_CONTEXT_MISSING, "缺少用户上下文");
         }
         Map<String, Object> input = param.getInput() == null ? Map.of() : param.getInput();
         String fileId = string(input.get("fileId"));
         if (StringUtils.isBlank(fileId)) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} error=fileId 为空",
-                    NAME, sessionId, toolCallId);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} error=fileId 为空", NAME, sessionId, toolCallId);
             return error(AiErrors.INVALID_ARGUMENT, "fileId 不能为空");
         }
         int maxChars = Math.max(200, Math.min(toInt(input.get("maxChars"), DEFAULT_MAX_CHARS), MAX_CHARS));
         try {
             AiChatFileService.FileText text = fileService.readText(fileId, user, maxChars);
             if (text.text() == null) {
-                log.info("工具调用完成 tool={} session={} toolCallId={} fileId={} name={} chars=0 hasText=false "
-                                + "elapsed={}ms", NAME, sessionId, toolCallId, fileId, text.name(),
-                        System.currentTimeMillis() - start);
+                log.info("工具调用完成 tool={} session={} toolCallId={} fileId={} name={} chars=0 hasText=false elapsed={}ms",
+                        NAME, sessionId, toolCallId, fileId, text.name(), System.currentTimeMillis() - start);
                 Map<String, Object> body = new LinkedHashMap<>();
                 body.put("fileId", fileId);
                 body.put("name", text.name());
@@ -90,9 +87,8 @@ public class ReadFileTool extends ToolBase {
                         + "若看不到图片，请提示用户压缩到 5MB 以内重新上传。其他类型请提示用户改用预览或下载查看");
                 return ToolResultBlock.text(JSON.toJSONString(body));
             }
-            log.info("工具调用完成 tool={} session={} toolCallId={} fileId={} name={} chars={} truncated={} "
-                            + "elapsed={}ms", NAME, sessionId, toolCallId, fileId, text.name(),
-                    text.text().length(), text.truncated(), System.currentTimeMillis() - start);
+            log.info("工具调用完成 tool={} session={} toolCallId={} fileId={} name={} chars={} truncated={} elapsed={}ms",
+                    NAME, sessionId, toolCallId, fileId, text.name(), text.text().length(), text.truncated(), System.currentTimeMillis() - start);
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("fileId", fileId);
             body.put("name", text.name());

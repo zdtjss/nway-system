@@ -29,10 +29,8 @@ public final class AiUserContexts {
         user.setEmployeeName(loginUser.getRealName());
         user.setTenantCode(loginUser.getTenantCode());
         user.setWorkTenantCode(loginUser.getCurrentWorkTenantCode());
-        user.setRoleCodes(CollectionUtils.isEmpty(loginUser.getRoleList())
-                ? List.of() : loginUser.getRoleList());
-        user.setDeptCodes(CollectionUtils.isEmpty(loginUser.getDeptCodeList())
-                ? List.of() : loginUser.getDeptCodeList());
+        user.setRoleCodes(CollectionUtils.isEmpty(loginUser.getRoleList()) ? List.of() : loginUser.getRoleList());
+        user.setDeptCodes(CollectionUtils.isEmpty(loginUser.getDeptCodeList()) ? List.of() : loginUser.getDeptCodeList());
         user.setToken(loginUser.getToken());
         user.setSuperAdmin(loginUser.isSuperAdmin());
         user.setAdmin(loginUser.isAdmin());

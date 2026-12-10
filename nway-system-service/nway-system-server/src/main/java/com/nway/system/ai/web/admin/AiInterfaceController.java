@@ -84,8 +84,7 @@ public class AiInterfaceController {
     @GetMapping("apps")
     public Result<List<AppVo>> listApps() {
         List<AppVo> apps = ConverterUtil.convert(appDao.queryByStatus("using"), AppVo.class);
-        Map<String, String> tenantNames = tenantNameResolver.resolveNames(
-                apps.stream().map(AppVo::getTenantCode).toList());
+        Map<String, String> tenantNames = tenantNameResolver.resolveNames(apps.stream().map(AppVo::getTenantCode).toList());
         apps.forEach(app -> app.setTenantName(tenantNames.getOrDefault(app.getTenantCode(), "")));
         return Result.ok(apps);
     }
@@ -158,8 +157,7 @@ public class AiInterfaceController {
     public Result<AiInterfacePermissionService.PermissionDetail> savePermissions(
             @PathVariable String id, @RequestBody(required = false) PermissionsRequest request) {
         if (request != null && request.allGrants() != null) {
-            throw new NwaySystemException(400,
-                    "全部 AI 接口授权请使用平台级接口 PUT /ai/interfaces/permissions/all");
+            throw new NwaySystemException(400, "全部 AI 接口授权请使用平台级接口 PUT /ai/interfaces/permissions/all");
         }
         permissionService.save(id,
                 request == null ? null : request.accessMode(),
@@ -173,8 +171,7 @@ public class AiInterfaceController {
      */
     @RequiresPermission(resource = "ai_interface", action = "grant_global")
     @PutMapping("permissions/all")
-    public Result<Void> saveGlobalPermissions(
-            @RequestBody(required = false) List<AiInterfacePermissionService.GrantPayload> allGrants) {
+    public Result<Void> saveGlobalPermissions(@RequestBody(required = false) List<AiInterfacePermissionService.GrantPayload> allGrants) {
         permissionService.saveGlobalGrants(allGrants);
         interfaceService.invalidateCache();
         return Result.ok();
@@ -184,8 +181,7 @@ public class AiInterfaceController {
      * 权限诊断：某工号为什么能/不能调用该接口。
      */
     @GetMapping("{id}/permissions/check")
-    public Result<AiInterfacePermissionService.PermissionCheck> checkPermission(
-            @PathVariable String id, @RequestParam String employeeId) {
+    public Result<AiInterfacePermissionService.PermissionCheck> checkPermission(@PathVariable String id, @RequestParam String employeeId) {
         return Result.ok(permissionService.check(employeeId, id));
     }
 
@@ -195,6 +191,7 @@ public class AiInterfaceController {
     @PostMapping("{id}/permissions/preview")
     public Result<AiInterfacePermissionService.PermissionPreview> previewPermissions(
             @PathVariable String id, @RequestBody(required = false) PermissionsRequest request) {
+
         return Result.ok(permissionService.preview(
                 request == null ? null : request.grants(),
                 request == null ? null : request.allGrants()));
@@ -206,11 +203,9 @@ public class AiInterfaceController {
     @RequiresPermission(resource = "ai_interface", action = "execute")
     @SuppressWarnings("unchecked")
     @PostMapping("{id}/test")
-    public Result<AiInvokeResult> test(@PathVariable String id,
-                                       @RequestBody(required = false) Map<String, Object> body) {
+    public Result<AiInvokeResult> test(@PathVariable String id, @RequestBody(required = false) Map<String, Object> body) {
         Object args = body == null ? null : body.get("args");
-        Map<String, Object> values = args instanceof Map<?, ?> map
-                ? (Map<String, Object>) map : Map.of();
+        Map<String, Object> values = args instanceof Map<?, ?> map ? (Map<String, Object>) map : Map.of();
         boolean confirm = body != null && Boolean.TRUE.equals(body.get("confirm"));
         return Result.ok(interfaceService.testInvoke(id, values, confirm));
     }

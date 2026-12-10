@@ -84,8 +84,7 @@ public class GetInterfaceConfigTool extends ToolBase {
         String toolCallId = AiLogs.toolCallId(param);
         AiUserContext user = param.getRuntimeContext() == null ? null : param.getRuntimeContext().get(AiUserContext.class);
         if (user == null) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文",
-                    NAME, sessionId, toolCallId);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} error=缺少用户上下文", NAME, sessionId, toolCallId);
             return error(AiErrors.USER_CONTEXT_MISSING, "缺少用户上下文");
         }
         Map<String, Object> input = param.getInput() == null ? Map.of() : param.getInput();
@@ -107,8 +106,7 @@ public class GetInterfaceConfigTool extends ToolBase {
                         + group.getGroupCode() + "\") 获取步骤提示，再按步骤调用 invoke_interface / query_interfaces");
                 // 只锁定本轮首次检索：后续为多写需求继续检索其它接口时恢复正常检索
                 user.setSelectedGroupCode(null);
-                log.info("工具调用完成 tool={} session={} toolCallId={} selectedGroupCode={}",
-                        NAME, sessionId, toolCallId, group.getGroupCode());
+                log.info("工具调用完成 tool={} session={} toolCallId={} selectedGroupCode={}", NAME, sessionId, toolCallId, group.getGroupCode());
                 return ToolResultBlock.text(JSON.toJSONString(body));
             }
         }
@@ -116,8 +114,7 @@ public class GetInterfaceConfigTool extends ToolBase {
             AiInterfaceConfig config = interfaceService.getPublishedByCode(user.effectiveTenantCode(), interfaceCode);
             AiPermissionService.PermissionDecision permission = config == null ? null : permissionService.evaluate(user, config);
             if (config == null || !permission.allowed()) {
-                log.warn("工具调用失败 tool={} session={} toolCallId={} interfaceCode={} error=接口不存在或无权限 "
-                                + "reason={} decisionId={}",
+                log.warn("工具调用失败 tool={} session={} toolCallId={} interfaceCode={} error=接口不存在或无权限 reason={} decisionId={}",
                         NAME, sessionId, toolCallId, interfaceCode,
                         permission == null ? "no-interface" : permission.reason(),
                         permission == null ? null : permission.decisionId());
@@ -133,8 +130,7 @@ public class GetInterfaceConfigTool extends ToolBase {
 
         String query = string(input.get("query"));
         if (StringUtils.isBlank(query)) {
-            log.warn("工具调用失败 tool={} session={} toolCallId={} error=query 与 interfaceCode 均未提供",
-                    NAME, sessionId, toolCallId);
+            log.warn("工具调用失败 tool={} session={} toolCallId={} error=query 与 interfaceCode 均未提供", NAME, sessionId, toolCallId);
             return error(AiErrors.INVALID_ARGUMENT, "query 与 interfaceCode 必须提供一个");
         }
         int topK = toInt(input.get("topK"), 5);
@@ -146,11 +142,9 @@ public class GetInterfaceConfigTool extends ToolBase {
                 AiLogs.truncate(searchText, 200), appCode, topK);
         List<AiInterfaceSearchService.ScoredConfig> results = searchService.search(user, searchText, appCode, topK);
         // 组与接口候选使用同一份查询文本检索，v1 与接口候选同时返回，不压制接口
-        List<AiInterfaceGroupSearchService.ScoredGroup> groups =
-                groupSearchService.search(user, searchText, appCode, 3);
+        List<AiInterfaceGroupSearchService.ScoredGroup> groups = groupSearchService.search(user, searchText, appCode, 3);
         if (results.isEmpty() && groups.isEmpty()) {
-            log.warn("工具调用无匹配 tool={} session={} toolCallId={} query={}", NAME, sessionId,
-                    toolCallId, AiLogs.truncate(searchText, 120));
+            log.warn("工具调用无匹配 tool={} session={} toolCallId={} query={}", NAME, sessionId, toolCallId, AiLogs.truncate(searchText, 120));
             return error(AiErrors.NO_MATCH, "未找到与该意图匹配的接口或业务能力组，请换一种描述或向用户确认");
         }
         List<Map<String, Object>> candidates = new ArrayList<>();

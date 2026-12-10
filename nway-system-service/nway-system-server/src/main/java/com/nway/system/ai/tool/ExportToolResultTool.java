@@ -100,9 +100,7 @@ public class ExportToolResultTool extends ToolBase {
         }
         Map<String, Object> block = findToolBlock(messages, targetId);
         if (block == null) {
-            return error(AiErrors.NO_MATCH, targetId == null
-                    ? "当前会话中没有可导出的查询结果"
-                    : "未找到指定的查询结果：" + targetId, false);
+            return error(AiErrors.NO_MATCH, targetId == null ? "当前会话中没有可导出的查询结果" : "未找到指定的查询结果：" + targetId, false);
         }
         try {
             AiExportVo vo = exportService.exportToolResult(user, block, format, title);

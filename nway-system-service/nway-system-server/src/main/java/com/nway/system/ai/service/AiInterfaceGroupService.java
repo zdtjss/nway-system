@@ -427,7 +427,7 @@ public class AiInterfaceGroupService {
             AiInterfaceGroupConfig config = toConfig(entity);
             List<Map<String, Object>> references = new ArrayList<>();
             for (AiGroupStep step : config.getSteps() == null ? List.<AiGroupStep>of() : config.getSteps()) {
-                if (step == null || !code.equals(StringUtils.trimToEmpty(step.getInterfaceCode()))) {
+                if (!code.equals(StringUtils.trimToEmpty(step.getInterfaceCode()))) {
                     continue;
                 }
                 Map<String, Object> reference = new LinkedHashMap<>();
@@ -459,8 +459,7 @@ public class AiInterfaceGroupService {
             return false;
         }
         String appCode = StringUtils.trimToEmpty(role.getAppCode());
-        return appCode.isEmpty() || "*".equals(appCode)
-                || AiPermissionService.APP_CODE.equalsIgnoreCase(appCode);
+        return appCode.isEmpty() || "*".equals(appCode) || AiPermissionService.APP_CODE.equalsIgnoreCase(appCode);
     }
 
     private Map<String, Object> coverageRoleNode(Role role) {
@@ -499,8 +498,7 @@ public class AiInterfaceGroupService {
             return "NONE";
         }
         Set<String> perInterface = effects.getOrDefault(AiResourceCodes.of(interfaceCode), Set.of());
-        Set<String> group = effects.getOrDefault(
-                AiInterfacePermissionRegistrar.GROUP_RESOURCE_CODE, Set.of());
+        Set<String> group = effects.getOrDefault(AiInterfacePermissionRegistrar.GROUP_RESOURCE_CODE, Set.of());
         if (perInterface.contains(SysGrant.EFFECT_DENY) || group.contains(SysGrant.EFFECT_DENY)) {
             return "DENY";
         }
@@ -539,8 +537,7 @@ public class AiInterfaceGroupService {
         tenants.add(tenantCode);
         tenants.add(TenantUtil.PUBLIC_TENANT_CODE);
         tenants.add(TenantUtil.DEFAULT_TENANT_CODE);
-        List<AiInterfaceGroup> entities = TenantUtil.callAsSystem(
-                () -> groupDao.queryPublishedInTenants(tenants));
+        List<AiInterfaceGroup> entities = TenantUtil.callAsSystem(() -> groupDao.queryPublishedInTenants(tenants));
         return entities.stream().map(this::toConfig).toList();
     }
 
@@ -626,8 +623,7 @@ public class AiInterfaceGroupService {
             if (member.isWrite()) {
                 writeCount++;
                 if (!ROLE_TARGET.equals(role)) {
-                    errors.add("GROUP_WRITE_STEP_NOT_TARGET：写接口只能作为唯一主目标，不能配置为支撑步骤："
-                            + interfaceCode);
+                    errors.add("GROUP_WRITE_STEP_NOT_TARGET：写接口只能作为唯一主目标，不能配置为支撑步骤：" + interfaceCode);
                 }
             }
         }
@@ -881,15 +877,15 @@ public class AiInterfaceGroupService {
     }
 
     private boolean matchesKeyword(AiInterfaceGroupConfig config, String keyword) {
-        if (StringUtils.containsIgnoreCase(config.getGroupCode(), keyword)
-                || StringUtils.containsIgnoreCase(config.getName(), keyword)
-                || StringUtils.containsIgnoreCase(config.getDescription(), keyword)) {
+        if (config.getGroupCode().equalsIgnoreCase(keyword)
+                || config.getName().equalsIgnoreCase(keyword)
+                || config.getDescription().equalsIgnoreCase(keyword)) {
             return true;
         }
         List<AiGroupStep> steps = config.getSteps() == null ? List.of() : config.getSteps();
         for (AiGroupStep step : steps) {
             AiInterfaceConfig member = resolveInterface(config.getTenantCode(), step.getInterfaceCode(), false);
-            if (member != null && StringUtils.containsIgnoreCase(member.getName(), keyword)) {
+            if (member != null && member.getName().equalsIgnoreCase(keyword)) {
                 return true;
             }
         }

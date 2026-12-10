@@ -266,13 +266,11 @@ public class AiChatController {
         String conversationId = stream.conversation().getId();
         String key = streamKey(user, conversationId);
         boolean cancelable = !confirmResume;
-        ActiveStream active = new ActiveStream(key, emitter, finished, disposableRef,
-                new AtomicReference<>(), cancelable);
+        ActiveStream active = new ActiveStream(key, emitter, finished, disposableRef, new AtomicReference<>(), cancelable);
         ActiveStream previous = activeStreams.put(key, active);
         if (previous != null && previous.cancelable()) {
             // 上一轮多半已被客户端放弃（超时/断网/关页）却不自知，新消息直接顶掉，避免排队等待
-            log.info("终止会话遗留的生成任务 conversationId={} employeeId={}",
-                    conversationId, user.getEmployeeId());
+            log.info("终止会话遗留的生成任务 conversationId={} employeeId={}", conversationId, user.getEmployeeId());
             cancelStream(previous);
         }
         try {
@@ -399,8 +397,7 @@ public class AiChatController {
                 continue;
             }
             String interfaceCode = String.valueOf(codeObj);
-            AiInterfaceConfig config = interfaceService.getPublishedByCode(
-                    user.effectiveTenantCode(), interfaceCode);
+            AiInterfaceConfig config = interfaceService.getPublishedByCode(user.effectiveTenantCode(), interfaceCode);
             if (config == null) {
                 // 跨租户共享的接口可能不在当前租户的已发布列表中，按编码兜底
                 config = interfaceService.getAnyPublishedByCode(interfaceCode);
@@ -436,8 +433,7 @@ public class AiChatController {
     private SseEmitter errorEmitter(Throwable error) {
         SseEmitter emitter = new SseEmitter(SSE_TIMEOUT_MS);
         try {
-            AiSseSupport.send(emitter, AiSseSupport.event("error",
-                    Map.of("message", friendlyError(error))));
+            AiSseSupport.send(emitter, AiSseSupport.event("error", Map.of("message", friendlyError(error))));
             emitter.complete();
         } catch (Exception e) {
             emitter.completeWithError(e);

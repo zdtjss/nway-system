@@ -68,8 +68,7 @@ public class QueryInterfaceTool extends InvokeInterfaceTool {
             Map<String, Object> body = new LinkedHashMap<>();
             body.put("success", false);
             body.put("error", AiErrors.INVALID_ARGUMENT);
-            body.put("message", "本轮用户要求导出文件，query_interface 会直接结束本轮导致无法生成文件；"
-                    + "请改用 export_query_data 直接导出，或使用 export_tool_result / export_conversation");
+            body.put("message", "本轮用户要求导出文件，query_interface 会直接结束本轮导致无法生成文件；请改用 export_query_data 直接导出，或使用 export_tool_result / export_conversation");
             return Mono.just(ToolResultBlock.text(JSON.toJSONString(body))
                     .withState(ToolResultState.ERROR));
         }
