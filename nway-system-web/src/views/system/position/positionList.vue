@@ -1,7 +1,7 @@
 <template>
     <div style="width: 98%;margin: 10px auto;">
         <div style="margin-bottom: 10px;">
-            <el-button :icon="Plus" type="primary" @click="openEdit(null)">新增岗位</el-button>
+            <el-button v-if="auth.hasPermission('position:create')" :icon="Plus" type="primary" @click="openEdit(null)">新增岗位</el-button>
             <el-input v-model="codeFilter" placeholder="岗位编码" clearable style="width: 160px;margin-left: 10px;"
                 @keyup.enter="onSearch" @clear="onSearch" />
             <el-input v-model="nameFilter" placeholder="岗位名称" clearable style="width: 160px;margin-left: 10px;"
@@ -43,9 +43,11 @@
             <el-table-column prop="createTime" label="创建时间" width="180" />
             <el-table-column label="操作" width="200">
                 <template #default="scope">
-                    <el-button link @click="openEdit(scope.row)">编辑</el-button>
-                    <el-button link @click="showUsers(scope.row)">人员</el-button>
-                    <el-popconfirm title="确定删除该岗位？" @confirm="removePosition(scope.row.id)">
+                    <el-button link v-if="auth.hasPermission('position:edit')" @click="openEdit(scope.row)">编辑</el-button>
+                    <!-- 人员岗位维护：新增与修改共用同一入口，任一新/改权限即可进入 -->
+                    <el-button link v-if="auth.hasPermission('position:create') || auth.hasPermission('position:edit')"
+                        @click="showUsers(scope.row)">人员</el-button>
+                    <el-popconfirm v-if="auth.hasPermission('position:delete')" title="确定删除该岗位？" @confirm="removePosition(scope.row.id)">
                         <template #reference>
                             <el-button link type="danger">删除</el-button>
                         </template>
@@ -103,14 +105,15 @@
             </el-form>
             <template #footer>
                 <el-button @click="editVisible = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="submitPosition">保存</el-button>
+                <el-button v-if="auth.hasPermission(editForm.id ? 'position:edit' : 'position:create')" type="primary" :loading="saving" @click="submitPosition">保存</el-button>
             </template>
         </el-dialog>
 
         <el-dialog v-model="userDialogVisible" :title="`${currentPositionName} - 人员管理`" width="800" destroy-on-close>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
                 <span style="color:#999;font-size:12px;">双击行可编辑任职部门与主岗，共 {{ positionUsers.length }} 人</span>
-                <el-button :icon="Plus" type="primary" size="small" @click="addUserRow">添加人员</el-button>
+                <el-button v-if="auth.hasPermission('position:create') || auth.hasPermission('position:edit')"
+                    :icon="Plus" type="primary" size="small" @click="addUserRow">添加人员</el-button>
             </div>
             <el-table :data="positionUsers" stripe border style="width: 100%" max-height="400"
                 @row-dblclick="onRowDblClick">
@@ -148,12 +151,14 @@
                 <el-table-column label="操作" :width="editingId !== null ? 140 : 130" fixed="right">
                     <template #default="scope">
                         <template v-if="isEditing(scope.row)">
-                            <el-button link type="primary" @click="saveRow">保存</el-button>
+                            <el-button v-if="auth.hasPermission('position:create') || auth.hasPermission('position:edit')"
+                                link type="primary" @click="saveRow">保存</el-button>
                             <el-button link @click="cancelEdit">取消</el-button>
                         </template>
                         <template v-else>
-                            <el-button link @click="editRow(scope.row)">编辑</el-button>
-                            <el-popconfirm title="确定将该人员移出本岗位？" @confirm="removeUserFromPosition(scope.row)">
+                            <el-button v-if="auth.hasPermission('position:create') || auth.hasPermission('position:edit')"
+                                link @click="editRow(scope.row)">编辑</el-button>
+                            <el-popconfirm v-if="auth.hasPermission('position:delete')" title="确定将该人员移出本岗位？" @confirm="removeUserFromPosition(scope.row)">
                                 <template #reference>
                                     <el-button link type="danger">移出</el-button>
                                 </template>

@@ -23,23 +23,27 @@ public class TenantController {
     @Autowired
     private TenantService tenantService;
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("save")
     public Result<Void> save(@RequestBody TenantDto tenantDto) {
         tenantService.save(tenantDto);
         return Result.ok();
     }
 
+    @RequiresPermission(action = "delete")
     @PostMapping("deleteById")
     public Result<Void> deleteById(String id) {
         tenantService.deleteById(id);
         return Result.ok();
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("queryPage")
     public Result<PageVo<TenantDto>> queryPage(TenantQuery query) {
         return Result.ok(tenantService.queryPage(query));
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("getById")
     public Result<TenantDto> getById(String id) {
         return Result.ok(tenantService.getById(id));
@@ -48,6 +52,7 @@ public class TenantController {
     /**
      * 查询所有启用状态的租户（下拉选择用）
      */
+    @RequiresPermission(action = "view")
     @GetMapping("queryAll")
     public Result<List<TenantDto>> queryAll() {
         return Result.ok(tenantService.queryAll());
@@ -58,6 +63,7 @@ public class TenantController {
      * <p>
      * 超管返回全部租户；管理员返回授权租户；普通用户返回空列表。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("myAdminTenants")
     public Result<List<TenantDto>> myAdminTenants() {
         return Result.ok(tenantService.queryMyAdminTenants());

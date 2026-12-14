@@ -233,9 +233,13 @@ public class JwtKeyService {
 
     /**
      * 查询密钥状态（不返回私钥）。
+     * <p>
+     * 过滤与排序均在 SQL 层完成：退役超过 {@code nway.jwt.rotation.retired-display-days}
+     * 天的密钥不返回（数据库记录保留），其余按激活时间倒序。
      */
     public JwtKeyStatusVo status(JwtKeyScope scope) {
-        List<SysJwtKeyRow> rows = keyDao.listByScope(scope.name());
+        LocalDateTime retiredCutoff = LocalDateTime.now().minusDays(jwtProperties.getRetiredDisplayDays());
+        List<SysJwtKeyRow> rows = keyDao.listForStatus(scope.name(), retiredCutoff);
         String activeKid = null;
         String preparedKid = null;
         String previousKid = null;

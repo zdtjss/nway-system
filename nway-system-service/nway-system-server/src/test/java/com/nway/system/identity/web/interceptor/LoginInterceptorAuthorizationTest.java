@@ -6,6 +6,7 @@ import com.nway.system.tenant.support.AdminGrantCacheManager;
 import com.nway.system.tenant.web.model.AdminGrantDto;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
+import com.nway.system.common.web.SecurityResponses;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.junit.jupiter.api.AfterEach;
@@ -18,7 +19,6 @@ import java.util.HashSet;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
@@ -39,6 +39,7 @@ class LoginInterceptorAuthorizationTest {
 
     private final HttpServletRequest request = mock(HttpServletRequest.class);
     private final HttpServletResponse response = mock(HttpServletResponse.class);
+    private final SecurityResponses securityResponses = mock(SecurityResponses.class);
 
     private LoginInterceptor interceptor;
 
@@ -53,6 +54,7 @@ class LoginInterceptorAuthorizationTest {
         ReflectionTestUtils.setField(interceptor, "config", config);
         ReflectionTestUtils.setField(interceptor, "adminGrantCacheManager", adminGrantCacheManager);
         ReflectionTestUtils.setField(interceptor, "tenantStatusCache", tenantStatusCache);
+        ReflectionTestUtils.setField(interceptor, "securityResponses", securityResponses);
 
         when(request.getHeader("Authorization")).thenReturn("Bearer t");
         when(loginService.checkTokenVersion("E1", 0)).thenReturn(true);
@@ -94,7 +96,7 @@ class LoginInterceptorAuthorizationTest {
         when(tenantStatusCache.isUsable("t1")).thenReturn(false);
 
         assertThat(interceptor.preHandle(request, response, new Object())).isFalse();
-        verify(response).sendError(anyInt(), anyString());
+        verify(securityResponses).forbidden(response, "租户已禁用或已到期");
         assertThat(LoginUserContext.current()).isNull();
     }
 

@@ -101,7 +101,7 @@
     </div>
     <template #footer>
       <el-button @click="submitConfirm(false)">取消</el-button>
-      <el-button type="primary" @click="submitConfirm(true)">确认执行</el-button>
+      <el-button v-if="auth.hasPermission('ai_chat:execute')" type="primary" @click="submitConfirm(true)">确认执行</el-button>
     </template>
   </el-dialog>
 </template>
@@ -116,6 +116,7 @@ import {
   rememberedInterfaceFields,
   rememberedInterfaceName
 } from '@/utils/aiView'
+import auth from '@/js/auth.js'
 import type { ConfirmSubmitPayload } from './types'
 
 interface ConfirmForm {

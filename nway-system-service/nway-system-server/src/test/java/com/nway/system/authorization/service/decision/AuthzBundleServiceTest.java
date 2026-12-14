@@ -2,9 +2,8 @@ package com.nway.system.authorization.service.decision;
 
 import com.nway.system.authorization.service.grant.AuthzVersionService;
 import com.nway.system.authorization.service.grant.GrantCacheService;
-import com.nway.system.authorization.service.grant.GrantScopeFilter;
+import com.nway.system.authorization.service.grant.GrantCacheService.EffectiveGrants;
 import com.nway.system.authorization.entity.SysGrant;
-import com.nway.system.authorization.dao.ResourceDao;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,11 +28,9 @@ class AuthzBundleServiceTest {
     private final AuthzDecisionService decisionService = mock(AuthzDecisionService.class);
     private final AuthzVersionService versionService = mock(AuthzVersionService.class);
     private final SubjectContextResolver subjectResolver = mock(SubjectContextResolver.class);
-    private final ResourceDao resourceDao = mock(ResourceDao.class);
 
     private final AuthzBundleService service = new AuthzBundleService(
-            grantCacheService, decisionService, versionService, subjectResolver,
-            new GrantScopeFilter(resourceDao));
+            grantCacheService, decisionService, versionService, subjectResolver);
 
     private final SubjectContext subject =
             new SubjectContext("E1", "t1", null, false, List.of("D01"));
@@ -50,12 +47,12 @@ class AuthzBundleServiceTest {
     }
 
     @Test
-    @DisplayName("跨租户授权不下发：bundle 只包含主体当前租户的授权")
+    @DisplayName("跨租户授权不下发：bundle 只使用快照中已收敛的授权")
     void crossTenantGrantsExcluded() {
-        when(grantCacheService.effectiveGrants("E1")).thenReturn(List.of(
+        // 快照由 GrantCacheService 按「工号 + 有效租户」构建，跨租户授权已在快照前被过滤
+        when(grantCacheService.snapshot(subject)).thenReturn(EffectiveGrants.of(List.of(
                 grant("g1", "t1", "form1", "[\"read\"]", SysGrant.EFFECT_ALLOW),
-                grant("g2", "t2", "form2", "[\"read\"]", SysGrant.EFFECT_ALLOW),
-                grant("g3", "public", "form3", "[\"read\"]", SysGrant.EFFECT_ALLOW)));
+                grant("g3", "public", "form3", "[\"read\"]", SysGrant.EFFECT_ALLOW))));
 
         AuthzBundleService.Bundle bundle = service.bundle("E1", "wform");
 
@@ -67,9 +64,9 @@ class AuthzBundleServiceTest {
     @Test
     @DisplayName("DENY 生效：同租户 DENY 从动作集合中扣除")
     void denyRemovesAction() {
-        when(grantCacheService.effectiveGrants("E1")).thenReturn(List.of(
+        when(grantCacheService.snapshot(subject)).thenReturn(EffectiveGrants.of(List.of(
                 grant("g1", "t1", "form1", "[\"read\",\"write\"]", SysGrant.EFFECT_ALLOW),
-                grant("g2", "t1", "form1", "[\"write\"]", SysGrant.EFFECT_DENY)));
+                grant("g2", "t1", "form1", "[\"write\"]", SysGrant.EFFECT_DENY))));
 
         AuthzBundleService.Bundle bundle = service.bundle("E1", "wform");
 
@@ -80,8 +77,8 @@ class AuthzBundleServiceTest {
     @Test
     @DisplayName("数据谓词随 bundle 下发（供下游翻译，不做二次推导）")
     void predicatesIncluded() {
-        when(grantCacheService.effectiveGrants("E1"))
-                .thenReturn(List.of(grant("g1", "t1", "form1", "[\"read\"]", SysGrant.EFFECT_ALLOW)));
+        when(grantCacheService.snapshot(subject))
+                .thenReturn(EffectiveGrants.of(List.of(grant("g1", "t1", "form1", "[\"read\"]", SysGrant.EFFECT_ALLOW))));
 
         AuthzBundleService.Bundle bundle = service.bundle("E1", "wform");
 
@@ -93,8 +90,8 @@ class AuthzBundleServiceTest {
     @Test
     @DisplayName("其他应用的授权不进入本应用策略包")
     void otherAppExcluded() {
-        when(grantCacheService.effectiveGrants("E1"))
-                .thenReturn(List.of(grant("g1", "t1", "form1", "[\"read\"]", SysGrant.EFFECT_ALLOW)));
+        when(grantCacheService.snapshot(subject))
+                .thenReturn(EffectiveGrants.of(List.of(grant("g1", "t1", "form1", "[\"read\"]", SysGrant.EFFECT_ALLOW))));
 
         AuthzBundleService.Bundle bundle = service.bundle("E1", "another-app");
 
@@ -119,9 +116,9 @@ class AuthzBundleServiceTest {
     @Test
     @DisplayName("DENY 通配动作直接封掉整个资源")
     void denyWildcardBlocksResource() {
-        when(grantCacheService.effectiveGrants("E1")).thenReturn(List.of(
+        when(grantCacheService.snapshot(subject)).thenReturn(EffectiveGrants.of(List.of(
                 grant("g1", "t1", "form1", "[\"read\",\"write\"]", SysGrant.EFFECT_ALLOW),
-                grant("g2", "t1", "form1", "[\"*\"]", SysGrant.EFFECT_DENY)));
+                grant("g2", "t1", "form1", "[\"*\"]", SysGrant.EFFECT_DENY))));
 
         AuthzBundleService.Bundle bundle = service.bundle("E1", "wform");
 
@@ -131,9 +128,9 @@ class AuthzBundleServiceTest {
     @Test
     @DisplayName("单遍合并：DENY 先于 ALLOW 出现也生效（与顺序无关）")
     void denyBeforeAllowStillApplies() {
-        when(grantCacheService.effectiveGrants("E1")).thenReturn(List.of(
+        when(grantCacheService.snapshot(subject)).thenReturn(EffectiveGrants.of(List.of(
                 grant("g2", "t1", "form1", "[\"write\"]", SysGrant.EFFECT_DENY),
-                grant("g1", "t1", "form1", "[\"read\",\"write\"]", SysGrant.EFFECT_ALLOW)));
+                grant("g1", "t1", "form1", "[\"read\",\"write\"]", SysGrant.EFFECT_ALLOW))));
 
         AuthzBundleService.Bundle bundle = service.bundle("E1", "wform");
 

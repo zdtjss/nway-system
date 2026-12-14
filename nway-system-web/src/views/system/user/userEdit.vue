@@ -38,7 +38,7 @@
         </el-form>
     </div>
     <div class="dialog-footer" style="right: 10px;float: right;position: absolute;bottom: 10px;">
-        <el-button type="primary" @click="saveUser()">
+        <el-button v-if="auth.hasPermission(user.id ? 'user:edit' : 'user:create')" type="primary" @click="saveUser()">
             保存
         </el-button>
     </div>

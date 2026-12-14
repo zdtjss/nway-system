@@ -35,6 +35,7 @@ public class AiInterfaceGroupController {
         this.groupService = groupService;
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping
     public Result<List<AiInterfaceGroupVo>> list(@RequestParam(required = false) String status,
                                                  @RequestParam(required = false) String keyword,
@@ -43,11 +44,13 @@ public class AiInterfaceGroupController {
         return Result.ok(groupService.list(status, keyword, appCode, tenantCode));
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("{id}")
     public Result<AiInterfaceGroupVo> get(@PathVariable String id) {
         return Result.ok(groupService.getById(id));
     }
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping
     public Result<AiInterfaceGroupVo> save(@RequestBody AiInterfaceGroupConfig config) {
         return Result.ok(groupService.save(config));
@@ -67,7 +70,7 @@ public class AiInterfaceGroupController {
         return Result.ok();
     }
 
-    @RequiresPermission(resource = "ai_interface", action = "edit")
+    @RequiresPermission(resource = "ai_interface", action = "delete")
     @DeleteMapping("{id}")
     public Result<Void> delete(@PathVariable String id) {
         groupService.delete(id);
@@ -77,6 +80,7 @@ public class AiInterfaceGroupController {
     /**
      * 发布检查清单：结构错误、成员发布态、写接口约束、字段阈值与权限覆盖提示。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("{id}/publish-check")
     public Result<Map<String, Object>> publishCheck(@PathVariable String id) {
         return Result.ok(groupService.publishCheck(id));
@@ -85,6 +89,7 @@ public class AiInterfaceGroupController {
     /**
      * 权限覆盖诊断：按「角色 × 成员接口」展示组内接口的角色授权矩阵。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("{id}/permission-coverage")
     public Result<Map<String, Object>> permissionCoverage(@PathVariable String id) {
         return Result.ok(groupService.permissionCoverage(id));
@@ -93,6 +98,7 @@ public class AiInterfaceGroupController {
     /**
      * 反查：哪些接口组引用了该接口（主目标或支撑步骤）。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("by-interface")
     public Result<List<Map<String, Object>>> referencingGroups(@RequestParam String interfaceCode) {
         return Result.ok(groupService.referencingGroups(interfaceCode));

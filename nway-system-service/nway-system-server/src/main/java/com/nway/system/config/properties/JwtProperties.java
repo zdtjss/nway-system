@@ -30,6 +30,7 @@ public class JwtProperties {
     private static final String KEY_GRACE_HOURS = "nway.jwt.rotation.grace-hours";
     private static final String KEY_PROPAGATION_WAIT = "nway.jwt.rotation.propagation-wait-seconds";
     private static final String KEY_AUTO_RETIRE = "nway.jwt.rotation.auto-retire";
+    private static final String KEY_RETIRED_DISPLAY_DAYS = "nway.jwt.rotation.retired-display-days";
     private static final String KEY_JWKS_CACHE_SECONDS = "nway.jwt.jwks.cache-seconds";
     private static final String KEY_JWKS_RATE_LIMIT = "nway.jwt.jwks.rate-limit-per-minute";
 
@@ -105,6 +106,12 @@ public class JwtProperties {
                 : configService.getBoolean(KEY_AUTO_RETIRE, rotation.isAutoRetire());
     }
 
+    /** 退役密钥在密钥状态列表中保留展示的天数 */
+    public int getRetiredDisplayDays() {
+        return configService == null ? rotation.getRetiredDisplayDays()
+                : configService.getInt(KEY_RETIRED_DISPLAY_DAYS, rotation.getRetiredDisplayDays());
+    }
+
     /** JWKS Cache-Control max-age（秒） */
     public int getJwksCacheSeconds() {
         return configService == null ? jwks.getCacheSeconds()
@@ -131,6 +138,9 @@ public class JwtProperties {
 
         /** 是否允许定时任务自动 retire 到期密钥 */
         private boolean autoRetire = true;
+
+        /** 退役密钥在密钥状态列表中保留展示的天数 */
+        private int retiredDisplayDays = 3;
     }
 
     /**

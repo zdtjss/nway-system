@@ -1,12 +1,10 @@
 package com.nway.system.authorization.service.resource;
 
-import com.nway.system.common.security.PublicApi;
-import com.nway.system.authorization.annotation.RequiresPermission;
-import com.nway.system.authorization.web.interceptor.ApiResourceRegistry;
+import com.nway.system.authorization.service.resource.PermissionRequirementResolver.PermissionRequirement;
+import com.nway.system.common.web.ApiPathPatterns;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.stereotype.Component;
-import org.springframework.util.StringUtils;
 import org.springframework.web.method.HandlerMethod;
 import org.springframework.web.servlet.mvc.method.RequestMappingInfo;
 import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandlerMapping;
@@ -14,16 +12,17 @@ import org.springframework.web.servlet.mvc.method.annotation.RequestMappingHandl
 import java.util.ArrayList;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 
 /**
  * 构建接口资源清单（manifest）。
  * <p>
- * 声明来源优先级：
+ * 清单只服务启动期报表与校验，运行期鉴权直接读取 {@link HandlerMethod} 上的注解。
+ * 声明来源：
  * <ol>
- *   <li>{@link PublicApi} → 登录态通用接口（不参与资源授权）；</li>
- *   <li>{@link RequiresPermission}（方法级优先于类级）→ 代码即事实；</li>
- *   <li>历史 {@link ApiResourceRegistry}（URL 首段映射）→ 过渡期兜底，报表标记 LEGACY；</li>
+ *   <li>{@code @PublicApi} → 登录态通用接口（不参与资源授权）；</li>
+ *   <li>{@link com.nway.system.authorization.annotation.RequiresPermission} → 代码即事实；</li>
  *   <li>都没有 → {@code UNCOVERED}（运行期 fail-closed，启动期按配置阻断）。</li>
  * </ol>
  * 开放平台接口（{@code /open/**}）由 OpenApiInterceptor 独立鉴权，不纳入本清单。
@@ -31,16 +30,16 @@ import java.util.Set;
 @Component
 public class ResourceManifestProvider {
 
-    private static final String PLATFORM_APP_CODE = ApiResourceRegistry.PLATFORM_APP_CODE;
-
     private final ObjectProvider<RequestMappingHandlerMapping> handlerMappingProvider;
+    private final PermissionRequirementResolver requirementResolver;
 
     private volatile ResourceManifest manifest;
 
     public ResourceManifestProvider(
-            @Qualifier("requestMappingHandlerMapping")
-            ObjectProvider<RequestMappingHandlerMapping> handlerMappingProvider) {
+            @Qualifier("requestMappingHandlerMapping") ObjectProvider<RequestMappingHandlerMapping> handlerMappingProvider,
+            PermissionRequirementResolver requirementResolver) {
         this.handlerMappingProvider = handlerMappingProvider;
+        this.requirementResolver = requirementResolver;
     }
 
     /** 获取（首次访问时构建）资源清单。 */
@@ -68,7 +67,7 @@ public class ResourceManifestProvider {
         List<ResourceManifest.Entry> entries = new ArrayList<>();
         handlerMapping.getHandlerMethods().forEach((info, handler) -> {
             for (String pattern : patternsOf(info)) {
-                if (isIgnored(pattern)) {
+                if (ApiPathPatterns.isIgnored(pattern)) {
                     continue;
                 }
                 entries.addAll(toEntries(pattern, info, handler));
@@ -79,44 +78,19 @@ public class ResourceManifestProvider {
 
     private List<ResourceManifest.Entry> toEntries(String pattern, RequestMappingInfo info,
                                                    HandlerMethod handler) {
-        boolean publicApi = handler.hasMethodAnnotation(PublicApi.class)
-                || handler.getBeanType().isAnnotationPresent(PublicApi.class);
-        if (publicApi) {
-            return List.of(new ResourceManifest.Entry(pattern, PLATFORM_APP_CODE, null, List.of(),
-                    ResourceManifest.Source.PUBLIC, Set.of("*")));
-        }
-
-        RequiresPermission declared = handler.getMethodAnnotation(RequiresPermission.class);
-        if (declared == null) {
-            declared = handler.getBeanType().getAnnotation(RequiresPermission.class);
-        }
         Set<String> methods = methodsOf(info);
-        if (declared != null) {
-            List<ResourceManifest.Entry> result = new ArrayList<>();
-            for (String method : methods) {
-                List<String> actions = StringUtils.hasText(declared.action())
-                        ? List.of(declared.action())
-                        : ApiResourceRegistry.resolveActions(pattern, methodOrNull(method));
-                result.add(new ResourceManifest.Entry(pattern, declared.appCode(), declared.resource(),
-                        distinct(actions), ResourceManifest.Source.ANNOTATION,
-                        "*".equals(method) ? Set.of("*") : Set.of(method)));
-            }
-            return result;
+        if (requirementResolver.isPublicApi(handler)) {
+            return List.of(new ResourceManifest.Entry(pattern, PermissionRequirementResolver.DEFAULT_APP_CODE,
+                    null, List.of(), ResourceManifest.Source.PUBLIC, methods));
         }
-
-        ApiResourceRegistry.ApiResource legacy = ApiResourceRegistry.resolve(pattern);
-        if (legacy == null) {
+        Optional<PermissionRequirement> resolved = requirementResolver.resolve(handler);
+        if (resolved.isEmpty()) {
             return List.of(new ResourceManifest.Entry(pattern, null, null, List.of(),
-                    ResourceManifest.Source.UNCOVERED, Set.of("*")));
+                    ResourceManifest.Source.UNCOVERED, methods));
         }
-        List<ResourceManifest.Entry> result = new ArrayList<>();
-        for (String method : methods) {
-            List<String> actions = ApiResourceRegistry.resolveActions(pattern, methodOrNull(method));
-            result.add(new ResourceManifest.Entry(pattern, legacy.appCode(), legacy.resourceCode(),
-                    distinct(actions), ResourceManifest.Source.LEGACY,
-                    "*".equals(method) ? Set.of("*") : Set.of(method)));
-        }
-        return result;
+        PermissionRequirement requirement = resolved.get();
+        return List.of(new ResourceManifest.Entry(pattern, requirement.appCode(), requirement.resourceCode(),
+                requirement.actions(), ResourceManifest.Source.ANNOTATION, methods));
     }
 
     /** 映射声明的方法集合；未声明时用 {@code *}（任意方法）。 */
@@ -129,22 +103,6 @@ public class ResourceManifestProvider {
         return methods.isEmpty() ? Set.of("*") : methods;
     }
 
-    private static String methodOrNull(String method) {
-        return "*".equals(method) ? null : method;
-    }
-
-    private static List<String> distinct(List<String> actions) {
-        Set<String> unique = new LinkedHashSet<>(actions);
-        return List.copyOf(unique);
-    }
-
-    private static String firstMethod(RequestMappingInfo info) {
-        if (info.getMethodsCondition() == null || info.getMethodsCondition().getMethods().isEmpty()) {
-            return null;
-        }
-        return info.getMethodsCondition().getMethods().iterator().next().name();
-    }
-
     /**
      * 取映射信息中的路径模板。
      * <p>{@code getPatternValues()} 会按当前生效的条件（PathPattern 或 Ant 风格）
@@ -152,15 +110,5 @@ public class ResourceManifestProvider {
      */
     private static Set<String> patternsOf(RequestMappingInfo info) {
         return info.getPatternValues();
-    }
-
-    private static boolean isIgnored(String pattern) {
-        return pattern.startsWith("/open/")
-                || pattern.startsWith("/internal/")
-                || pattern.startsWith("/error")
-                || pattern.startsWith("/actuator")
-                || pattern.startsWith("/v3/api-docs")
-                || pattern.startsWith("/swagger-ui")
-                || pattern.startsWith("/favicon");
     }
 }

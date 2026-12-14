@@ -2,6 +2,7 @@ package com.nway.system.authorization.service.decision;
 
 import com.nway.system.authorization.service.grant.AuthzVersionService;
 import com.nway.system.authorization.service.grant.GrantCacheService;
+import com.nway.system.authorization.service.grant.GrantCacheService.EffectiveGrants;
 import com.nway.system.authorization.service.grant.GrantScopeFilter;
 import com.nway.system.authorization.entity.SysGrant;
 import com.nway.system.authorization.dao.ResourceDao;
@@ -33,10 +34,9 @@ class AuthzBundleDecisionContractTest {
 
     private final GrantScopeFilter scopeFilter = new GrantScopeFilter(resourceDao);
     private final AuthzDecisionService decisionService =
-            new AuthzDecisionService(grantCacheService, versionService, scopeFilter);
+            new AuthzDecisionService(grantCacheService, versionService, scopeFilter, resourceDao);
     private final AuthzBundleService bundleService =
-            new AuthzBundleService(grantCacheService, decisionService, versionService,
-                    subjectResolver, scopeFilter);
+            new AuthzBundleService(grantCacheService, decisionService, versionService, subjectResolver);
 
     private static final String APP = "wform";
     private static final List<String> RESOURCES = List.of("form1", "form2", "form3");
@@ -48,12 +48,16 @@ class AuthzBundleDecisionContractTest {
         SubjectContext subject = new SubjectContext("E1", "t1", null, false, List.of("D01"));
         when(subjectResolver.fromEmployeeId("E1")).thenReturn(subject);
         when(versionService.current()).thenReturn(11L);
-        when(grantCacheService.effectiveGrants("E1")).thenReturn(List.of(
+        // 快照由 GrantCacheService 按「工号 + 有效租户」预过滤，这里模拟同一收敛结果
+        List<SysGrant> scoped = List.of(
                 grant("g1", "t1", "form1", "[\"read\",\"write\"]", SysGrant.EFFECT_ALLOW),
                 grant("g2", "t1", "form1", "[\"write\"]", SysGrant.EFFECT_DENY),
                 grant("g3", "public", "form2", "[\"read\"]", SysGrant.EFFECT_ALLOW),
                 grant("g4", "t2", "form3", "[\"read\"]", SysGrant.EFFECT_ALLOW),
-                grant("g5", "t1", "*", "[\"read\"]", SysGrant.EFFECT_ALLOW)));
+                grant("g5", "t1", "*", "[\"read\"]", SysGrant.EFFECT_ALLOW)).stream()
+                .filter(grant -> scopeFilter.applies(grant, subject))
+                .toList();
+        when(grantCacheService.snapshot(subject)).thenReturn(EffectiveGrants.of(scoped));
 
         AuthzBundleService.Bundle bundle = bundleService.bundle("E1", APP);
 

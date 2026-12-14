@@ -457,6 +457,7 @@ Token 滑动续期、登出、切换工作租户均由宿主统一广播，子�
 - 剩余不足 5 分钟可滑动续期，单 Token 最多续期 30 次，会话总时长上限约 30 天。
 - Token 仅接受请求头 `Authorization: Bearer <token>`，**不接受 URL 参数**；仅对可信代理采信 `X-Forwarded-For`。
 - 权限模型为「资源目录 + 统一授权」：支持 `ROLE` / `USER` / `POSITION` / `APP` 四种授权维度，授权项包含 `actions`、`effect` 与 `data_scope`。
+- 接口权限以 `@RequiresPermission(resource, action)` 为唯一事实源：请求期直接读取 `HandlerMethod` 注解，动作缺失或词表外动作在启动期失败；`@PublicApi` 表示登录即可访问。
 - 授权变更通过版本号（`sys_authz_version`）失效缓存，`sys_grant_change` 全程留痕。
 - 提供独立鉴权 SDK（`nway-system-authz-sdk`），外部系统可复用同一套功能权限与数据权限判断。
 
@@ -621,7 +622,7 @@ AI 调用系统接口的主要风险是越权访问与误操作，平台采用�
 | --- | --- |
 | 登录页、Token 存取与续期 | 宿主统一注入 Token，续期 / 登出 / 租户切换统一广播 |
 | 菜单、路由、页签 | 平台统一菜单与页签模型，支持页签打开、关闭、重新激活刷新 |
-| 按钮级权限、数据范围 | 授权中心 + 鉴权 SDK，前端 `v-permission` 指令直接使用 |
+| 按钮级权限、数据范围 | 授权中心下发 `permissionKeys`，页面统一用 `auth.hasPermission('资源:动作')` 控制按钮显隐 |
 | 组织、人员、岗位查询 | 统一组织接口 |
 | 消息、文件、字典 | 中台能力直接调用 |
 | 工作台、我的常用、全局搜索、AI 助手 | 门户统一提供；常用菜单一键直达，悬浮球跨页面可用并附带当前页面上下文 |
@@ -1105,7 +1106,6 @@ nway-system/
 │   ├── src/
 │   │   ├── api/                          # 按模块拆分的接口封装
 │   │   ├── components/                   # 通用组件、AI 渲染组件、GlobalSearch 悬浮搜索
-│   │   ├── directives/                   # 按钮级权限指令
 │   │   ├── js/                           # 请求代理、鉴权、子应用桥接
 │   │   ├── microfront/                   # 渲染器能力声明、wujie 生命周期修复
 │   │   ├── router/                       # 静态路由与登录守卫

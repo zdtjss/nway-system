@@ -3,7 +3,6 @@ package com.nway.system.authorization.service.resource;
 import com.nway.system.authorization.dao.ResourceDao;
 import com.nway.system.authorization.entity.SysResource;
 import com.nway.system.authorization.entity.SysResourceAction;
-import com.nway.system.authorization.web.interceptor.ApiResourceRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
@@ -22,15 +21,10 @@ import java.util.Set;
 /**
  * 接口资源清单启动校验。
  * <p>
- * 与 wform 的 {@code PermissionMappingVerifier} 同思路：把"接口声明了但资源目录没登记"
- * 这类配置错误挡在启动期，而不是运行期静默 403。
+ * 把“接口声明了但资源目录没登记”“接口忘了写动作”这类配置错误挡在启动期，
+ * 而不是运行期静默 403。
  * <p>
- * 配置：
- * <ul>
- *   <li>{@code nway.authz.catalog-check}：FAIL_FAST（默认）/ WARN / OFF；</li>
- *   <li>{@code nway.authz.require-annotations}：true 时要求所有受控接口都已用
- *       {@code @RequiresPermission} 声明（默认 false，迁移期容忍 LEGACY）。</li>
- * </ul>
+ * 配置：{@code nway.authz.catalog-check}：FAIL_FAST（默认）/ WARN / OFF。
  * 数据库不可达时只告警不阻断（降级原则 P1）。
  */
 @Component
@@ -45,9 +39,6 @@ public class ResourceManifestValidator implements ApplicationRunner {
     @Value("${nway.authz.catalog-check:FAIL_FAST}")
     private String catalogCheck;
 
-    @Value("${nway.authz.require-annotations:false}")
-    private boolean requireAnnotations;
-
     public ResourceManifestValidator(ResourceManifestProvider manifestProvider, ResourceDao resourceDao) {
         this.manifestProvider = manifestProvider;
         this.resourceDao = resourceDao;
@@ -56,29 +47,31 @@ public class ResourceManifestValidator implements ApplicationRunner {
     @Override
     public void run(ApplicationArguments args) {
         ResourceManifest manifest = manifestProvider.rebuild();
-        log.info("接口资源清单：{} 条映射（注解 {} / 历史 {} / 公共 {} / 未覆盖 {}），注解覆盖率 {}%",
+        log.info("接口资源清单：{} 条映射（注解 {} / 公共 {} / 未覆盖 {}），注解覆盖率 {}%",
                 manifest.entries().size(),
                 manifest.count(ResourceManifest.Source.ANNOTATION),
-                manifest.count(ResourceManifest.Source.LEGACY),
                 manifest.count(ResourceManifest.Source.PUBLIC),
                 manifest.count(ResourceManifest.Source.UNCOVERED),
                 Math.round(manifest.annotationCoverage() * 100));
 
         List<String> problems = new ArrayList<>();
-        for (ResourceManifest.Entry entry : manifest.entries()) {
+        for (ResourceManifest.Entry entry : manifest.distinctEntries()) {
             if (entry.source() == ResourceManifest.Source.UNCOVERED) {
                 problems.add("未声明资源: " + entry.pattern()
-                        + "（请标注 @RequiresPermission 或在 ApiResourceRegistry 登记）");
-            } else if (requireAnnotations && entry.source() == ResourceManifest.Source.LEGACY) {
-                problems.add("仍使用历史 URL 映射: " + entry.pattern() + " → "
+                        + "（请标注 @RequiresPermission，登录即可访问的接口请标注 @PublicApi）");
+                continue;
+            }
+            if (entry.source() != ResourceManifest.Source.ANNOTATION) {
+                continue;
+            }
+            if (entry.actions().isEmpty()) {
+                problems.add("未声明动作: " + entry.pattern() + " → "
                         + entry.appCode() + ":" + entry.resourceCode());
             }
-            if (entry.source() == ResourceManifest.Source.ANNOTATION) {
-                for (String action : entry.actions()) {
-                    if (!ActionVocabulary.isAllowed(action)) {
-                        problems.add("注解声明了词表外的动作: " + entry.pattern() + " → "
-                                + entry.appCode() + ":" + entry.resourceCode() + ":" + action);
-                    }
+            for (String action : entry.actions()) {
+                if (!ActionVocabulary.isAllowed(action)) {
+                    problems.add("注解声明了词表外的动作: " + entry.pattern() + " → "
+                            + entry.appCode() + ":" + entry.resourceCode() + ":" + action);
                 }
             }
         }
@@ -103,16 +96,16 @@ public class ResourceManifestValidator implements ApplicationRunner {
      * 与 sys_resource / sys_resource_action 比对。库不可达（迁移未执行/连接异常）时只告警。
      */
     private List<String> checkAgainstCatalog(ResourceManifest manifest) {
-        Set<String> keys = new LinkedHashSet<>();
-        for (ResourceManifest.Entry entry : manifest.entries()) {
-            if (entry.resourceCode() != null && entry.source() != ResourceManifest.Source.PUBLIC) {
-                keys.add(entry.appCode() + ":" + entry.resourceCode());
+        Map<String, ResourceManifest.Entry> declared = new LinkedHashMap<>();
+        for (ResourceManifest.Entry entry : manifest.distinctEntries()) {
+            if (entry.resourceCode() != null && entry.source() == ResourceManifest.Source.ANNOTATION) {
+                declared.putIfAbsent(entry.appCode() + ":" + entry.resourceCode(), entry);
             }
         }
         List<String> problems = new ArrayList<>();
         Map<String, SysResource> resources = new LinkedHashMap<>();
         try {
-            for (String key : keys) {
+            for (String key : declared.keySet()) {
                 String[] parts = key.split(":", 2);
                 SysResource resource = resourceDao.getByAppAndCode(parts[0], parts[1]);
                 if (resource == null) {
@@ -128,19 +121,16 @@ public class ResourceManifestValidator implements ApplicationRunner {
                     registered.computeIfAbsent(action.getResourceId(), k -> new LinkedHashSet<>())
                             .add(action.getAction());
                 }
-                for (ResourceManifest.Entry entry : manifest.entries()) {
-                    if (entry.actions().isEmpty() || entry.resourceCode() == null) {
-                        continue;
-                    }
-                    SysResource resource = resources.get(entry.appCode() + ":" + entry.resourceCode());
+                for (Map.Entry<String, ResourceManifest.Entry> item : declared.entrySet()) {
+                    SysResource resource = resources.get(item.getKey());
                     if (resource == null) {
                         continue;
                     }
                     Set<String> actions = registered.getOrDefault(resource.getId(), Set.of());
-                    for (String declared : entry.actions()) {
-                        if (!actions.contains(declared)) {
+                    for (String action : item.getValue().actions()) {
+                        if (!actions.contains(action)) {
                             problems.add("动作未在 sys_resource_action 登记: "
-                                    + entry.appCode() + ":" + entry.resourceCode() + ":" + declared);
+                                    + item.getKey() + ":" + action);
                         }
                     }
                 }

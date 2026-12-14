@@ -13,11 +13,11 @@
           <div class="prompt-panel-title">提示词</div>
         </div>
         <div class="prompt-panel-actions">
-          <el-button link type="primary" :icon="MagicStick" :loading="extracting"
+          <el-button v-if="auth.hasPermission('ai_chat:create')" link type="primary" :icon="MagicStick" :loading="extracting"
                      :disabled="!activeId || extracting" @click="emit('extract')">
             {{ extracting ? '正在提取…' : '提取' }}
           </el-button>
-          <el-button link type="primary" :icon="Plus" style="margin-left: 0px" @click="startNewPrompt">新建</el-button>
+          <el-button v-if="auth.hasPermission('ai_chat:create')" link type="primary" :icon="Plus" style="margin-left: 0px" @click="startNewPrompt">新建</el-button>
         </div>
       </div>
       <div class="prompt-panel-list">
@@ -41,9 +41,9 @@
           </div>
           <div class="prompt-card-content">{{ promptSummary(prompt.content) }}</div>
           <div v-if="prompt.scopeType === 'USER'" class="prompt-card-ops" @click.stop>
-            <el-button link type="primary" size="small" :icon="Edit"
+            <el-button v-if="auth.hasPermission('ai_chat:edit')" link type="primary" size="small" :icon="Edit"
                        @click="emit('edit', prompt)">编辑</el-button>
-            <el-button link type="danger" size="small" :icon="Delete"
+            <el-button v-if="auth.hasPermission('ai_chat:delete')" link type="danger" size="small" :icon="Delete"
                        @click="emit('delete', prompt)">删除</el-button>
           </div>
         </div>
@@ -57,6 +57,7 @@
 import { ref } from 'vue'
 import { Delete, Edit, MagicStick, Plus, Star, StarFilled } from '@element-plus/icons-vue'
 import type { AiPromptVo } from '@/api/ai'
+import auth from '@/js/auth.js'
 
 const props = defineProps({
   prompts: { type: Array as () => AiPromptVo[], default: () => [] },

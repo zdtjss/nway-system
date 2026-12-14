@@ -41,6 +41,7 @@ public class AiPromptController {
         this.chatService = chatService;
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping
     public Result<List<AiPromptVo>> list(@RequestParam(defaultValue = "false") boolean includeAll) {
         AiUserContext user = AiUserContexts.current();
@@ -48,17 +49,20 @@ public class AiPromptController {
         return Result.ok(promptService.listVisible(user, includeAll && admin));
     }
 
+    @RequiresPermission(action = "create")
     @PostMapping
     public Result<AiPromptVo> create(@RequestBody AiPromptSaveRequest request) {
         return Result.ok(promptService.savePersonal(request, AiUserContexts.current()));
     }
 
+    @RequiresPermission(action = "edit")
     @PutMapping("{id}")
     public Result<AiPromptVo> update(@PathVariable String id, @RequestBody AiPromptSaveRequest request) {
         AiUserContext user = AiUserContexts.current();
         return Result.ok(promptService.update(id, request, user, isAdmin(user)));
     }
 
+    @RequiresPermission(action = "delete")
     @DeleteMapping("{id}")
     public Result<Void> delete(@PathVariable String id) {
         AiUserContext user = AiUserContexts.current();
@@ -66,6 +70,7 @@ public class AiPromptController {
         return Result.ok();
     }
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("{id}/promote")
     public Result<AiPromptVo> promote(@PathVariable String id,
                                       @RequestParam String scopeType,
@@ -78,6 +83,7 @@ public class AiPromptController {
     /**
      * 从会话消息提取提示词草稿（独立模型调用，不直接保存）。
      */
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("extract")
     public Result<Map<String, Object>> extract(@RequestBody(required = false) Map<String, Object> body) {
         if (body == null) {

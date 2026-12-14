@@ -29,7 +29,8 @@
     </div>
 
     <div class="composer-toolbar">
-      <el-tooltip content="新对话" placement="top" :show-after="300">
+      <!-- 新建会话与上传附件归入 ai_chat 的新建/修改权限，两者任一即可 -->
+      <el-tooltip v-if="auth.hasPermission('ai_chat:create') || auth.hasPermission('ai_chat:edit')" content="新对话" placement="top" :show-after="300">
         <button class="tool-btn icon-only" type="button" @click="emit('new-chat')">
           <el-icon><Plus /></el-icon>
         </button>
@@ -56,7 +57,7 @@
                 placeholder="输入消息，Enter 发送，Shift + Enter 换行"
                 @keydown="onKeydown" @paste="onPaste"></textarea>
       <div class="input-actions">
-        <button class="icon-btn" title="添加附件" @click="pickFiles">
+        <button v-if="auth.hasPermission('ai_chat:create') || auth.hasPermission('ai_chat:edit')" class="icon-btn" title="添加附件" @click="pickFiles">
           <el-icon><Paperclip /></el-icon>
         </button>
         <button class="icon-btn" :class="{ 'voice-recording': voiceActive }"
@@ -107,14 +108,14 @@
             </div>
           </el-option>
         </el-select>
-        <button v-if="!streaming" class="send-btn" title="发送" :disabled="!canSend" @click="emit('send')">
+        <button v-if="!streaming && auth.hasPermission('ai_chat:execute')" class="send-btn" title="发送" :disabled="!canSend" @click="emit('send')">
           <el-icon><Promotion /></el-icon>
         </button>
         <button v-else-if="!streamCancelable" class="send-btn stop" disabled
                 title="写操作执行中，请稍候">
           <el-icon><VideoPause /></el-icon>
         </button>
-        <button v-else class="send-btn stop" title="停止生成" @click="emit('stop')">
+        <button v-else-if="auth.hasPermission('ai_chat:edit')" class="send-btn stop" title="停止生成" @click="emit('stop')">
           <el-icon><VideoPause /></el-icon>
         </button>
       </div>
@@ -134,6 +135,7 @@ import {
 import type { AiChatModelVo, AiFileVo } from '@/api/ai'
 import { useAiAttachments } from '@/composables/useAiAttachments'
 import { formatFileSize } from '@/utils/fileSize'
+import auth from '@/js/auth.js'
 
 interface UploadItem extends AiFileVo {
   localId: string

@@ -16,7 +16,7 @@
                 </el-form-item>
                 <el-form-item>
                     <el-button :icon="Search" @click="loadData()">查询</el-button>
-                    <el-button :icon="Plus" type="primary" @click="openEdit(null)">新增租户</el-button>
+                    <el-button v-if="auth.hasPermission('tenant:create')" :icon="Plus" type="primary" @click="openEdit(null)">新增租户</el-button>
                 </el-form-item>
             </el-form>
         </div>
@@ -39,8 +39,8 @@
             <el-table-column prop="modifiedTime" label="更新时间" width="180" />
             <el-table-column label="操作" width="180">
                 <template #default="scope">
-                    <el-button link type="primary" @click="openEdit(scope.row)">编辑</el-button>
-                    <el-popconfirm title="确定删除该租户？默认租户不可删除。" @confirm="removeTenant(scope.row.id)">
+                    <el-button link type="primary" v-if="auth.hasPermission('tenant:edit')" @click="openEdit(scope.row)">编辑</el-button>
+                    <el-popconfirm v-if="auth.hasPermission('tenant:delete')" title="确定删除该租户？默认租户不可删除。" @confirm="removeTenant(scope.row.id)">
                         <template #reference>
                             <el-button link type="danger">删除</el-button>
                         </template>
@@ -78,7 +78,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="editVisible = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="submitTenant">保存</el-button>
+                <el-button v-if="auth.hasPermission(editForm.id ? 'tenant:edit' : 'tenant:create')" type="primary" :loading="saving" @click="submitTenant">保存</el-button>
             </template>
         </el-dialog>
     </div>
@@ -89,6 +89,7 @@ import { ref, onActivated, onMounted, watch } from 'vue'
 import { Search, Plus } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import http from '@/js/httpProxy.js'
+import auth from '@/js/auth.js'
 import { createRequired, createCodeRule } from '@/js/validators.js'
 
 const tableData = ref([])

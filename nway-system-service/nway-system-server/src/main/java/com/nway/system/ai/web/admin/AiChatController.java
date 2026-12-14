@@ -100,6 +100,7 @@ public class AiChatController {
         this.auditService = auditService;
     }
 
+    @RequiresPermission(action = "execute")
     @PostMapping(value = "chat/stream", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter stream(@RequestBody AiChatRequest request, HttpServletResponse response) {
         disableProxyBuffering(response);
@@ -112,6 +113,7 @@ public class AiChatController {
         }
     }
 
+    @RequiresPermission(action = "execute")
     @PostMapping(value = "chat/confirm", produces = MediaType.TEXT_EVENT_STREAM_VALUE)
     public SseEmitter confirm(@RequestBody AiConfirmRequest request, HttpServletResponse response) {
         disableProxyBuffering(response);
@@ -136,6 +138,7 @@ public class AiChatController {
      * 停止当前会话正在生成的回复。前端在连接中断、空闲超时或用户点击停止后调用，
      * 及时结束本轮事件流并释放会话写入权，避免下一条消息长时间排队或被写锁拒绝。
      */
+    @RequiresPermission(action = "edit")
     @PostMapping("chat/cancel")
     public Result<Void> cancel(@RequestBody(required = false) Map<String, Object> body) {
         Object rawConversationId = body == null ? null : body.get("conversationId");
@@ -171,6 +174,7 @@ public class AiChatController {
     // ==================== 模型 ====================
 
     /** 对话页可选模型：用户只能看到并使用当前租户可用、启用中的模型。 */
+    @RequiresPermission(action = "view")
     @GetMapping("chat/models")
     public Result<List<AiChatModelVo>> chatModels() {
         return Result.ok(modelService.listChatModels(AiUserContexts.current().effectiveTenantCode()));
@@ -178,6 +182,7 @@ public class AiChatController {
 
     // ==================== 会话 ====================
 
+    @RequiresPermission(action = "view")
     @GetMapping("conversations")
     public Result<PageVo<AiConversationVo>> conversations(
             @RequestParam(defaultValue = "1") int current,
@@ -186,6 +191,7 @@ public class AiChatController {
         return Result.ok(conversationService.list(AiUserContexts.current(), current, size, keyword));
     }
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("conversations")
     public Result<AiConversationVo> createConversation(@RequestBody(required = false) Map<String, Object> body) {
         AiUserContext user = AiUserContexts.current();
@@ -193,6 +199,7 @@ public class AiChatController {
         return Result.ok(chatService.conversationVo(conversationService.create(user, message)));
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("conversations/{id}/messages")
     public Result<List<AiMessageVo>> messages(@PathVariable String id) {
         return Result.ok(chatService.history(AiUserContexts.current(), id));
@@ -201,6 +208,7 @@ public class AiChatController {
     /**
      * 导出会话记录：读取已落库消息直接生成文件，不重新调用大模型分析。
      */
+    @RequiresPermission(action = "export")
     @PostMapping("conversations/{id}/export")
     public Result<AiExportVo> exportConversation(
             @PathVariable String id,
@@ -213,6 +221,7 @@ public class AiChatController {
         }
     }
 
+    @RequiresPermission(action = "edit")
     @PatchMapping("conversations/{id}")
     public Result<Void> renameConversation(@PathVariable String id,
                                            @RequestBody(required = false) Map<String, Object> body) {
@@ -221,12 +230,14 @@ public class AiChatController {
         return Result.ok();
     }
 
+    @RequiresPermission(action = "edit")
     @PostMapping("conversations/{id}/archive")
     public Result<Void> archiveConversation(@PathVariable String id) {
         conversationService.archive(id, AiUserContexts.current());
         return Result.ok();
     }
 
+    @RequiresPermission(action = "delete")
     @DeleteMapping("conversations/{id}")
     public Result<Void> deleteConversation(@PathVariable String id) {
         conversationService.delete(id, AiUserContexts.current());
@@ -235,17 +246,20 @@ public class AiChatController {
 
     // ==================== 附件 ====================
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("files")
     public Result<AiFileVo> upload(@RequestParam("file") MultipartFile file) {
         return Result.ok(fileService.upload(file));
     }
 
+    @RequiresPermission(action = "delete")
     @DeleteMapping("files/{id}")
     public Result<Void> deleteFile(@PathVariable String id) {
         fileService.delete(id, AiUserContexts.current());
         return Result.ok();
     }
 
+    @RequiresPermission(action = "execute")
     @PostMapping("files/{id}/extract")
     public Result<AiFileVo> extract(@PathVariable String id) {
         return Result.ok(fileService.retryExtract(id, AiUserContexts.current()));

@@ -7,7 +7,6 @@ import com.nway.system.authorization.entity.SysResource;
 import com.nway.system.authorization.entity.SysResourceAction;
 import com.nway.system.authorization.web.model.ResourceSaveRequest;
 import com.nway.system.authorization.web.model.ResourceVo;
-import com.nway.system.authorization.web.interceptor.ApiResourceRegistry;
 import org.apache.commons.lang3.StringUtils;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -31,9 +30,9 @@ import java.util.stream.Collectors;
  * <ul>
  *   <li>资源标识与动作受格式/词表校验——拼写错误在写入时就拒绝，而不是变成永不生效的策略；</li>
  *   <li>平台内置资源（PLATFORM）只有超级管理员可维护，共享/私有资源按租户管辖权校验；</li>
- *   <li>动作替换式保存，删动作前由调用方确认（策略可能仍引用，S2 起由决策内核显式处理）；</li>
- *   <li>资源变更后重建接口清单（{@link ResourceManifestProvider#rebuild()}）。</li>
+ *   <li>动作替换式保存，删动作前由调用方确认（策略可能仍引用，S2 起由决策内核显式处理）。</li>
  * </ul>
+ * 接口清单只依赖代码中的映射，资源保存/下线后无需重建。
  */
 @Service
 public class ResourceService {
@@ -118,7 +117,7 @@ public class ResourceService {
                     + "（须字母开头，仅字母/数字/下划线/中划线/冒号/点，长度 ≤50）");
         }
         String appCode = StringUtils.defaultIfBlank(request.getAppCode(),
-                ApiResourceRegistry.PLATFORM_APP_CODE);
+                PermissionRequirementResolver.DEFAULT_APP_CODE);
 
         SysResource existing = StringUtils.isBlank(request.getId())
                 ? resourceDao.getByAppAndCode(appCode, code)
@@ -182,7 +181,6 @@ public class ResourceService {
         if (request.getActions() != null) {
             replaceActions(resource.getId(), request.getActions());
         }
-        manifestProvider.rebuild();
         return resource.getId();
     }
 
@@ -198,7 +196,6 @@ public class ResourceService {
         assertCanManage(resource);
         resource.setStatus(SysResource.STATUS_DEPRECATED);
         resourceDao.updateById(resource);
-        manifestProvider.rebuild();
     }
 
     /**
@@ -245,7 +242,6 @@ public class ResourceService {
         return new CoverageReport(
                 entries.size(),
                 (int) manifest.count(ResourceManifest.Source.ANNOTATION),
-                (int) manifest.count(ResourceManifest.Source.LEGACY),
                 (int) manifest.count(ResourceManifest.Source.UNCOVERED),
                 (int) manifest.count(ResourceManifest.Source.PUBLIC),
                 manifest.annotationCoverage(),
@@ -369,7 +365,7 @@ public class ResourceService {
     /**
      * 覆盖报表。
      */
-    public record CoverageReport(int totalEndpoints, int annotated, int legacy, int uncovered, int publicApi,
+    public record CoverageReport(int totalEndpoints, int annotated, int uncovered, int publicApi,
                                  double annotationCoverage, int registeredResources, int missingResources,
                                  List<CoverageItem> items) {
     }

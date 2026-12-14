@@ -51,8 +51,9 @@ export interface ConfigImportResult {
   skippedKeys: string[]
 }
 
-export function list(): Promise<Result<ConfigItem[]>> {
-  return get('/configCenter/list')
+/** 按分组查询配置项；不传 group 时返回全部配置 */
+export function list(group?: string): Promise<Result<ConfigItem[]>> {
+  return get('/configCenter/list', group ? { group } : undefined)
 }
 
 export function save(request: ConfigSaveRequest): Promise<Result<boolean>> {

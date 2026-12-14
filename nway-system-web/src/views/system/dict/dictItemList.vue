@@ -28,8 +28,8 @@
             </el-form>
             <div class="toolbar-right">
                 <span class="item-count">共 {{ tableData.length }} 项</span>
-                <el-button :icon="Upload" @click="openImportDialog">导入</el-button>
-                <el-button type="primary" :icon="Plus" @click="addRow()">新增字典项</el-button>
+                <el-button v-if="auth.hasPermission('dict:import')" :icon="Upload" @click="openImportDialog">导入</el-button>
+                <el-button v-if="auth.hasPermission('dict:create')" type="primary" :icon="Plus" @click="addRow()">新增字典项</el-button>
             </div>
         </div>
 
@@ -87,12 +87,13 @@
             <el-table-column label="操作" width="150" fixed="right">
                 <template #default="scope">
                     <template v-if="isEditing(scope.row)">
-                        <el-button link type="primary" :icon="Check" @click="saveRow()">保存</el-button>
+                        <el-button v-if="auth.hasPermission(editForm && editForm.id ? 'dict:edit' : 'dict:create')"
+                            link type="primary" :icon="Check" @click="saveRow()">保存</el-button>
                         <el-button link @click="cancelEdit()">取消</el-button>
                     </template>
                     <template v-else>
-                        <el-button link type="primary" :icon="Edit" @click="editRow(scope.row)">编辑</el-button>
-                        <el-popconfirm title="确定删除该字典项？" @confirm="handleDelete(scope.row)">
+                        <el-button v-if="auth.hasPermission('dict:edit')" link type="primary" :icon="Edit" @click="editRow(scope.row)">编辑</el-button>
+                        <el-popconfirm v-if="auth.hasPermission('dict:delete')" title="确定删除该字典项？" @confirm="handleDelete(scope.row)">
                             <template #reference>
                                 <el-button type="danger" link :icon="Delete">删除</el-button>
                             </template>
@@ -102,7 +103,7 @@
             </el-table-column>
             <template #empty>
                 <el-empty description="暂无字典项" :image-size="60">
-                    <el-button type="primary" :icon="Plus" @click="addRow()">新增字典项</el-button>
+                    <el-button v-if="auth.hasPermission('dict:create')" type="primary" :icon="Plus" @click="addRow()">新增字典项</el-button>
                 </el-empty>
             </template>
         </el-table>
@@ -155,7 +156,7 @@
 
             <template #footer>
                 <el-button @click="importVisible = false">取消</el-button>
-                <el-button type="primary" :loading="importing" :disabled="!importFile" @click="submitImport">
+                <el-button type="primary" :loading="importing" :disabled="!importFile" v-if="auth.hasPermission('dict:import')" @click="submitImport">
                     开始导入
                 </el-button>
             </template>
@@ -168,6 +169,7 @@ import { Check, Delete, Edit, Plus, Upload, UploadFilled } from '@element-plus/i
 import { ref, onMounted, computed, watch } from "vue"
 import { ElMessage, genFileId } from 'element-plus'
 import http from '@/js/httpProxy.js'
+import auth from '@/js/auth.js'
 
 const props = defineProps({
     dictTypeId: String,

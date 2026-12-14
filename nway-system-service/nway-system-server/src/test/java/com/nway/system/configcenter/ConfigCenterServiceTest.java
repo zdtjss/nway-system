@@ -68,7 +68,7 @@ class ConfigCenterServiceTest {
         when(configService.getString("nway.jwt.key-set")).thenReturn("plain-key-set");
         when(configService.effectiveSource("nway.jwt.key-set")).thenReturn("env");
 
-        ConfigItemVo item = service.list().stream()
+        ConfigItemVo item = service.list(null).stream()
                 .filter(vo -> "nway.jwt.key-set".equals(vo.configKey()))
                 .findFirst()
                 .orElseThrow();
@@ -77,6 +77,19 @@ class ConfigCenterServiceTest {
         assertThat(item.sensitive()).isTrue();
         assertThat(item.editable()).isFalse();
         assertThat(item.effectiveSource()).isEqualTo("env");
+    }
+
+    @Test
+    @DisplayName("按分组过滤列表")
+    void listFiltersByGroup() {
+        when(configItemDao.listUsingByGroup(ConfigKeyRegistry.GROUP_LOGIN)).thenReturn(List.of());
+
+        List<ConfigItemVo> items = service.list(ConfigKeyRegistry.GROUP_LOGIN);
+
+        assertThat(items).isNotEmpty();
+        assertThat(items).allMatch(vo -> ConfigKeyRegistry.GROUP_LOGIN.equals(vo.configGroup()));
+        assertThat(items).anyMatch(vo -> "nway.login.external.enabled".equals(vo.configKey()));
+        verify(configItemDao, never()).listUsing();
     }
 
     @Test

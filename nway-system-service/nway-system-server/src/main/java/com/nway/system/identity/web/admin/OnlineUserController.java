@@ -32,6 +32,7 @@ public class OnlineUserController {
      * @param keyword 关键字
      * @return 在线用户列表
      */
+    @RequiresPermission(action = "view")
     @GetMapping("list")
     public Result<List<OnlineUserBo>> list(String keyword) {
         return Result.ok(onlineUserService.listOnline(keyword));
@@ -43,6 +44,7 @@ public class OnlineUserController {
      * @param employeeId 工号
      * @return Result
      */
+    @RequiresPermission(action = "edit")
     @PostMapping("forceLogout")
     public Result<Void> forceLogout(String employeeId) {
         onlineUserService.forceLogout(employeeId);
@@ -56,6 +58,7 @@ public class OnlineUserController {
      * @param sessionId  会话标识
      * @return Result
      */
+    @RequiresPermission(action = "edit")
     @PostMapping("forceLogoutSession")
     public Result<Void> forceLogoutSession(String employeeId, String sessionId) {
         onlineUserService.forceLogoutSession(employeeId, sessionId);

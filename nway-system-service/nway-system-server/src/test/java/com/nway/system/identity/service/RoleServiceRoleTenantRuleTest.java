@@ -1,6 +1,5 @@
 package com.nway.system.identity.service;
 
-import com.nway.system.authorization.service.policy.PolicyService;
 import com.nway.system.identity.web.model.RoleDto;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.exception.NwaySystemException;
@@ -44,8 +43,10 @@ class RoleServiceRoleTenantRuleTest {
     private final RoleDao roleDao = mock(RoleDao.class);
     private final AppDao appDao = mock(AppDao.class);
     private final ApplicationEventPublisher eventPublisher = mock(ApplicationEventPublisher.class);
-    private final com.nway.system.authorization.service.policy.PolicyService policyService =
-            mock(com.nway.system.authorization.service.policy.PolicyService.class);
+    private final com.nway.system.authorization.service.grant.AuthzVersionService authzVersionService =
+            mock(com.nway.system.authorization.service.grant.AuthzVersionService.class);
+    private final com.nway.system.authorization.service.grant.AuthzCacheInvalidationService invalidationService =
+            mock(com.nway.system.authorization.service.grant.AuthzCacheInvalidationService.class);
     private final com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard =
             mock(com.nway.system.authorization.service.grant.AuthorizationGuard.class);
 
@@ -57,7 +58,8 @@ class RoleServiceRoleTenantRuleTest {
         ReflectionTestUtils.setField(service, "roleDao", roleDao);
         ReflectionTestUtils.setField(service, "appDao", appDao);
         ReflectionTestUtils.setField(service, "eventPublisher", eventPublisher);
-        ReflectionTestUtils.setField(service, "policyService", policyService);
+        ReflectionTestUtils.setField(service, "authzVersionService", authzVersionService);
+        ReflectionTestUtils.setField(service, "authzCacheInvalidationService", invalidationService);
         ReflectionTestUtils.setField(service, "authorizationGuard", authorizationGuard);
         // 真实环境由 nway-jdbc 的 StringIdStrategy 在 insert 时回填主键，mock 需自行补齐，
         // 否则 save() 里 Map.of("roleId", role.getId()) 会因 null 值抛 NPE

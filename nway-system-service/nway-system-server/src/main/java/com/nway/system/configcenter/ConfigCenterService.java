@@ -57,12 +57,16 @@ public class ConfigCenterService {
     }
 
     /**
-     * 注册表全量配置 + 当前生效值/来源。
+     * 注册表配置 + 当前生效值/来源。
+     *
+     * @param group 配置分组；为空时返回全部分组
      */
-    public List<ConfigItemVo> list() {
+    public List<ConfigItemVo> list(String group) {
+        boolean filterGroup = group != null && !group.isBlank();
         Map<String, SysConfigItem> overrides = new HashMap<>();
         try {
-            for (SysConfigItem item : configItemDao.listUsing()) {
+            List<SysConfigItem> overrideItems = filterGroup ? configItemDao.listUsingByGroup(group) : configItemDao.listUsing();
+            for (SysConfigItem item : overrideItems) {
                 overrides.put(item.getConfigKey(), item);
             }
         } catch (Exception e) {
@@ -70,7 +74,8 @@ public class ConfigCenterService {
             log.warn("读取配置覆盖表失败，仅展示环境/默认值：{}", e.getMessage());
         }
         List<ConfigItemVo> result = new ArrayList<>();
-        for (ConfigKeyDefinition definition : ConfigKeyRegistry.all()) {
+        List<ConfigKeyDefinition> definitions = filterGroup ? ConfigKeyRegistry.byGroup(group) : ConfigKeyRegistry.all();
+        for (ConfigKeyDefinition definition : definitions) {
             SysConfigItem override = overrides.get(definition.key());
             String value = effectiveValue(definition);
             String source = configService.effectiveSource(definition.key());

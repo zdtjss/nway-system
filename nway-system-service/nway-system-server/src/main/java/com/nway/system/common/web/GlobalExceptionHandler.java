@@ -1,9 +1,8 @@
 package com.nway.system.common.web;
 
-import com.fasterxml.jackson.databind.exc.MismatchedInputException;
-import com.nway.system.common.web.Result;
 import com.nway.system.common.enums.ErrorCodeEnum;
 import com.nway.system.common.exception.NwaySystemException;
+import jakarta.servlet.http.HttpServletResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.http.converter.HttpMessageNotReadableException;
@@ -17,6 +16,7 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseBody;
 import org.springframework.web.multipart.MaxUploadSizeExceededException;
 import org.springframework.web.servlet.NoHandlerFoundException;
+import tools.jackson.databind.exc.MismatchedInputException;
 
 import java.util.Collection;
 import java.util.Map;
@@ -35,8 +35,12 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(NwaySystemException.class)
-    public Result<String> businessExceptionHandler(NwaySystemException ex) {
+    public Result<String> businessExceptionHandler(NwaySystemException ex, HttpServletResponse response) {
         logger.warn("业务异常: code={}, msg={}", ex.getCode(), ex.getMessage());
+        // 安全类错误与拦截器保持同一响应形态：真实 HTTP 状态码 + Result
+        if (ex.getCode() == 401 || ex.getCode() == 403 || ex.getCode() == 429) {
+            response.setStatus(ex.getCode());
+        }
         return Result.error(ex.getCode(), ex.getMessage());
     }
 
@@ -50,8 +54,9 @@ public class GlobalExceptionHandler {
     }
 
     @ExceptionHandler(AccessDeniedException.class)
-    public Result<String> accessDeniedExceptionHandler(AccessDeniedException ex) {
+    public Result<String> accessDeniedExceptionHandler(AccessDeniedException ex, HttpServletResponse response) {
         logger.warn("无权限访问: {}", ex.getMessage());
+        response.setStatus(HttpServletResponse.SC_FORBIDDEN);
         return Result.error(ErrorCodeEnum.FORBIDDEN);
     }
 
@@ -91,7 +96,7 @@ public class GlobalExceptionHandler {
             return null;
         }
         String field = mismatch.getPath().stream()
-                .map(ref -> ref.getFieldName() != null ? ref.getFieldName() : String.valueOf(ref.getIndex()))
+                .map(ref -> ref.getPropertyName() != null ? ref.getPropertyName() : String.valueOf(ref.getIndex()))
                 .collect(Collectors.joining("."));
         return "字段 " + field + " 应为 " + jsonTypeName(mismatch.getTargetType());
     }

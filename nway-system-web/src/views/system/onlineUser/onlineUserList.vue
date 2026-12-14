@@ -31,6 +31,7 @@
             <el-table-column label="操作" width="120" fixed="right">
                 <template #default="scope">
                     <el-popconfirm
+                        v-if="auth.hasPermission('online_user:edit')"
                         :title="`确定强制下线 ${scope.row.realName || scope.row.employeeId} ?`"
                         @confirm="handleForceLogout(scope.row.employeeId)">
                         <template #reference>
@@ -49,6 +50,7 @@ import { Search, Refresh } from '@element-plus/icons-vue'
 import { ElMessage } from 'element-plus'
 import * as onlineUserApi from '@/api/onlineUser'
 import type { OnlineUser } from '@/api/onlineUser'
+import auth from '@/js/auth.js'
 
 const REFRESH_INTERVAL = 30_000
 

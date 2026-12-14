@@ -50,6 +50,17 @@ public class SysJwtKeyDao {
                 ROW_MAPPER, scope);
     }
 
+    /**
+     * 密钥状态展示查询：退役早于截止时间的 RETIRED 行不返回（数据保留），
+     * 其余按激活时间倒序（MySQL 中 DESC 时 NULL 靠后，未激活的 PREPARED 排在末尾）。
+     */
+    public List<SysJwtKeyRow> listForStatus(String scope, LocalDateTime retiredCutoff) {
+        return jdbcTemplate.query("select " + COLUMNS + " from sys_jwt_key where key_scope = ? "
+                        + "and (status <> 'RETIRED' or retire_at is null or retire_at >= ?) "
+                        + "order by activate_at desc, id desc",
+                ROW_MAPPER, scope, retiredCutoff);
+    }
+
     public SysJwtKeyRow findByKid(String scope, String kid) {
         List<SysJwtKeyRow> rows = jdbcTemplate.query(
                 "select " + COLUMNS + " from sys_jwt_key where key_scope = ? and kid = ?",

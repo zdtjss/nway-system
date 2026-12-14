@@ -2,6 +2,9 @@ package com.nway.system.authorization.dao;
 
 import com.nway.spring.jdbc.SqlExecutor;
 import com.nway.system.authorization.entity.SysGrant;
+import com.nway.system.common.security.LoginUser;
+import com.nway.system.common.security.LoginUserContext;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -29,6 +32,16 @@ class GrantDaoTest {
         sqlExecutor = mock(SqlExecutor.class);
         grantDao = new GrantDao();
         ReflectionTestUtils.setField(grantDao, "sqlExecutor", sqlExecutor);
+        // UpdateBuilder 的自动填充策略需要登录上下文（creator/modifier）
+        LoginUser user = new LoginUser();
+        user.setEmployeeId("e001");
+        user.setTenantCode("t1");
+        LoginUserContext.set(user);
+    }
+
+    @AfterEach
+    void tearDown() {
+        LoginUserContext.clean();
     }
 
     @Test

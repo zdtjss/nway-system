@@ -37,7 +37,7 @@
         </el-form>
     </div>
     <div class="dialog-footer">
-        <el-button type="primary" @click="save()">保存</el-button>
+        <el-button v-if="auth.hasPermission(form.id ? 'dict:edit' : 'dict:create')" type="primary" @click="save()">保存</el-button>
     </div>
 </template>
 
@@ -45,6 +45,7 @@
 import { ref, onMounted, reactive, computed } from "vue"
 import { ElMessage } from 'element-plus'
 import http from '@/js/httpProxy.js'
+import auth from '@/js/auth.js'
 
 const emit = defineEmits(["close"])
 

@@ -26,8 +26,8 @@
             <el-icon class="history-more" @click.stop><MoreFilled /></el-icon>
             <template #dropdown>
               <el-dropdown-menu>
-                <el-dropdown-item command="rename">重命名</el-dropdown-item>
-                <el-dropdown-item command="delete" divided>删除</el-dropdown-item>
+                <el-dropdown-item v-if="auth.hasPermission('ai_chat:edit')" command="rename">重命名</el-dropdown-item>
+                <el-dropdown-item v-if="auth.hasPermission('ai_chat:delete')" command="delete" divided>删除</el-dropdown-item>
               </el-dropdown-menu>
             </template>
           </el-dropdown>
@@ -50,6 +50,7 @@
 import { Clock, MoreFilled, Search } from '@element-plus/icons-vue'
 import type { AiConversationVo } from '@/api/ai'
 import { conversationTime } from '@/utils/aiTool'
+import auth from '@/js/auth.js'
 
 defineProps({
   keyword: { type: String, default: '' },

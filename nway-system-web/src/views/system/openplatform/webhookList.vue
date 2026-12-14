@@ -11,7 +11,7 @@
                 </el-form-item>
                 <el-form-item>
                     <el-button :icon="Search" @click="loadData()">查询</el-button>
-                    <el-button :icon="Plus" type="primary" @click="openEdit(null)">新增Webhook</el-button>
+                    <el-button v-if="auth.hasPermission('open_webhook:create')" :icon="Plus" type="primary" @click="openEdit(null)">新增Webhook</el-button>
                 </el-form-item>
             </el-form>
         </div>
@@ -33,9 +33,9 @@
             <el-table-column prop="retryCount" label="重试次数" width="100" />
             <el-table-column label="操作" width="200">
                 <template #default="scope">
-                    <el-button link type="primary" @click="openEdit(scope.row)">编辑</el-button>
-                    <el-button link type="warning" @click="testWebhook(scope.row.id)">测试</el-button>
-                    <el-popconfirm title="确定删除？" @confirm="removeWebhook(scope.row.id)">
+                    <el-button link type="primary" v-if="auth.hasPermission('open_webhook:edit')" @click="openEdit(scope.row)">编辑</el-button>
+                    <el-button link type="warning" v-if="auth.hasPermission('open_webhook:test')" @click="testWebhook(scope.row.id)">测试</el-button>
+                    <el-popconfirm v-if="auth.hasPermission('open_webhook:delete')" title="确定删除？" @confirm="removeWebhook(scope.row.id)">
                         <template #reference>
                             <el-button link type="danger">删除</el-button>
                         </template>
@@ -83,7 +83,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="editVisible = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="submitWebhook">保存</el-button>
+                <el-button v-if="auth.hasPermission(editForm.id ? 'open_webhook:edit' : 'open_webhook:create')" type="primary" :loading="saving" @click="submitWebhook">保存</el-button>
             </template>
         </el-dialog>
     </div>

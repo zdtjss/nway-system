@@ -19,6 +19,7 @@ public class UserController {
     @Autowired
     private UserService userService;
 
+    @RequiresPermission(action = "view")
     @GetMapping("getById")
     public Result<UserDto> getById(String id) {
         return Result.ok(userService.getById(id));
@@ -39,11 +40,13 @@ public class UserController {
      * 新增时返回一次性初始密码（仅本次响应可见，用户首次登录须改密）；
      * 编辑时返回 null。
      */
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("save")
     public Result<String> add(@Valid @RequestBody UserDto userDto) {
         return Result.ok(userService.save(userDto));
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("queryPage")
     public Result<PageVo<UserDto>> queryPage(UserQuery query) {
         return Result.ok(userService.queryPage(query));
@@ -58,6 +61,7 @@ public class UserController {
      * @param keyword 搜索关键字（工号/姓名）
      * @return 该角色所属租户下的用户分页列表
      */
+    @RequiresPermission(action = "view")
     @GetMapping("queryForRoleBinding")
     public Result<PageVo<UserDto>> queryForRoleBinding(@RequestParam String roleId,
                                                        @RequestParam(required = false) String keyword) {
@@ -69,6 +73,7 @@ public class UserController {
      *
      * @param employeeId 工号
      */
+    @RequiresPermission(action = "edit")
     @PostMapping("disable")
     public Result<Void> disable(String employeeId) {
         userService.disableUser(employeeId);
@@ -80,6 +85,7 @@ public class UserController {
      *
      * @param employeeId 工号
      */
+    @RequiresPermission(action = "edit")
     @PostMapping("enable")
     public Result<Void> enable(String employeeId) {
         userService.enableUser(employeeId);
@@ -92,6 +98,7 @@ public class UserController {
      * @param employeeId 目标用户工号
      * @return 一次性初始密码（仅本次响应可见）
      */
+    @RequiresPermission(action = "reset")
     @PostMapping("resetPassword")
     public Result<String> resetPassword(String employeeId) {
         return Result.ok(userService.adminResetPassword(employeeId));

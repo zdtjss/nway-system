@@ -19,7 +19,7 @@
         </div>
         <div>
             <div style="position: relative;float: right; display: flex; align-items: center; gap: 8px;">
-                <el-button :icon="Plus" size="small" link @click="edit()" />
+                <el-button :icon="Plus" size="small" link v-if="auth.hasPermission('role:create')" @click="edit()" />
             </div>
             <el-table :data="tableData" stripe style="width: 100%">
                 <el-table-column prop="roleName" label="角色名称" min-width="200" />
@@ -33,11 +33,11 @@
                 <el-table-column prop="modifiedTime" label="修改时间" min-width="180" />
                 <el-table-column label="操作" width="420">
                     <template #default="scope">
-                        <el-button link @click="showUser(scope.row.id)">用户</el-button>
-                        <el-button link @click="showPermission(scope.row)">权限</el-button>
-                        <el-button link @click="showCopy(scope.row)">复制到租户</el-button>
-                        <el-button link @click="edit(scope.row.id)">编辑</el-button>
-                        <el-popconfirm title="确定删除?" @confirm="remove(scope.row.id)">
+                        <el-button link v-if="auth.hasPermission('role:assign')" @click="showUser(scope.row.id)">用户</el-button>
+                        <el-button link v-if="auth.hasPermission('role:grant')" @click="showPermission(scope.row)">权限</el-button>
+                        <el-button link v-if="auth.hasPermission('role:create')" @click="showCopy(scope.row)">复制到租户</el-button>
+                        <el-button link v-if="auth.hasPermission('role:edit')" @click="edit(scope.row.id)">编辑</el-button>
+                        <el-popconfirm v-if="auth.hasPermission('role:delete')" title="确定删除?" @confirm="remove(scope.row.id)">
                             <template #reference>
                                 <el-button link type="danger">删除</el-button>
                             </template>
@@ -90,6 +90,7 @@ import type { TenantDto } from '@/api/tenant'
 import roleEditVue from './roleEdit.vue'
 import roleUser from './roleUser.vue'
 import rolePermission from './rolePermission.vue'
+import auth from '@/js/auth.js'
 
 const tableData = ref<any[]>([])
 const appList = ref<App[]>([])

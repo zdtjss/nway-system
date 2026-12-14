@@ -10,7 +10,7 @@
                 </el-form-item>
                 <el-form-item>
                     <el-button :icon="Search" @click="loadData()">查询</el-button>
-                    <el-button :icon="Plus" type="primary" @click="openEdit(null)">新增应用</el-button>
+                    <el-button v-if="auth.hasPermission('open_app:create')" :icon="Plus" type="primary" @click="openEdit(null)">新增应用</el-button>
                 </el-form-item>
             </el-form>
         </div>
@@ -39,10 +39,10 @@
             <el-table-column prop="expireTime" label="过期时间" width="180" />
             <el-table-column label="操作" width="280">
                 <template #default="scope">
-                    <el-button link type="primary" @click="openEdit(scope.row)">编辑</el-button>
-                    <el-button link type="warning" @click="resetSecret(scope.row)">重置密钥</el-button>
-                    <el-button link type="info" @click="configScope(scope.row)">配置Scope</el-button>
-                    <el-popconfirm title="确定删除该应用？" @confirm="removeApp(scope.row.id)">
+                    <el-button link type="primary" v-if="auth.hasPermission('open_app:edit')" @click="openEdit(scope.row)">编辑</el-button>
+                    <el-button link type="warning" v-if="auth.hasPermission('open_app:reset')" @click="resetSecret(scope.row)">重置密钥</el-button>
+                    <el-button link type="info" v-if="auth.hasPermission('open_app:grant')" @click="configScope(scope.row)">配置Scope</el-button>
+                    <el-popconfirm v-if="auth.hasPermission('open_app:delete')" title="确定删除该应用？" @confirm="removeApp(scope.row.id)">
                         <template #reference>
                             <el-button link type="danger">删除</el-button>
                         </template>
@@ -114,7 +114,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="editVisible = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="submitApp">保存</el-button>
+                <el-button v-if="auth.hasPermission(editForm.id ? 'open_app:edit' : 'open_app:create')" type="primary" :loading="saving" @click="submitApp">保存</el-button>
             </template>
         </el-dialog>
 
@@ -146,7 +146,7 @@
             </el-select>
             <template #footer>
                 <el-button @click="scopeVisible = false">取消</el-button>
-                <el-button type="primary" :loading="savingScope" @click="submitScope">保存</el-button>
+                <el-button v-if="auth.hasPermission('open_app:grant')" type="primary" :loading="savingScope" @click="submitScope">保存</el-button>
             </template>
         </el-dialog>
     </div>

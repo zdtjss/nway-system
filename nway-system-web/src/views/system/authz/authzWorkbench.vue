@@ -119,7 +119,7 @@
                                     <pre>{{ pretty(row.afterJson) }}</pre>
                                 </div>
                             </el-popover>
-                            <el-popconfirm title="回滚到该次变更之前的状态？" @confirm="doRollback(row)">
+                            <el-popconfirm v-if="auth.hasPermission('role:rollback')" title="回滚到该次变更之前的状态？" @confirm="doRollback(row)">
                                 <template #reference><el-button link type="warning">回滚</el-button></template>
                             </el-popconfirm>
                         </template>
@@ -153,8 +153,8 @@
                     </el-form-item>
                     <el-form-item>
                         <el-button :icon="Search" @click="loadGrants">查询</el-button>
-                        <el-button type="primary" :icon="Plus" @click="openGrant()">新增授权</el-button>
-                        <el-button @click="openBatch()">批量授权</el-button>
+                        <el-button v-if="auth.hasPermission('role:grant')" type="primary" :icon="Plus" @click="openGrant()">新增授权</el-button>
+                        <el-button v-if="auth.hasPermission('role:grant')" @click="openBatch()">批量授权</el-button>
                     </el-form-item>
                 </el-form>
                 <el-table :data="grantDisplayList" stripe>
@@ -179,8 +179,8 @@
                     </el-table-column>
                     <el-table-column label="操作" width="150">
                         <template #default="{ row }">
-                            <el-button link type="primary" @click="openGrant(row)">编辑</el-button>
-                            <el-popconfirm title="删除该授权？" @confirm="removeGrant(row)">
+                            <el-button link type="primary" v-if="auth.hasPermission('role:grant')" @click="openGrant(row)">编辑</el-button>
+                            <el-popconfirm v-if="auth.hasPermission('role:grant')" title="删除该授权？" @confirm="removeGrant(row)">
                                 <template #reference><el-button link type="danger">删除</el-button></template>
                             </el-popconfirm>
                         </template>
@@ -192,7 +192,7 @@
             <el-tab-pane label="模板/套餐" name="template">
                 <el-form :inline="true">
                     <el-form-item>
-                        <el-button type="primary" :icon="Plus" @click="openTemplate()">新增模板</el-button>
+                        <el-button v-if="auth.hasPermission('role:grant')" type="primary" :icon="Plus" @click="openTemplate()">新增模板</el-button>
                     </el-form-item>
                 </el-form>
                 <el-table :data="templateList" stripe>
@@ -204,8 +204,8 @@
                     </el-table-column>
                     <el-table-column label="操作" width="200">
                         <template #default="{ row }">
-                            <el-button link type="primary" @click="openTemplate(row)">编辑</el-button>
-                            <el-button link type="warning" @click="openApply(row)">应用到租户</el-button>
+                            <el-button v-if="auth.hasPermission('role:grant')" link type="primary" @click="openTemplate(row)">编辑</el-button>
+                            <el-button v-if="auth.hasPermission('role:grant')" link type="warning" @click="openApply(row)">应用到租户</el-button>
                         </template>
                     </el-table-column>
                 </el-table>
@@ -222,13 +222,13 @@
                     </el-form-item>
                     <el-form-item>
                         <el-button :icon="Search" @click="loadResources">查询</el-button>
-                        <el-button type="primary" :icon="Plus" @click="openResource()">新增资源</el-button>
+                        <el-button v-if="auth.hasPermission('menu:create')" type="primary" :icon="Plus" @click="openResource()">新增资源</el-button>
                         <el-button @click="loadCoverage">接口覆盖报表</el-button>
                     </el-form-item>
                 </el-form>
 
                 <el-alert v-if="coverage" type="info" :closable="false" style="margin-bottom: 12px"
-                    :title="`接口 ${coverage.totalEndpoints} 个：注解 ${coverage.annotated}，历史映射 ${coverage.legacy}，未声明 ${coverage.uncovered}，公共 ${coverage.publicApi}；注解覆盖率 ${(coverage.annotationCoverage * 100).toFixed(1)}%；缺资源 ${coverage.missingResources}`" />
+                    :title="`接口 ${coverage.totalEndpoints} 个：注解 ${coverage.annotated}，未声明 ${coverage.uncovered}，公共 ${coverage.publicApi}；注解覆盖率 ${(coverage.annotationCoverage * 100).toFixed(1)}%；缺资源 ${coverage.missingResources}`" />
 
                 <el-table :data="resources" stripe>
                     <el-table-column prop="appCode" label="应用" width="150" />
@@ -249,8 +249,8 @@
                     </el-table-column>
                     <el-table-column label="操作" width="150">
                         <template #default="{ row }">
-                            <el-button link type="primary" @click="openResource(row)">编辑</el-button>
-                            <el-popconfirm title="下线后不可再被新授权，确认？" @confirm="deprecate(row)">
+                            <el-button link type="primary" v-if="auth.hasPermission('menu:edit')" @click="openResource(row)">编辑</el-button>
+                            <el-popconfirm v-if="auth.hasPermission('menu:offline')" title="下线后不可再被新授权，确认？" @confirm="deprecate(row)">
                                 <template #reference><el-button link type="danger">下线</el-button></template>
                             </el-popconfirm>
                         </template>
@@ -313,9 +313,9 @@
             <el-alert v-if="previewResult" type="warning" :closable="false" style="margin-bottom: 10px"
                 :title="`预计影响 ${previewResult.affectedUsers} 人：` + previewResult.diffs.map(d => `${d.resourceCode} +${d.added.length}/-${d.removed.length}/ deny ${d.denied.length}`).join('；')" />
             <template #footer>
-                <el-button @click="doPreview">预演影响面</el-button>
+                <el-button v-if="auth.hasPermission('role:grant')" @click="doPreview">预演影响面</el-button>
                 <el-button @click="grantDialog = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="saveGrantForm">保存</el-button>
+                <el-button v-if="auth.hasPermission('role:grant')" type="primary" :loading="saving" @click="saveGrantForm">保存</el-button>
             </template>
         </el-dialog>
 
@@ -381,7 +381,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="batchDialog = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="doBatch">应用</el-button>
+                <el-button v-if="auth.hasPermission('role:grant')" type="primary" :loading="saving" @click="doBatch">应用</el-button>
             </template>
         </el-dialog>
 
@@ -403,7 +403,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="templateDialog = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="saveTemplateForm">保存</el-button>
+                <el-button v-if="auth.hasPermission('role:grant')" type="primary" :loading="saving" @click="saveTemplateForm">保存</el-button>
             </template>
         </el-dialog>
 
@@ -416,7 +416,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="applyDialog = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="doApplyTemplate">应用</el-button>
+                <el-button v-if="auth.hasPermission('role:grant')" type="primary" :loading="saving" @click="doApplyTemplate">应用</el-button>
             </template>
         </el-dialog>
 
@@ -463,7 +463,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="resourceDialog = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="saveResourceForm">保存</el-button>
+                <el-button v-if="auth.hasPermission(resourceForm.id ? 'menu:edit' : 'menu:create')" type="primary" :loading="saving" @click="saveResourceForm">保存</el-button>
             </template>
         </el-dialog>
     </div>
@@ -486,6 +486,7 @@ import { queryEnabled, type App } from '@/api/app'
 import { queryPage as queryRolePage, queryTenantOptions, type RoleDto } from '@/api/role'
 import { queryAll as queryAllPositions, type PositionDto } from '@/api/position'
 import type { TenantDto } from '@/api/tenant'
+import auth from '@/js/auth.js'
 
 const tab = ref('effective')
 /** 应用下拉选项（启用中的应用） */

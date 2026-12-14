@@ -2,7 +2,7 @@
     <div style="width: 98%;margin: 10px auto;">
         <div>
             <div style="position: relative;float: right;">
-                <el-button :icon="Plus" size="small" link @click="edit()" />
+                <el-button v-if="auth.hasPermission('app:create')" :icon="Plus" size="small" link @click="edit()" />
             </div>
             <el-table :data="tableData" stripe style="width: 100%">
                 <el-table-column prop="appName" label="应用名称" width="200" />
@@ -23,8 +23,8 @@
                 </el-table-column>
                 <el-table-column label="操作" width="150">
                     <template #default="scope">
-                        <el-button :icon="Edit" link @click="edit(scope.row.id)" />
-                        <el-popconfirm title="确定删除?" @confirm="handleDelete(scope.row.id)">
+                        <el-button v-if="auth.hasPermission('app:edit')" :icon="Edit" link @click="edit(scope.row.id)" />
+                        <el-popconfirm v-if="auth.hasPermission('app:delete')" title="确定删除?" @confirm="handleDelete(scope.row.id)">
                             <template #reference>
                                 <el-button type="danger" link :icon="Delete" />
                             </template>
@@ -45,6 +45,7 @@ import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { queryAll, deleteById } from '@/api/app'
 import appEdit from './appEdit.vue'
+import auth from '@/js/auth.js'
 
 const tableData = ref<any[]>([])
 const editId = ref('')

@@ -26,6 +26,7 @@ public class ResourceController {
     }
 
     /** 资源列表（含动作） */
+    @RequiresPermission(action = "view")
     @GetMapping("list")
     public Result<List<ResourceVo>> list(@RequestParam(required = false) String appCode,
                                          @RequestParam(required = false) String tenantScope) {
@@ -33,18 +34,21 @@ public class ResourceController {
     }
 
     /** 资源详情 */
+    @RequiresPermission(action = "view")
     @GetMapping("get")
     public Result<ResourceVo> get(@RequestParam String id) {
         return Result.ok(resourceService.getById(id));
     }
 
     /** 新增/更新资源并替换动作；返回资源id */
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("save")
     public Result<String> save(@RequestBody ResourceSaveRequest request) {
         return Result.ok(resourceService.save(request));
     }
 
     /** 资源下线（DEPRECATED，存量策略保留、新授权不可选） */
+    @RequiresPermission(action = "offline")
     @PostMapping("deprecate")
     public Result<Void> deprecate(@RequestParam String id) {
         resourceService.deprecate(id);
@@ -52,6 +56,7 @@ public class ResourceController {
     }
 
     /** 接口覆盖报表：声明来源、资源/动作登记情况 */
+    @RequiresPermission(action = "view")
     @GetMapping("coverage")
     public Result<ResourceService.CoverageReport> coverage() {
         return Result.ok(resourceService.coverage());

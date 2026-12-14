@@ -27,7 +27,7 @@
             <el-input-number v-model="form.sort" :min="0" :max="999" />
         </el-form-item>
         <el-form-item>
-            <el-button type="primary" @click="handleSave">保存</el-button>
+            <el-button v-if="auth.hasPermission(form.id ? 'app:edit' : 'app:create')" type="primary" @click="handleSave">保存</el-button>
             <el-button @click="emit('close')">取消</el-button>
         </el-form-item>
     </el-form>

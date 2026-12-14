@@ -54,6 +54,8 @@
 
     <!-- 开发环境（local）控制台 + 文件 双输出 -->
     <springProfile name="local">
+        <!-- 请求参数调试日志：按 nway.web.request-log.mask-paths 屏蔽指定接口，其余接口打印真实参数 -->
+        <logger name="com.nway.system.config.RequestParamLogFilter" level="debug"/>
         <root level="info">
             <appender-ref ref="STDOUT"/>
             <appender-ref ref="FILE"/>

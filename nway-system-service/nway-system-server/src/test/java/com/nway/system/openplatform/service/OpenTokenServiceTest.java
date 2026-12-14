@@ -1,11 +1,14 @@
 package com.nway.system.openplatform.service;
 
-import com.nway.system.authorization.service.policy.PolicyService;
+import com.nway.system.authorization.dao.GrantDao;
+import com.nway.system.authorization.dao.ResourceDao;
+import com.nway.system.authorization.entity.SysGrant;
+import com.nway.system.authorization.entity.SysResource;
+import com.nway.system.authorization.entity.SysResourceAction;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.JwtUtil;
 import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.openplatform.entity.SysOpenApp;
-import com.nway.system.authorization.entity.PermissionPolicy;
 import com.nway.system.identity.dao.UserDao;
 import com.nway.system.identity.dao.UserLoginKeyDao;
 import com.nway.system.identity.entity.User;
@@ -37,7 +40,8 @@ class OpenTokenServiceTest {
     private final OpenAppService openAppService = mock(OpenAppService.class);
     private final OpenSsoService openSsoService = mock(OpenSsoService.class);
     private final OpenTenantScopeResolver scopeResolver = mock(OpenTenantScopeResolver.class);
-    private final PolicyService policyService = mock(PolicyService.class);
+    private final GrantDao grantDao = mock(GrantDao.class);
+    private final ResourceDao resourceDao = mock(ResourceDao.class);
     private final UserDao userDao = mock(UserDao.class);
     private final UserLoginKeyDao userLoginKeyDao = mock(UserLoginKeyDao.class);
     private final TenantStatusCache tenantStatusCache = mock(TenantStatusCache.class);
@@ -53,7 +57,8 @@ class OpenTokenServiceTest {
         ReflectionTestUtils.setField(service, "openSsoService", openSsoService);
         ReflectionTestUtils.setField(service, "jwtTokenService", jwtTokenService);
         ReflectionTestUtils.setField(service, "openTenantScopeResolver", scopeResolver);
-        ReflectionTestUtils.setField(service, "policyService", policyService);
+        ReflectionTestUtils.setField(service, "grantDao", grantDao);
+        ReflectionTestUtils.setField(service, "resourceDao", resourceDao);
         ReflectionTestUtils.setField(service, "userDao", userDao);
         ReflectionTestUtils.setField(service, "userLoginKeyDao", userLoginKeyDao);
         ReflectionTestUtils.setField(service, "tenantStatusCache", tenantStatusCache);
@@ -225,7 +230,7 @@ class OpenTokenServiceTest {
         assertThat(issuedTenant(app("wform", "a"), "")).isEqualTo("a");
     }
 
-    // ====== APP 主体策略 → grantedScopes（权限模型重构 S1-2） ======
+    // ====== APP 主体授权 → grantedScopes（统一授权模型） ======
 
     private List<String> issuedScopes(SysOpenApp app) {
         when(openAppService.getByCode(app.getAppCode())).thenReturn(app);
@@ -237,48 +242,49 @@ class OpenTokenServiceTest {
         return JwtUtil.getGrantedScopes(claims);
     }
 
-    private static PermissionPolicy appPolicy(String resourceCode, String actionsJson) {
-        PermissionPolicy policy = new PermissionPolicy();
-        policy.setSubjectType("APP");
-        policy.setAppCode("nway-system");
-        policy.setResourceCode(resourceCode);
-        policy.setActions(actionsJson);
-        policy.setDataScope("SELF");
-        return policy;
+    private static SysGrant appGrant(String resourceCode, String actionsJson) {
+        SysGrant grant = new SysGrant();
+        grant.setSubjectType("APP");
+        grant.setAppCode("nway-system");
+        grant.setResourceCode(resourceCode);
+        grant.setActions(actionsJson);
+        grant.setEffect(SysGrant.EFFECT_ALLOW);
+        grant.setStatus(SysGrant.STATUS_ACTIVE);
+        grant.setDataScope("SELF");
+        return grant;
     }
 
     @Test
-    @DisplayName("无 APP 策略：grantedScopes 与存量配置逐项一致（零行为变更）")
-    void withoutAppPoliciesKeepsLegacyScopes() {
-        when(policyService.queryByAppSubject("wform")).thenReturn(List.of());
+    @DisplayName("无 APP 授权：grantedScopes 与存量配置逐项一致（零行为变更）")
+    void withoutAppGrantsKeepsLegacyScopes() {
+        when(grantDao.queryBySubject("APP", "wform")).thenReturn(List.of());
 
         assertThat(issuedScopes(app("wform", "a"))).containsExactly("menu:write");
     }
 
     @Test
-    @DisplayName("有 APP 策略：与存量 scope 取并集（增量为授权，不剥夺存量）")
-    void appPoliciesAreMergedWithLegacyScopes() {
-        when(policyService.queryByAppSubject("wform")).thenReturn(List.of(
-                appPolicy("user", "[\"read\"]"),
-                appPolicy("org", "[\"read\",\"write\"]")));
+    @DisplayName("有 APP 授权：与存量 scope 取并集（增量为授权，不剥夺存量）")
+    void appGrantsAreMergedWithLegacyScopes() {
+        when(grantDao.queryBySubject("APP", "wform")).thenReturn(List.of(
+                appGrant("user", "[\"read\"]"),
+                appGrant("org", "[\"read\",\"write\"]")));
 
         assertThat(issuedScopes(app("wform", "a")))
                 .containsExactlyInAnyOrder("menu:write", "user:read", "org:read", "org:write");
     }
 
     @Test
-    @DisplayName("actions 为 null（全部操作）：展开为该资源的基础读写 scope")
-    void nullActionsExpandToReadWrite() {
-        when(policyService.queryByAppSubject("wform")).thenReturn(List.of(appPolicy("dict", null)));
+    @DisplayName("actions 为 null：不派生任何 scope（动作必填，fail-closed）")
+    void nullActionsProduceNoScope() {
+        when(grantDao.queryBySubject("APP", "wform")).thenReturn(List.of(appGrant("dict", null)));
 
-        assertThat(issuedScopes(app("wform", "a")))
-                .containsExactlyInAnyOrder("menu:write", "dict:read", "dict:write");
+        assertThat(issuedScopes(app("wform", "a"))).containsExactly("menu:write");
     }
 
     @Test
     @DisplayName("actions 为空数组：不派生任何 scope（显式不授予）")
     void emptyActionsProduceNoScope() {
-        when(policyService.queryByAppSubject("wform")).thenReturn(List.of(appPolicy("dict", "[]")));
+        when(grantDao.queryBySubject("APP", "wform")).thenReturn(List.of(appGrant("dict", "[]")));
 
         assertThat(issuedScopes(app("wform", "a"))).containsExactly("menu:write");
     }
@@ -286,17 +292,36 @@ class OpenTokenServiceTest {
     @Test
     @DisplayName("资源为 * ：派生通配 scope（拦截器据此外放行任意 scope）")
     void wildcardResourceProducesWildcardScope() {
-        when(policyService.queryByAppSubject("wform")).thenReturn(List.of(appPolicy("*", null)));
+        when(grantDao.queryBySubject("APP", "wform")).thenReturn(List.of(appGrant("*", "[\"*\"]")));
 
         assertThat(issuedScopes(app("wform", "a"))).contains("menu:write", "*");
     }
 
     @Test
-    @DisplayName("同资源多条策略/重复动作：scope 去重")
+    @DisplayName("动作 * ：展开为资源目录中该资源的全部动作")
+    void wildcardActionsExpandFromCatalog() {
+        SysResource resource = new SysResource();
+        resource.setId("res_user");
+        resource.setAppCode("nway-system");
+        resource.setResourceCode("user");
+        SysResourceAction read = new SysResourceAction();
+        read.setAction("read");
+        SysResourceAction write = new SysResourceAction();
+        write.setAction("write");
+        when(grantDao.queryBySubject("APP", "wform")).thenReturn(List.of(appGrant("user", "[\"*\"]")));
+        when(resourceDao.getByAppAndCode("nway-system", "user")).thenReturn(resource);
+        when(resourceDao.listActions("res_user")).thenReturn(List.of(read, write));
+
+        assertThat(issuedScopes(app("wform", "a")))
+                .containsExactlyInAnyOrder("menu:write", "user:read", "user:write");
+    }
+
+    @Test
+    @DisplayName("同资源多条授权/重复动作：scope 去重")
     void duplicateScopesAreDeduplicated() {
-        when(policyService.queryByAppSubject("wform")).thenReturn(List.of(
-                appPolicy("user", "[\"read\"]"),
-                appPolicy("user", "[\"read\"]")));
+        when(grantDao.queryBySubject("APP", "wform")).thenReturn(List.of(
+                appGrant("user", "[\"read\"]"),
+                appGrant("user", "[\"read\"]")));
 
         assertThat(issuedScopes(app("wform", "a"))).containsExactly("menu:write", "user:read");
     }

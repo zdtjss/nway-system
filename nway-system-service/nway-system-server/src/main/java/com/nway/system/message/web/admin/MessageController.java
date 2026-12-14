@@ -35,6 +35,7 @@ public class MessageController {
         this.manageService = manageService;
     }
 
+    @RequiresPermission(action = "create")
     @PostMapping("/send")
     public Result<String> sendMessage(@RequestBody SendMessageDto request) {
         return Result.ok(messageService.sendMessage(request));
@@ -71,6 +72,7 @@ public class MessageController {
     /**
      * 管理后台：分页查询消息发送列表，含接收人数/已读数统计
      */
+    @RequiresPermission(action = "view")
     @GetMapping("/manage/list")
     public Result<PageVo<MessageManageVO>> getManageList(MessageQuery query) {
         return Result.ok(manageService.getManageList(query));
@@ -79,6 +81,7 @@ public class MessageController {
     /**
      * 管理后台：查询指定消息的发送日志（按渠道、按接收人记录发送结果）
      */
+    @RequiresPermission(action = "view")
     @GetMapping("/sendLog")
     public Result<List<MessageSendLog>> getSendLogs(@RequestParam String messageId) {
         return Result.ok(manageService.getSendLogs(messageId));

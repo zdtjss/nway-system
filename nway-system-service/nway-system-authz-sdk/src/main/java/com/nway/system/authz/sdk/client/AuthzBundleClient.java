@@ -1,13 +1,12 @@
 package com.nway.system.authz.sdk.client;
 
-import com.fasterxml.jackson.databind.JsonNode;
-import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.benmanes.caffeine.cache.Cache;
 import com.github.benmanes.caffeine.cache.Caffeine;
 import com.nway.system.authz.sdk.config.AuthzProperties;
 import com.nway.system.authz.sdk.model.AuthzBundle;
-import org.slf4j.Logger;
-import org.slf4j.LoggerFactory;
+import lombok.extern.slf4j.Slf4j;
+import tools.jackson.databind.JsonNode;
+import tools.jackson.databind.ObjectMapper;
 
 import java.net.URI;
 import java.net.URLEncoder;
@@ -29,9 +28,9 @@ import java.util.concurrent.atomic.LongAdder;
  *   <li>无历史结果且 {@code fail-open=false}（默认）时拒绝。</li>
  * </ul>
  */
+@Slf4j
 public class AuthzBundleClient {
 
-    private static final Logger log = LoggerFactory.getLogger(AuthzBundleClient.class);
     private static final ObjectMapper MAPPER = new ObjectMapper();
     private static final long TOKEN_REFRESH_AHEAD_MS = 5 * 60 * 1000L;
 

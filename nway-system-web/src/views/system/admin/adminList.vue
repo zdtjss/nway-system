@@ -2,7 +2,7 @@
     <div style="width: 98%;margin: 10px auto;">
         <div>
             <div style="position: relative;float: right;margin-bottom: 6px;">
-                <el-button type="primary" :icon="Plus" size="small" @click="openCreate()">任命管理员</el-button>
+                <el-button v-if="auth.hasPermission('admin:create')" type="primary" :icon="Plus" size="small" @click="openCreate()">任命管理员</el-button>
             </div>
             <el-table :data="tableData" v-loading="loading" stripe style="width: 100%">
                 <el-table-column prop="employeeId" label="工号" width="160" />
@@ -25,8 +25,8 @@
                 </el-table-column>
                 <el-table-column label="操作" width="150" fixed="right">
                     <template #default="scope">
-                        <el-button link type="primary" :icon="Edit" @click="openEdit(scope.row)">编辑</el-button>
-                        <el-popconfirm title="确定撤销该管理员？撤销后立即失去管理权限。" @confirm="revoke(scope.row)">
+                        <el-button link type="primary" v-if="auth.hasPermission('admin:create')" :icon="Edit" @click="openEdit(scope.row)">编辑</el-button>
+                        <el-popconfirm v-if="auth.hasPermission('admin:delete')" title="确定撤销该管理员？撤销后立即失去管理权限。" @confirm="revoke(scope.row)">
                             <template #reference>
                                 <el-button link type="danger" :icon="Delete">撤销</el-button>
                             </template>
@@ -64,7 +64,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="dialogVisible = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="save()">保存</el-button>
+                <el-button v-if="auth.hasPermission('admin:create')" type="primary" :loading="saving" @click="save()">保存</el-button>
             </template>
         </el-dialog>
     </div>

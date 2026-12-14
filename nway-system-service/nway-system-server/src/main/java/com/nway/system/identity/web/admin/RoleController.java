@@ -39,6 +39,7 @@ public class RoleController {
      * @param roleDTO 菜单
      * @return Result
      */
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("save")
     public Result<Void> insert(@Valid @RequestBody RoleDto roleDTO) {
         roleService.save(roleDTO);
@@ -51,6 +52,7 @@ public class RoleController {
      * @param id id
      * @return Result
      */
+    @RequiresPermission(action = "delete")
     @PostMapping("deleteById")
     public Result<Void> deleteById(String id) {
         roleService.deleteById(id);
@@ -63,6 +65,7 @@ public class RoleController {
      * @param roleDTO 角色
      * @return Result
      */
+    @RequiresPermission(action = "view")
     @GetMapping("queryPage")
     public Result<PageVo<RoleDto>> queryPage(RoleQuery roleDTO) {
         return Result.ok(roleService.queryPage(roleDTO));
@@ -74,6 +77,7 @@ public class RoleController {
      * @param id id
      * @return Result
      */
+    @RequiresPermission(action = "view")
     @GetMapping("queryById")
     public Result<RoleDto> queryById(String id) {
         return Result.ok(roleService.queryById(id));
@@ -87,6 +91,7 @@ public class RoleController {
      * @param employeeId 目标用户工号
      * @return 该用户所属租户下的角色列表
      */
+    @RequiresPermission(action = "view")
     @GetMapping("queryAvailableForUser")
     public Result<java.util.List<RoleDto>> queryAvailableForUser(@RequestParam String employeeId) {
         return Result.ok(roleService.queryAvailableForUser(employeeId));
@@ -100,6 +105,7 @@ public class RoleController {
      *
      * @return 超管为全部启用租户；管理员为授权租户；普通用户为本租户
      */
+    @RequiresPermission(action = "view")
     @GetMapping("tenantOptions")
     public Result<List<TenantDto>> tenantOptions() {
         return Result.ok(tenantService.queryManageable());
@@ -112,6 +118,7 @@ public class RoleController {
      * @param appCode    应用编码
      * @param tenantCode 目标角色租户（服务端校验调用方可读）
      */
+    @RequiresPermission(action = "view")
     @GetMapping("grantableMenus")
     public Result<List<Menu>> grantableMenus(@RequestParam String appCode,
                                              @RequestParam(required = false) String tenantCode) {
@@ -123,6 +130,7 @@ public class RoleController {
      *
      * @param appCode 应用编码
      */
+    @RequiresPermission(action = "view")
     @GetMapping("grantableResources")
     public Result<List<ResourceVo>> grantableResources(@RequestParam String appCode) {
         return Result.ok(roleService.queryGrantableResources(appCode));
@@ -133,6 +141,7 @@ public class RoleController {
      *
      * @param roleId 目标角色
      */
+    @RequiresPermission(action = "view")
     @GetMapping("grantView")
     public Result<RoleGrantViewService.RoleGrantView> grantView(@RequestParam String roleId) {
         return Result.ok(roleGrantViewService.queryView(roleId));
@@ -145,6 +154,7 @@ public class RoleController {
      * @param targetTenantCode 目标租户编码
      * @return 新建的角色
      */
+    @RequiresPermission(action = "create")
     @PostMapping("copyToTenant")
     public Result<RoleDto> copyToTenant(@RequestParam String sourceRoleId,
                                         @RequestParam String targetTenantCode) {

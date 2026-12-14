@@ -1,7 +1,7 @@
 <template>
     <div style="width: 98%;margin: 10px auto;">
         <div style="margin-bottom: 10px;">
-            <el-button :icon="Plus" type="primary" @click="openEdit(null, '')">新增顶级部门</el-button>
+            <el-button v-if="auth.hasPermission('dept:create')" :icon="Plus" type="primary" @click="openEdit(null, '')">新增顶级部门</el-button>
             <el-button :icon="Refresh" @click="loadTree">刷新</el-button>
         </div>
         <el-table :data="treeData" row-key="id" border default-expand-all
@@ -29,10 +29,10 @@
             </el-table-column>
             <el-table-column label="操作" width="280">
                 <template #default="scope">
-                    <el-button link @click="openEdit(null, scope.row.id)">新增子部门</el-button>
-                    <el-button link @click="openEdit(scope.row.id, scope.row.parentId)">编辑</el-button>
-                    <el-button link @click="showUsers(scope.row.id, scope.row.deptName)">人员</el-button>
-                    <el-popconfirm title="确定删除该部门？" @confirm="removeDept(scope.row.id)">
+                    <el-button link v-if="auth.hasPermission('dept:create')" @click="openEdit(null, scope.row.id)">新增子部门</el-button>
+                    <el-button link v-if="auth.hasPermission('dept:edit')" @click="openEdit(scope.row.id, scope.row.parentId)">编辑</el-button>
+                    <el-button link v-if="auth.hasPermission('dept:edit')" @click="showUsers(scope.row.id, scope.row.deptName)">人员</el-button>
+                    <el-popconfirm v-if="auth.hasPermission('dept:delete')" title="确定删除该部门？" @confirm="removeDept(scope.row.id)">
                         <template #reference>
                             <el-button link type="danger">删除</el-button>
                         </template>
@@ -79,7 +79,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="editVisible = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="submitDept">保存</el-button>
+                <el-button v-if="auth.hasPermission(editForm.id ? 'dept:edit' : 'dept:create')" type="primary" :loading="saving" @click="submitDept">保存</el-button>
             </template>
         </el-dialog>
 
@@ -87,7 +87,7 @@
         <el-dialog v-model="userDialogVisible" :title="`${currentDeptName} - 人员管理`" width="900" destroy-on-close>
             <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:10px;">
                 <span style="color:#999;font-size:12px;">双击行可编辑任职部门（支持跨部门），共 {{ deptUsers.length }} 人</span>
-                <el-button :icon="Plus" type="primary" size="small" @click="addUserRow">添加人员</el-button>
+                <el-button v-if="auth.hasPermission('dept:edit')" :icon="Plus" type="primary" size="small" @click="addUserRow">添加人员</el-button>
             </div>
             <el-table :data="deptUsers" stripe border style="width: 100%" max-height="420"
                 @row-dblclick="onRowDblClick">
@@ -130,12 +130,12 @@
                 <el-table-column label="操作" :width="editingId !== null ? 140 : 130" fixed="right">
                     <template #default="scope">
                         <template v-if="isEditing(scope.row)">
-                            <el-button link type="primary" @click="saveRow">保存</el-button>
+                            <el-button v-if="auth.hasPermission('dept:edit')" link type="primary" @click="saveRow">保存</el-button>
                             <el-button link @click="cancelEdit">取消</el-button>
                         </template>
                         <template v-else>
-                            <el-button link @click="editRow(scope.row)">编辑</el-button>
-                            <el-popconfirm title="确定将该人员移出本部门？" @confirm="removeUserFromDept(scope.row)">
+                            <el-button v-if="auth.hasPermission('dept:edit')" link @click="editRow(scope.row)">编辑</el-button>
+                            <el-popconfirm v-if="auth.hasPermission('dept:edit')" title="确定将该人员移出本部门？" @confirm="removeUserFromDept(scope.row)">
                                 <template #reference>
                                     <el-button link type="danger">移出</el-button>
                                 </template>

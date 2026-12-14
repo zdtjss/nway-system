@@ -42,6 +42,7 @@ public class AppController {
     @Autowired
     private com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard;
 
+    @RequiresPermission(action = "view")
     @GetMapping("queryAll")
     public Result<List<AppVo>> queryAll() {
         return Result.ok(toVos(appDao.queryAll()));
@@ -52,6 +53,7 @@ public class AppController {
      *
      * @param tenantCode 目标角色租户（策略配置弹窗传入）：仅返回该租户 + public 共享租户的应用
      */
+    @RequiresPermission(action = "view")
     @GetMapping("queryByStatus")
     public Result<List<AppVo>> queryByStatus(@RequestParam String status,
                                              @RequestParam(required = false) String tenantCode) {
@@ -61,16 +63,19 @@ public class AppController {
         return Result.ok(toVos(apps));
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("getById")
     public Result<AppVo> getById(@RequestParam String id) {
         return Result.ok(toVo(appDao.getById(id)));
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("getByCode")
     public Result<AppVo> getByCode(@RequestParam String appCode) {
         return Result.ok(toVo(appDao.getByCode(appCode)));
     }
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("save")
     @Transactional(rollbackFor = Exception.class)
     public Result<Void> save(@RequestBody App app) {
@@ -141,6 +146,7 @@ public class AppController {
         vos.forEach(vo -> vo.setTenantName(nameMap.getOrDefault(vo.getTenantCode(), "")));
     }
 
+    @RequiresPermission(action = "delete")
     @PostMapping("deleteById")
     public Result<Void> deleteById(@RequestParam String id) {
         App app = appDao.getById(id);

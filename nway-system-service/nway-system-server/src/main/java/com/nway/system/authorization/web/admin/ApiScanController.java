@@ -1,7 +1,7 @@
 package com.nway.system.authorization.web.admin;
 
+import com.nway.system.authorization.service.resource.PermissionRequirementResolver;
 import com.nway.system.authorization.service.resource.ResourceService;
-import com.nway.system.common.security.PublicApi;
 import com.nway.system.authorization.annotation.RequiresPermission;
 import com.nway.system.common.web.Result;
 import lombok.Data;
@@ -37,12 +37,16 @@ public class ApiScanController {
     @Autowired
     private ResourceService resourceService;
 
+    @Autowired
+    private PermissionRequirementResolver requirementResolver;
+
     @Value("${server.servlet.context-path}")
     private String contextPath;
 
     /**
      * 资源覆盖报表：声明来源 + 资源/动作登记结果
      */
+    @RequiresPermission(action = "view")
     @GetMapping("resourceCoverage")
     public Result<ResourceService.CoverageReport> resourceCoverage() {
         return Result.ok(resourceService.coverage());
@@ -51,6 +55,7 @@ public class ApiScanController {
     /**
      * 扫描所有已注册 API 接口（历史接口，保留兼容）
      */
+    @RequiresPermission(action = "view")
     @GetMapping("apiScan")
     public Result<List<ApiInfo>> scanRegisteredApis() {
         Map<RequestMappingInfo, HandlerMethod> handlerMethods = requestMappingHandlerMapping.getHandlerMethods();
@@ -85,10 +90,8 @@ public class ApiScanController {
             info.setClassName(handlerMethod.getBeanType().getSimpleName());
             info.setMethodName(handlerMethod.getMethod().getName());
 
-            // 判断是否标记 @PublicApi
-            boolean isPublic = handlerMethod.hasMethodAnnotation(PublicApi.class)
-                    || handlerMethod.getBeanType().isAnnotationPresent(PublicApi.class);
-            info.setPublicApi(isPublic);
+            // 与请求期鉴权共用同一解析器
+            info.setPublicApi(requirementResolver.isPublicApi(handlerMethod));
 
             apiList.add(info);
         }

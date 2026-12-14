@@ -28,6 +28,7 @@ public class OpenAppController {
     /**
      * 查询所有应用。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("queryAll")
     public Result<List<com.nway.system.openplatform.web.model.OpenAppVo>> queryAll() {
         return Result.ok(openAppService.queryAll());
@@ -36,6 +37,7 @@ public class OpenAppController {
     /**
      * 按 ID 查询应用。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("getById")
     public Result<SysOpenApp> getById(String id) {
         return Result.ok(openAppService.getById(id));
@@ -44,6 +46,7 @@ public class OpenAppController {
     /**
      * 创建应用，返回明文密钥（仅此一次）。
      */
+    @RequiresPermission(action = "create")
     @PostMapping("create")
     public Result<Map<String, Object>> create(@RequestBody SysOpenApp app) {
         String plainSecret = openAppService.createApp(app);
@@ -53,6 +56,7 @@ public class OpenAppController {
     /**
      * 更新应用基本信息。
      */
+    @RequiresPermission(action = "edit")
     @PostMapping("update")
     public Result<Void> update(@RequestBody SysOpenApp app) {
         openAppService.updateApp(app);
@@ -62,6 +66,7 @@ public class OpenAppController {
     /**
      * 重置密钥，返回新明文密钥。
      */
+    @RequiresPermission(action = "reset")
     @PostMapping("resetSecret")
     public Result<Map<String, Object>> resetSecret(String appId) {
         String plainSecret = openAppService.resetSecret(appId);
@@ -71,6 +76,7 @@ public class OpenAppController {
     /**
      * 配置 scope 授权。
      */
+    @RequiresPermission(action = "grant")
     @PostMapping("grantScopes")
     public Result<Void> grantScopes(String appId, @RequestBody List<String> scopes) {
         openAppService.grantScopes(appId, scopes);
@@ -80,6 +86,7 @@ public class OpenAppController {
     /**
      * 配置数据范围。
      */
+    @RequiresPermission(action = "edit")
     @PostMapping("configureDataScope")
     public Result<Void> configureDataScope(String appId, String scopeType, @RequestBody(required = false) List<String> deptIds) {
         openAppService.configureDataScope(appId, scopeType, deptIds);
@@ -89,6 +96,7 @@ public class OpenAppController {
     /**
      * 启用/禁用应用。
      */
+    @RequiresPermission(action = "edit")
     @PostMapping("toggleStatus")
     public Result<Void> toggleStatus(String appId, @RequestParam boolean enable) {
         openAppService.toggleStatus(appId, enable);
@@ -98,6 +106,7 @@ public class OpenAppController {
     /**
      * 删除应用。
      */
+    @RequiresPermission(action = "delete")
     @PostMapping("delete")
     public Result<Void> delete(String appId) {
         openAppService.deleteApp(appId);

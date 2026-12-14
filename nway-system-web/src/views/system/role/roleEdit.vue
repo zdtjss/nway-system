@@ -26,7 +26,7 @@
             <el-input v-model="form.description" type="textarea" :rows="2" />
         </el-form-item>
         <el-form-item>
-            <el-button type="primary" @click="handleSave">保存</el-button>
+            <el-button v-if="auth.hasPermission(form.id ? 'role:edit' : 'role:create')" type="primary" @click="handleSave">保存</el-button>
             <el-button @click="emit('close')">取消</el-button>
         </el-form-item>
     </el-form>

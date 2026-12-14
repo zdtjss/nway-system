@@ -34,12 +34,14 @@ public class JwtKeyController {
         this.keyService = keyService;
     }
 
+    @RequiresPermission(action = "prepare")
     @PostMapping("prepare")
     public Result<JwtKeyStatusVo> prepare(@RequestBody(required = false) JwtKeyActionRequest request) {
         assertSuperAdmin();
         return Result.ok(keyService.prepare(scope(request), alg(request)));
     }
 
+    @RequiresPermission(action = "activate")
     @PostMapping("activate")
     public Result<JwtKeyStatusVo> activate(@RequestBody JwtKeyActionRequest request) {
         assertSuperAdmin();
@@ -47,24 +49,28 @@ public class JwtKeyController {
                 request != null && Boolean.TRUE.equals(request.force())));
     }
 
+    @RequiresPermission(action = "retire")
     @PostMapping("retire")
     public Result<JwtKeyStatusVo> retire(@RequestBody JwtKeyActionRequest request) {
         assertSuperAdmin();
         return Result.ok(keyService.retire(scope(request), request == null ? null : request.kid()));
     }
 
+    @RequiresPermission(action = "emergency_rotate")
     @PostMapping("emergency-rotate")
     public Result<JwtKeyStatusVo> emergencyRotate(@RequestBody(required = false) JwtKeyActionRequest request) {
         assertSuperAdmin();
         return Result.ok(keyService.emergencyRotate(scope(request), alg(request)));
     }
 
+    @RequiresPermission(action = "rollback")
     @PostMapping("rollback")
     public Result<JwtKeyStatusVo> rollback(@RequestBody JwtKeyActionRequest request) {
         assertSuperAdmin();
         return Result.ok(keyService.rollback(scope(request), request == null ? null : request.kid()));
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("status")
     public Result<JwtKeyStatusVo> status(@RequestParam(required = false) String scope) {
         // 状态包含 kid/版本等敏感运维信息，与写操作一致仅超管可读

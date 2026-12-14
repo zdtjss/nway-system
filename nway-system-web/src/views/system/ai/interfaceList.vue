@@ -32,7 +32,7 @@
             </el-form-item>
           </el-form>
           <div class="toolbar-actions">
-            <el-dropdown split-button type="primary" @click="openCurlDialog" @command="openCreate">
+            <el-dropdown v-if="auth.hasPermission('ai_interface:create')" split-button type="primary" @click="openCurlDialog" @command="openCreate">
               <el-icon style="margin-right: 4px"><Link /></el-icon>从 cURL 新建
               <template #dropdown>
                 <el-dropdown-menu>
@@ -40,8 +40,8 @@
                 </el-dropdown-menu>
               </template>
             </el-dropdown>
-            <el-button v-permission="'ai_interface:import'" @click="importVisible = true">导入</el-button>
-            <el-button v-permission="'ai_interface:export'" @click="exportAll">导出</el-button>
+            <el-button v-if="auth.hasPermission('ai_interface:import')" @click="importVisible = true">导入</el-button>
+            <el-button v-if="auth.hasPermission('ai_interface:export')" @click="exportAll">导出</el-button>
           </div>
         </div>
 
@@ -93,15 +93,15 @@
             <el-table-column prop="modifiedTime" label="更新时间" width="170" />
             <el-table-column label="操作" width="390" fixed="right">
               <template #default="scope">
-                <el-button link type="primary" @click="openPermissions(scope.row)">权限</el-button>
-                <el-button link type="primary" @click="openEdit(scope.row)">编辑</el-button>
-                <el-button link type="primary" @click="openTest(scope.row)">测试</el-button>
-                <el-button link type="primary" @click="createGroupFromInterface(scope.row)">建组</el-button>
+                <el-button link type="primary" v-if="auth.hasPermission('ai_interface:grant')" @click="openPermissions(scope.row)">权限</el-button>
+                <el-button link type="primary" v-if="auth.hasPermission('ai_interface:edit')" @click="openEdit(scope.row)">编辑</el-button>
+                <el-button link type="primary" v-if="auth.hasPermission('ai_interface:execute')" @click="openTest(scope.row)">测试</el-button>
+                <el-button link type="primary" v-if="auth.hasPermission('ai_interface:create')" @click="createGroupFromInterface(scope.row)">建组</el-button>
                 <el-button link type="primary" @click="openReferences(scope.row)">引用组</el-button>
-                <el-button v-if="scope.row.status !== 'PUBLISHED'" link type="success"
+                <el-button v-if="scope.row.status !== 'PUBLISHED' && auth.hasPermission('ai_interface:publish')" link type="success"
                            @click="publish(scope.row)">发布</el-button>
-                <el-button v-else link type="warning" @click="offline(scope.row)">下线</el-button>
-                <el-button link type="danger" @click="removeInterface(scope.row)">删除</el-button>
+                <el-button v-else-if="auth.hasPermission('ai_interface:offline')" link type="warning" @click="offline(scope.row)">下线</el-button>
+                <el-button link type="danger" v-if="auth.hasPermission('ai_interface:delete')" @click="removeInterface(scope.row)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -120,7 +120,7 @@
         <div class="toolbar">
           <div class="toolbar-tip">模型密钥使用 AES-GCM 加密存储，接口只返回是否已配置。</div>
           <div class="toolbar-actions">
-            <el-button type="primary" :icon="Plus" @click="openModelCreate">新增模型</el-button>
+            <el-button v-if="auth.hasPermission('ai_interface:create')" type="primary" :icon="Plus" @click="openModelCreate">新增模型</el-button>
           </div>
         </div>
         <div class="table-wrap">
@@ -162,8 +162,8 @@
             <el-table-column prop="status" label="状态" width="100" />
             <el-table-column label="操作" width="160" fixed="right">
               <template #default="scope">
-                <el-button link type="primary" @click="openModelEdit(scope.row)">编辑</el-button>
-                <el-button link type="danger" @click="removeModel(scope.row)">删除</el-button>
+                <el-button v-if="auth.hasPermission('ai_interface:create')" link type="primary" @click="openModelEdit(scope.row)">编辑</el-button>
+                <el-button v-if="auth.hasPermission('ai_interface:delete')" link type="danger" @click="removeModel(scope.row)">删除</el-button>
               </template>
             </el-table-column>
           </el-table>
@@ -282,7 +282,7 @@
       </div>
       <template #footer>
         <el-button @click="editVisible = false">取消</el-button>
-        <el-button type="primary" :loading="saving" @click="saveInterfaceConfig">保存</el-button>
+        <el-button v-if="auth.hasPermission(form.id ? 'ai_interface:edit' : 'ai_interface:create')" type="primary" :loading="saving" @click="saveInterfaceConfig">保存</el-button>
       </template>
     </el-dialog>
 
@@ -322,7 +322,7 @@
       <div v-else class="test-empty">尚未发起调用</div>
       <template #footer>
         <el-button @click="testVisible = false">关闭</el-button>
-        <el-button type="primary" :loading="testing" @click="runTest">发送测试</el-button>
+        <el-button v-if="auth.hasPermission('ai_interface:execute')" type="primary" :loading="testing" @click="runTest">发送测试</el-button>
       </template>
     </el-dialog>
 
@@ -344,7 +344,7 @@
       </el-form>
       <div class="test-section-title">
         <span>授权清单</span>
-        <el-button link type="primary" @click="addPermissionRow">添加授权</el-button>
+        <el-button link type="primary" v-if="auth.hasPermission('ai_interface:grant')" @click="addPermissionRow">添加授权</el-button>
       </div>
       <el-table :data="permissionForm.grants" size="small" border class="permission-table">
         <el-table-column label="作用域" width="130">
@@ -425,7 +425,7 @@
       </div>
       <template #footer>
         <el-button @click="permissionVisible = false">关闭</el-button>
-        <el-button type="primary" :loading="permissionSaving" @click="savePermissions">保存</el-button>
+        <el-button v-if="auth.hasPermission('ai_interface:grant')" type="primary" :loading="permissionSaving" @click="savePermissions">保存</el-button>
       </template>
     </el-dialog>
 
@@ -473,7 +473,7 @@
       <el-input v-model="importText" type="textarea" :rows="14" class="code-input" placeholder="粘贴 ai_interface_seed.json 内容" />
       <template #footer>
         <el-button @click="importVisible = false">取消</el-button>
-        <el-button type="primary" :loading="importing" @click="doImport">导入</el-button>
+        <el-button v-if="auth.hasPermission('ai_interface:import')" type="primary" :loading="importing" @click="doImport">导入</el-button>
       </template>
     </el-dialog>
 
@@ -501,7 +501,7 @@
                 placeholder="粘贴一次成功调用的响应，例如 {&quot;code&quot;:200,&quot;msg&quot;:&quot;success&quot;,&quot;data&quot;:{&quot;visitId&quot;:123}}" />
       <template #footer>
         <el-button @click="curlVisible = false">取消</el-button>
-        <el-button type="primary" @click="createFromCurl">解析并填充</el-button>
+        <el-button v-if="auth.hasPermission('ai_interface:create')" type="primary" @click="createFromCurl">解析并填充</el-button>
       </template>
     </el-dialog>
 
@@ -710,7 +710,7 @@
       </el-form>
       <template #footer>
         <el-button @click="modelVisible = false">取消</el-button>
-        <el-button type="primary" :loading="modelSaving" @click="saveModelConfig">保存</el-button>
+        <el-button v-if="auth.hasPermission('ai_interface:create')" type="primary" :loading="modelSaving" @click="saveModelConfig">保存</el-button>
       </template>
     </el-dialog>
   </div>
@@ -737,6 +737,7 @@ import { queryPage as queryRolePage, type RoleDto } from '@/api/role'
 import { queryPage as queryUserPage, type UserDto } from '@/api/user'
 import { queryAll as queryAllPositions, type PositionDto } from '@/api/position'
 import { getTenantName } from '@/utils/auth'
+import auth from '@/js/auth.js'
 import { parseCurl, type ParsedCurl } from '@/utils/curlParser'
 
 const activeTab = ref('interface')

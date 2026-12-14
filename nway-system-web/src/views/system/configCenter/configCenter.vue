@@ -19,10 +19,10 @@
                             :value="item.type"
                         />
                     </el-select>
-                    <el-button size="small" :disabled="targetSource === status.source" @click="handleSwitchSource">切换</el-button>
-                    <el-button size="small" :icon="Refresh" @click="handleReload">重新加载</el-button>
+                    <el-button v-if="auth.hasPermission('config_center:edit')" size="small" :disabled="targetSource === status.source" @click="handleSwitchSource">切换</el-button>
+                    <el-button v-if="auth.hasPermission('config_center:edit')" size="small" :icon="Refresh" @click="handleReload">重新加载</el-button>
                     <el-checkbox v-model="forceImport" size="small" :disabled="!canWrite">覆盖已有值</el-checkbox>
-                    <el-button size="small" type="primary" :icon="Upload" :disabled="!canWrite" @click="handleImportEnv">
+                    <el-button v-if="auth.hasPermission('config_center:create')" size="small" type="primary" :icon="Upload" :disabled="!canWrite" @click="handleImportEnv">
                         从环境导入
                     </el-button>
                 </div>
@@ -75,11 +75,11 @@
             </el-table>
         </el-card>
 
-        <el-tabs v-model="activeGroup" type="border-card" style="margin-top: 10px">
+        <el-tabs v-model="activeGroup" type="border-card" style="margin-top: 10px" @tab-change="handleGroupChange">
             <el-tab-pane v-for="tab in groupTabs" :key="tab.value" :label="tab.label" :name="tab.value" />
         </el-tabs>
 
-        <el-table :data="filteredItems" stripe border style="width: 100%">
+        <el-table :data="items" stripe border style="width: 100%">
             <el-table-column prop="configKey" label="配置键" width="280" show-overflow-tooltip />
             <el-table-column prop="configName" label="配置名称" width="180" show-overflow-tooltip />
             <el-table-column label="生效值" min-width="220" show-overflow-tooltip>
@@ -114,8 +114,8 @@
             </el-table-column>
             <el-table-column label="操作" width="150" fixed="right">
                 <template #default="{ row }">
-                    <el-button v-if="row.editable" link type="primary" :disabled="!canWrite" @click="openEdit(row)">编辑</el-button>
-                    <el-button v-if="row.editable && row.overridden" link type="danger" :disabled="!canWrite" @click="handleReset(row)">
+                    <el-button v-if="row.editable && auth.hasPermission('config_center:edit')" link type="primary" :disabled="!canWrite" @click="openEdit(row)">编辑</el-button>
+                    <el-button v-if="row.editable && row.overridden && auth.hasPermission('config_center:edit')" link type="danger" :disabled="!canWrite" @click="handleReset(row)">
                         恢复默认
                     </el-button>
                 </template>
@@ -156,7 +156,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="editVisible = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="submitEdit">保存</el-button>
+                <el-button v-if="auth.hasPermission('config_center:edit')" type="primary" :loading="saving" @click="submitEdit">保存</el-button>
             </template>
         </el-dialog>
     </div>
@@ -195,7 +195,6 @@ const groupTabs = [
 ]
 
 const canWrite = computed(() => status.value.source === 'db' && auth.isSuperAdmin())
-const filteredItems = computed(() => items.value.filter((item) => item.configGroup === activeGroup.value))
 const forceImport = ref(false)
 
 const jwtScope = ref('USER')
@@ -235,13 +234,7 @@ onActivated(() => {
 })
 
 function loadAll() {
-    list().then((res) => {
-        if (res.code === 200) {
-            items.value = res.data || []
-        } else {
-            ElMessage.error(res.msg || '加载配置失败')
-        }
-    })
+    loadGroupItems(activeGroup.value)
     sourceStatus().then((res) => {
         if (res.code === 200 && res.data) {
             status.value = res.data
@@ -249,6 +242,25 @@ function loadAll() {
         }
     })
     loadJwtStatus()
+}
+
+/** 只加载当前页签分组的配置，切换页签时按需请求 */
+function loadGroupItems(group) {
+    list(group).then((res) => {
+        if (res.code !== 200) {
+            ElMessage.error(res.msg || '加载配置失败')
+            return
+        }
+        // 快速切换页签时丢弃过期响应
+        if (group === activeGroup.value) {
+            items.value = res.data || []
+        }
+    })
+}
+
+function handleGroupChange(group) {
+    items.value = []
+    loadGroupItems(group)
 }
 
 function loadJwtStatus() {

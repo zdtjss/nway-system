@@ -3,7 +3,7 @@
         <el-select-v2 v-model="roleIds" :options="roleList" multiple filterable :props="{  label: 'roleName', value:  'id' }"/>
     </div>
     <div class="dialog-footer" style="right: 10px;float: right;position: absolute;bottom: 10px;">
-        <el-button type="primary" @click="save()">
+        <el-button v-if="auth.hasPermission('role:assign')" type="primary" @click="save()">
             保存
         </el-button>
     </div>
@@ -12,6 +12,7 @@
 <script setup>
 import { ref, onMounted } from "vue"
 import http from '@/js/httpProxy.js'
+import auth from '@/js/auth.js'
 
 const emit = defineEmits(["close"]);
 

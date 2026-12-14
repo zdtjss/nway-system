@@ -2,14 +2,20 @@ package com.nway.system.authorization.service.resource;
 
 import com.nway.system.authorization.entity.SysResourceAction;
 
+import java.util.Map;
 import java.util.Set;
 
 /**
  * 受控动作词表（唯一事实源）。
  * <p>
  * 资源登记台、启动同步器、接口清单校验共用同一份词表：
- * 词表外的动作不允许写入 md 资源目录，注解声明了词表外动作时启动直接失败，
+ * 词表外的动作不允许写入资源目录，注解声明了词表外动作时启动直接失败，
  * 避免错误动作静默进入资源目录后产生「配置了但永不生效」的授权。
+ * <p>
+ * 同义词说明：{@code view/read}、{@code edit/write} 暂保留两组。
+ * 平台接口注解统一使用 {@code view/edit}；授权页面与 {@code GrantActionAdvisor}
+ * 对子应用资源使用 {@code read/write}。新增接口一律使用 {@code view/edit}，
+ * 子应用资源按其既有约定使用 {@code read/write}，避免同一资源上混用两组动作。
  *
  * @author nway
  */
@@ -36,6 +42,15 @@ public final class ActionVocabulary {
     /** 中危动作：可执行但影响面小于删除/授权（如发布/下线、接口测试） */
     public static final Set<String> MEDIUM_RISK_ACTIONS = Set.of(
             "offline", "execute", "test");
+
+    /**
+     * 仅由服务层二次判定、不对应接口的动作。
+     * <p>
+     * 启动同步器按本表补登记，不再在同步器里硬编码资源与动作。
+     */
+    public static final Map<String, Set<String>> SERVICE_ONLY_ACTIONS = Map.of(
+            "ai_interface", Set.of("export_secret"),
+            "ai_chat", Set.of("read_any"));
 
     private ActionVocabulary() {
     }

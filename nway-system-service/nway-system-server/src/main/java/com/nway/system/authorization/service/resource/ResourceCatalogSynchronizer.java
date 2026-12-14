@@ -6,6 +6,7 @@ import com.nway.system.authorization.entity.SysResourceAction;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.dao.DuplicateKeyException;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
 import org.springframework.core.annotation.Order;
@@ -69,10 +70,14 @@ public class ResourceCatalogSynchronizer implements ApplicationRunner {
             String key = entry.appCode() + ":" + entry.resourceCode();
             SysResource resource = resources.get(key);
             if (resource == null) {
-                resource = createResource(entry);
-                resourceDao.insert(resource);
-                resources.put(key, resource);
-                newResources++;
+                resource = insertResourceIfAbsent(entry, key, resources);
+                if (resource != null) {
+                    newResources++;
+                }
+                resource = resources.get(key);
+            }
+            if (resource == null) {
+                continue;
             }
             Set<String> actions = new LinkedHashSet<>(entry.actions());
             for (String action : actions) {
@@ -83,14 +88,23 @@ public class ResourceCatalogSynchronizer implements ApplicationRunner {
                             + ActionVocabulary.ALLOWED_ACTIONS + "）");
                 }
                 if (resourceDao.getAction(resource.getId(), action) == null) {
-                    resourceDao.insertAction(createAction(resource.getId(), action));
-                    newActions++;
+                    try {
+                        resourceDao.insertAction(createAction(resource.getId(), action));
+                        newActions++;
+                    } catch (DuplicateKeyException e) {
+                        // 多实例同时启动：另一实例已登记，按“已存在”处理
+                        log.debug("动作已被其他实例登记，跳过：{}:{}", key, action);
+                    }
                 }
             }
         }
-        // 无注解、仅由服务层二次鉴权的动作：必须显式补登记，否则策略写入会被判定为「动作未登记」
-        ensureStandaloneAction(resources, "ai_interface", "export_secret");
-        ensureStandaloneAction(resources, "ai_chat", "read_any");
+        // 无注解、仅由服务层二次鉴权的动作：集中登记在 ActionVocabulary，必须补登记，
+        // 否则策略写入会被判定为「动作未登记」
+        ActionVocabulary.SERVICE_ONLY_ACTIONS.forEach((resourceCode, actions) -> {
+            for (String action : actions) {
+                ensureStandaloneAction(resources, resourceCode, action);
+            }
+        });
         if (newResources > 0 || newActions > 0) {
             manifestProvider.rebuild();
             log.info("资源目录已同步：新增资源 {} 个、动作 {} 个", newResources, newActions);
@@ -108,12 +122,38 @@ public class ResourceCatalogSynchronizer implements ApplicationRunner {
             ResourceManifest.Entry entry = new ResourceManifest.Entry("/" + resourceCode,
                     PLATFORM_APP_CODE, resourceCode, List.of(action),
                     ResourceManifest.Source.ANNOTATION, Set.of("*"));
-            resource = createResource(entry);
-            resourceDao.insert(resource);
-            resources.put(key, resource);
+            insertResourceIfAbsent(entry, key, resources);
+            resource = resources.get(key);
+        }
+        if (resource == null) {
+            return;
         }
         if (resourceDao.getAction(resource.getId(), action) == null) {
-            resourceDao.insertAction(createAction(resource.getId(), action));
+            try {
+                resourceDao.insertAction(createAction(resource.getId(), action));
+            } catch (DuplicateKeyException e) {
+                log.debug("动作已被其他实例登记，跳过：{}:{}", key, action);
+            }
+        }
+    }
+
+    /**
+     * 幂等登记资源：唯一键冲突说明其他实例已写入，按“已存在”处理并回读。
+     */
+    private SysResource insertResourceIfAbsent(ResourceManifest.Entry entry, String key,
+                                               Map<String, SysResource> resources) {
+        SysResource resource = createResource(entry);
+        try {
+            resourceDao.insert(resource);
+            resources.put(key, resource);
+            return resource;
+        } catch (DuplicateKeyException e) {
+            SysResource existing = resourceDao.getByAppAndCode(entry.appCode(), entry.resourceCode());
+            if (existing == null) {
+                throw e;
+            }
+            resources.put(key, existing);
+            return null;
         }
     }
 

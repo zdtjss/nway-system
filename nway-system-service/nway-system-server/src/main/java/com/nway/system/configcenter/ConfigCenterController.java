@@ -14,6 +14,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -34,17 +35,23 @@ public class ConfigCenterController {
         this.configCenterService = configCenterService;
     }
 
+    /**
+     * 配置列表；传 group 时只返回该分组的配置项，供管理端按页签懒加载。
+     */
+    @RequiresPermission(action = "view")
     @GetMapping("list")
-    public Result<List<ConfigItemVo>> list() {
-        return Result.ok(configCenterService.list());
+    public Result<List<ConfigItemVo>> list(@RequestParam(required = false) String group) {
+        return Result.ok(configCenterService.list(group));
     }
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("save")
     public Result<Boolean> save(@RequestBody ConfigSaveRequest request) {
         assertSuperAdmin();
         return Result.ok(configCenterService.save(request));
     }
 
+    @RequiresPermission(action = "edit")
     @PostMapping("reset")
     public Result<Void> reset(@RequestBody ConfigResetRequest request) {
         assertSuperAdmin();
@@ -52,23 +59,27 @@ public class ConfigCenterController {
         return Result.ok();
     }
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("importEnv")
     public Result<ConfigImportResult> importEnv(@RequestBody(required = false) ConfigImportRequest request) {
         assertSuperAdmin();
         return Result.ok(configCenterService.importEnv(request != null && request.force()));
     }
 
+    @RequiresPermission(action = "edit")
     @PostMapping("reload")
     public Result<ConfigSourceStatus> reload() {
         assertSuperAdmin();
         return Result.ok(configCenterService.reload());
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("source/status")
     public Result<ConfigSourceStatus> status() {
         return Result.ok(configCenterService.status());
     }
 
+    @RequiresPermission(action = "edit")
     @PostMapping("source/switch")
     public Result<ConfigSourceStatus> switchSource(@RequestBody ConfigSourceSwitchRequest request) {
         assertSuperAdmin();

@@ -2,7 +2,6 @@ package com.nway.system.authorization.web.admin;
 
 import com.nway.system.authorization.service.decision.AuthzDecisionService;
 import com.nway.system.authorization.service.decision.AuthzPreviewService;
-import com.nway.system.authorization.service.grant.GrantCacheService;
 import com.nway.system.authorization.service.grant.GrantCommandService;
 import com.nway.system.authorization.service.grant.GrantTemplateService;
 import com.nway.system.authorization.service.grant.TargetScopeGuard;
@@ -16,12 +15,7 @@ import com.nway.system.authorization.entity.SysGrantChange;
 import com.nway.system.authorization.entity.SysGrantTemplate;
 import org.springframework.web.bind.annotation.*;
 
-import java.util.ArrayList;
-import java.util.LinkedHashMap;
-import java.util.LinkedHashSet;
 import java.util.List;
-import java.util.Map;
-import java.util.Set;
 
 /**
  * 授权决策与授权维护 API（授权运营台的后端）。
@@ -32,7 +26,6 @@ import java.util.Set;
 public class AuthzController {
 
     private final AuthzDecisionService decisionService;
-    private final GrantCacheService grantCacheService;
     private final GrantCommandService commandService;
     private final GrantDao grantDao;
     private final SubjectContextResolver subjectContextResolver;
@@ -41,7 +34,6 @@ public class AuthzController {
     private final TargetScopeGuard targetScopeGuard;
 
     public AuthzController(AuthzDecisionService decisionService,
-                           GrantCacheService grantCacheService,
                            GrantCommandService commandService,
                            GrantDao grantDao,
                            SubjectContextResolver subjectContextResolver,
@@ -49,7 +41,6 @@ public class AuthzController {
                            AuthzPreviewService previewService,
                            TargetScopeGuard targetScopeGuard) {
         this.decisionService = decisionService;
-        this.grantCacheService = grantCacheService;
         this.commandService = commandService;
         this.grantDao = grantDao;
         this.subjectContextResolver = subjectContextResolver;
@@ -61,6 +52,7 @@ public class AuthzController {
     /**
      * 决策诊断：为什么某用户能/不能访问某资源动作。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("decision")
     public Result<AuthzDecisionService.Decision> decide(@RequestParam String employeeId,
                                                         @RequestParam String appCode,
@@ -74,35 +66,17 @@ public class AuthzController {
     /**
      * 有效权限：ALLOW 减去 DENY 后的最终动作集合（按资源分组）。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("effective")
-    public Result<List<EffectiveResource>> effective(@RequestParam String employeeId) {
+    public Result<List<AuthzDecisionService.EffectiveResource>> effective(@RequestParam String employeeId) {
         targetScopeGuard.assertCanReadSubject("USER", employeeId);
-        // 与决策内核一致：诊断页只展示当前有效的授权（缓存命中期间到期也立即隐藏）
-        java.time.LocalDateTime now = java.time.LocalDateTime.now();
-        List<SysGrant> grants = grantCacheService.effectiveGrants(employeeId).stream()
-                .filter(g -> g.isEffectiveAt(now))
-                .toList();
-        Map<String, Set<String>> allow = new LinkedHashMap<>();
-        Map<String, Set<String>> deny = new LinkedHashMap<>();
-        for (SysGrant grant : grants) {
-            Map<String, Set<String>> target = grant.isAllow() ? allow : deny;
-            target.computeIfAbsent(grant.getAppCode() + ":" + grant.getResourceCode(),
-                    k -> new LinkedHashSet<>()).addAll(actions(grant));
-        }
-        List<EffectiveResource> result = new ArrayList<>();
-        allow.forEach((key, actions) -> {
-            Set<String> denied = deny.getOrDefault(key, Set.of());
-            Set<String> effective = new LinkedHashSet<>(actions);
-            effective.removeAll(denied);
-            if (!effective.isEmpty()) {
-                String[] parts = key.split(":", 2);
-                result.add(new EffectiveResource(parts[0], parts[1], List.copyOf(effective), List.of()));
-            }
-        });
-        return Result.ok(result);
+        // 与接口判定同源：同一快照、同一 DENY 优先与租户收敛规则
+        SubjectContext subject = subjectContextResolver.fromEmployeeId(employeeId);
+        return Result.ok(decisionService.effectiveResources(subject));
     }
 
     /** 查询主体的授权（含 DENY 与时间窗）。 */
+    @RequiresPermission(action = "view")
     @GetMapping("grants")
     public Result<List<SysGrant>> grants(@RequestParam String subjectType,
                                          @RequestParam String subjectId) {
@@ -163,6 +137,7 @@ public class AuthzController {
     }
 
     /** 变更留痕。 */
+    @RequiresPermission(action = "view")
     @GetMapping("changes")
     public Result<List<SysGrantChange>> changes(@RequestParam String targetType,
                                                 @RequestParam String targetId,
@@ -181,6 +156,7 @@ public class AuthzController {
     }
 
     /** 影响面预演：不写库，返回受影响人数与动作增减。 */
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("preview")
     public Result<AuthzPreviewService.PreviewResult> preview(@RequestBody PreviewRequest request) {
         targetScopeGuard.assertCanReadSubject(request.getSubjectType(), request.getSubjectId());
@@ -197,6 +173,7 @@ public class AuthzController {
     }
 
     /** 模板列表。 */
+    @RequiresPermission(action = "view")
     @GetMapping("templates")
     public Result<List<SysGrantTemplate>> templates() {
         return Result.ok(templateService.list());
@@ -243,20 +220,4 @@ public class AuthzController {
         private String reason;
     }
 
-    private static List<String> actions(SysGrant grant) {
-        if (grant.getActions() == null || grant.getActions().isBlank()) {
-            return List.of();
-        }
-        try {
-            List<String> list = com.alibaba.fastjson2.JSON.parseArray(grant.getActions(), String.class);
-            return list == null ? List.of() : list;
-        } catch (RuntimeException e) {
-            return List.of();
-        }
-    }
-
-    public record EffectiveResource(String appCode, String resourceCode,
-                                    List<String> actions,
-                                    List<AuthzDecisionService.DataPredicate> dataPredicates) {
-    }
 }

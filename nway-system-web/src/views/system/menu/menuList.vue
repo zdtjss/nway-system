@@ -25,7 +25,7 @@
         </div>
         <div>
             <div style="position: relative;float: right;">
-                <el-button :icon="Plus" size="small" link @click="edit()" />
+                <el-button v-if="auth.hasPermission('menu:create')" :icon="Plus" size="small" link @click="edit()" />
             </div>
             <el-table :data="tableData" stripe style="width: 100%" row-key="id" default-expand-all
                 :tree-props="{ children: 'children' }">
@@ -56,8 +56,8 @@
                 <el-table-column prop="sequence" label="排序" width="70" />
                 <el-table-column label="操作" width="150">
                     <template #default="scope">
-                        <el-button :icon="Edit" link @click="edit(scope.row.id)" />
-                        <el-popconfirm title="确定删除?" @confirm="handleDelete(scope.row.id)">
+                        <el-button v-if="auth.hasPermission('menu:edit')" :icon="Edit" link @click="edit(scope.row.id)" />
+                        <el-popconfirm v-if="auth.hasPermission('menu:delete')" title="确定删除?" @confirm="handleDelete(scope.row.id)">
                             <template #reference>
                                 <el-button type="danger" link :icon="Delete" />
                             </template>
@@ -79,6 +79,7 @@ import { ElMessage } from 'element-plus'
 import { queryForAdmin, deleteById, type Menu } from '@/api/menu'
 import { queryEnabled, type App } from '@/api/app'
 import menuEdit from './menuEdit.vue'
+import auth from '@/js/auth.js'
 
 const tableData = ref<Menu[]>([])
 const appList = ref<App[]>([])

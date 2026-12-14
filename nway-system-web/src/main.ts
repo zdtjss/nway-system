@@ -14,13 +14,9 @@ import * as ElementPlusIconsVue from '@element-plus/icons-vue'
 import zhCn from 'element-plus/dist/locale/zh-cn.mjs'
 
 import './assets/base.css'
-import { permissionDirective } from '@/directives/permission'
 import PageLoading from '@/components/PageLoading.vue'
 
 const app = createApp(App)
-
-// 注册按钮级权限指令
-app.directive('permission', permissionDirective)
 
 const modules = import.meta.glob(["@/views/system/**/*.vue"])
 

@@ -132,8 +132,12 @@ http.interceptors.response.use((response) => {
             // Token 失效或未登录，跳登录页
             redirectToLogin()
         } else if (status === 403) {
-            // 有登录但无权限，提示而非跳登录
-            ElMessage({ message: '您无此操作权限，请联系管理员分配相应角色', type: 'warning' })
+            // 有登录但无权限，优先显示后端返回的缺失权限点（如“缺少 user:edit”）
+            const msg = error.response.data?.msg
+            ElMessage({ message: msg || '您无此操作权限，请联系管理员分配相应角色', type: 'warning' })
+        } else if (status === 429) {
+            const msg = error.response.data?.msg || '请求过于频繁，请稍后重试'
+            ElMessage({ message: msg, type: 'warning' })
         } else if (status === 500) {
             const msg = error.response.data?.msg || '服务器错误'
             ElMessage({ message: msg, type: 'error' })

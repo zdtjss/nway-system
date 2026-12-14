@@ -30,7 +30,7 @@ import java.util.stream.Collectors;
 /**
  * LoginUser 装配器：按工号从 DB 组装完整登录用户信息（部门、角色、岗位、租户等）。
  * <p>
- * 仅依赖 DAO 层，供 UserService、PolicyService 等共用，
+ * 仅依赖 DAO 层，供 UserService 等共用，
  * 避免服务间为复用该方法而产生循环依赖。
  *
  * @author nway

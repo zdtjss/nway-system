@@ -34,6 +34,7 @@ public class AuditLogController {
      * <p>
      * 参数：operatorId, operationType, apiPath, startTime, endTime, page, pageSize
      */
+    @RequiresPermission(action = "view")
     @PostMapping("queryPage")
     public Result<Map<String, Object>> queryPage(@RequestBody Map<String, Object> params) {
         String operatorId = getStr(params, "operatorId");

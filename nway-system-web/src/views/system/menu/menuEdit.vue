@@ -50,7 +50,7 @@
             <el-switch v-model="form.isEnabled" />
         </el-form-item>
         <el-form-item>
-            <el-button type="primary" @click="handleSave">保存</el-button>
+            <el-button v-if="auth.hasPermission(form.id ? 'menu:edit' : 'menu:create')" type="primary" @click="handleSave">保存</el-button>
             <el-button @click="emit('close')">取消</el-button>
         </el-form-item>
     </el-form>
@@ -62,6 +62,7 @@ import { ElMessage } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { save, getById, queryByApp, type Menu } from '@/api/menu'
 import type { App } from '@/api/app'
+import auth from '@/js/auth.js'
 
 const props = defineProps<{ menuId: string; appCode: string; appList: App[] }>()
 const emit = defineEmits<{ close: [] }>()

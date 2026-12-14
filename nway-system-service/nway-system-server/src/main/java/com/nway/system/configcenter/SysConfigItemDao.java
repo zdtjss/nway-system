@@ -26,6 +26,14 @@ public class SysConfigItemDao {
                 .orderBy(SysConfigItem::getConfigKey));
     }
 
+    /** 按配置分组读取生效中的覆盖项（命中 idx_config_item_group 索引）。 */
+    public List<SysConfigItem> listUsingByGroup(String group) {
+        return sqlExecutor.queryList(SQL.query(SysConfigItem.class)
+                .eq(SysConfigItem::getStatus, "using")
+                .eq(SysConfigItem::getConfigGroup, group)
+                .orderBy(SysConfigItem::getConfigKey));
+    }
+
     public SysConfigItem getByKey(String configKey) {
         return sqlExecutor.queryFirst(SQL.query(SysConfigItem.class)
                 .eq(SysConfigItem::getConfigKey, configKey));

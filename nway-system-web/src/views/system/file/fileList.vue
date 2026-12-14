@@ -64,7 +64,7 @@
                         {{ kindOf(scope.row) === 'video' ? '播放' : '预览' }}
                     </el-button>
                     <el-button link @click="download(scope.row)">下载</el-button>
-                    <el-popconfirm title="确定删除该文件？删除后不可恢复" @confirm="handleDelete(scope.row)">
+                    <el-popconfirm v-if="auth.hasPermission('file:delete')" title="确定删除该文件？删除后不可恢复" @confirm="handleDelete(scope.row)">
                         <template #reference>
                             <el-button type="danger" link>删除</el-button>
                         </template>
@@ -112,6 +112,7 @@ import { Search, Upload } from '@element-plus/icons-vue'
 import type { FileMeta } from '@nway/file'
 import { FilePreview, FileUpload, fileTypeLabel, formatFileSize, resolvePreviewKind } from '@nway/file/vue'
 import { fileClient } from '@/api/fileClient'
+import auth from '@/js/auth.js'
 
 const acceptExtensions = '.jpg,.jpeg,.png,.gif,.webp,.bmp,.mp4,.webm,.ogg,.pdf,.doc,.docx,.xls,.xlsx,.ppt,.pptx,.txt,.csv,.zip,.rar,.7z'
 

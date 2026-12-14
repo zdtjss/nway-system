@@ -34,4 +34,7 @@ public class RoleDto {
 
     @JsonFormat(pattern = "yyyy-MM-dd HH:mm:ss", timezone = "GMT+8")
     private LocalDateTime modifiedTime;
+
+    /** 复制类操作的附加提示（如 DENY 授权被跳过），非持久化字段 */
+    private String copyHint;
 }

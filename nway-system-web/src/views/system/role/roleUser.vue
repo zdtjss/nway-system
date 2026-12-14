@@ -2,7 +2,7 @@
     <div>
         <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:3px;">
             <span style="color:#999;font-size:12px;">共 {{ userList.length }} 人</span>
-            <el-button :icon="Plus" type="primary" size="small" @click="addRow">添加用户</el-button>
+            <el-button v-if="auth.hasPermission('role:assign')" :icon="Plus" type="primary" size="small" @click="addRow">添加用户</el-button>
         </div>
         <el-table :data="userList" stripe style="width: 100%" max-height="400">
             <el-table-column label="工号" :width="editingId !== null ? 220 : 160">
@@ -24,11 +24,11 @@
             <el-table-column label="操作" :width="editingId !== null ? 150 : 100">
                 <template #default="scope">
                     <template v-if="isEditing(scope.row)">
-                        <el-button link type="primary" :loading="saving" @click="saveRow()">保存</el-button>
+                        <el-button v-if="auth.hasPermission('role:assign')" link type="primary" :loading="saving" @click="saveRow()">保存</el-button>
                         <el-button link @click="cancelEdit()">取消</el-button>
                     </template>
                     <template v-else>
-                        <el-popconfirm title="确定移除该用户？" @confirm="removeUser(scope.row.employeeId)">
+                        <el-popconfirm v-if="auth.hasPermission('role:assign')" title="确定移除该用户？" @confirm="removeUser(scope.row.employeeId)">
                             <template #reference>
                                 <el-button link type="danger">移除</el-button>
                             </template>
@@ -45,6 +45,7 @@ import { Plus } from '@element-plus/icons-vue'
 import { ref, onMounted } from "vue"
 import { ElMessage } from 'element-plus'
 import http from '@/js/httpProxy.js'
+import auth from '@/js/auth.js'
 
 const props = defineProps({
     roleId: String

@@ -21,24 +21,28 @@ public class SysConfigController {
     @Autowired
     private SysConfigService sysConfigService;
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("save")
     public Result<Void> save(@RequestBody SysConfig config) {
         sysConfigService.save(config);
         return Result.ok();
     }
 
+    @RequiresPermission(action = "delete")
     @PostMapping("delete")
     public Result<Void> delete(String id) {
         sysConfigService.delete(id);
         return Result.ok();
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("queryPage")
     public Result<PageVo<com.nway.system.metadata.web.model.SysConfigVo>> queryPage(String configKey, String configName, String configGroup, String status,
                                                int page, int pageSize) {
         return Result.ok(sysConfigService.queryPage(configKey, configName, configGroup, status, page, pageSize));
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("getByKey")
     public Result<SysConfig> getByKey(String configKey) {
         return Result.ok(sysConfigService.getByKey(configKey));

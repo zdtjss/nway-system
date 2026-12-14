@@ -33,6 +33,7 @@ public class DictController {
 
     // ====== 字典类别 ======
 
+    @RequiresPermission(action = "view")
     @GetMapping("queryType")
     public Result<List<DictTypeDto>> queryType(String keyword, String tenantCode) {
         return Result.ok(dictService.queryType(keyword, tenantCode));
@@ -42,22 +43,26 @@ public class DictController {
      * 字典查询的租户下拉：仅返回当前用户权限范围内的租户，
      * 避免业务页面直接调用 tenant/queryAll（租户管理权限）导致 403。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("tenantOptions")
     public Result<List<TenantDto>> tenantOptions() {
         return Result.ok(dictService.queryTenantOptions());
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("getTypeById")
     public Result<DictTypeDto> getTypeById(String id) {
         return Result.ok(dictService.getTypeById(id));
     }
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("saveType")
     public Result<Void> saveType(@Validated @RequestBody DictTypeDto dto) {
         dictService.saveType(dto);
         return Result.ok();
     }
 
+    @RequiresPermission(action = "delete")
     @PostMapping("deleteType")
     public Result<Void> deleteType(String id) {
         dictService.deleteType(id);
@@ -66,16 +71,19 @@ public class DictController {
 
     // ====== 字典项 ======
 
+    @RequiresPermission(action = "view")
     @GetMapping("queryItem")
     public Result<List<DictItemDto>> queryItem(DictItemQuery query) {
         return Result.ok(dictService.queryItem(query));
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("getItemById")
     public Result<DictItemDto> getItemById(String id) {
         return Result.ok(dictService.getItemById(id));
     }
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("saveItem")
     public Result<Void> saveItem(@Validated @RequestBody DictItemDto dto) {
         dictService.saveItem(dto);
@@ -94,6 +102,7 @@ public class DictController {
         return Result.ok(dictService.importItems(dictTypeId, matchField, file));
     }
 
+    @RequiresPermission(action = "delete")
     @PostMapping("deleteItem")
     public Result<Void> deleteItem(String id) {
         dictService.deleteItem(id);

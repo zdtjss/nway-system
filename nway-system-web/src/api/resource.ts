@@ -27,7 +27,7 @@ export interface CoverageItem {
   appCode: string
   resourceCode: string | null
   actions: string[]
-  source: 'ANNOTATION' | 'LEGACY' | 'PUBLIC' | 'UNCOVERED'
+  source: 'ANNOTATION' | 'PUBLIC' | 'UNCOVERED'
   registered: boolean
   missingActions: string[]
 }
@@ -35,7 +35,6 @@ export interface CoverageItem {
 export interface CoverageReport {
   totalEndpoints: number
   annotated: number
-  legacy: number
   uncovered: number
   publicApi: number
   annotationCoverage: number

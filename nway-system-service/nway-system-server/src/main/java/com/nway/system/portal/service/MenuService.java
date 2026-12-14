@@ -3,9 +3,6 @@ package com.nway.system.portal.service;
 import com.nway.system.authorization.service.decision.AuthzDecisionService;
 import com.nway.system.authorization.service.decision.SubjectContext;
 import com.nway.system.authorization.service.decision.SubjectContextResolver;
-import com.nway.system.authorization.service.grant.GrantCacheService;
-import com.nway.system.authorization.service.grant.GrantScopeFilter;
-import com.nway.system.authorization.entity.SysGrant;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.util.ConverterUtil;
@@ -63,10 +60,6 @@ public class MenuService {
     private AuthzDecisionService decisionService;
     @Autowired
     private SubjectContextResolver subjectContextResolver;
-    @Autowired
-    private GrantCacheService grantCacheService;
-    @Autowired
-    private GrantScopeFilter grantScopeFilter;
     @Autowired
     @Lazy
     private MenuFavoriteService favoriteService;
@@ -261,51 +254,13 @@ public class MenuService {
      * 由授权生成前端按钮权限标识（{@code resourceCode:action}）。
      * <p>
      * 与导航菜单解耦：即使 BTN 菜单为 0 条，持有 {@code user:export} 等动作的用户也能看到按钮。
-     * 超管返回 {@code ["*"]}；资源通配 {@code *} + 动作通配 {@code *} 也返回 {@code ["*"]}。
+     * 有效权限的计算收敛到决策内核：DENY 优先、通配按资源目录展开、租户收敛与接口判定一致。
      */
     private List<String> buildPermissionKeys(LoginUser user) {
         if (user.isSuperAdmin()) {
             return List.of("*");
         }
-        SubjectContext subject = subjectContextResolver.from(user);
-        java.time.LocalDateTime now = java.time.LocalDateTime.now();
-        Set<String> keys = new LinkedHashSet<>();
-        for (SysGrant grant : grantCacheService.effectiveGrants(user.getEmployeeId())) {
-            if (!grant.isAllow() || !grant.isEffectiveAt(now) || !grantScopeFilter.applies(grant, subject)) {
-                continue;
-            }
-            List<String> actions = parseGrantActions(grant.getActions());
-            if ("*".equals(grant.getResourceCode())) {
-                if (actions.contains("*")) {
-                    return List.of("*");
-                }
-                continue;
-            }
-            if (actions.contains("*")) {
-                SysResource resource = resourceDao.getByAppAndCode(grant.getAppCode(), grant.getResourceCode());
-                if (resource == null) {
-                    keys.add(grant.getResourceCode() + ":*");
-                } else {
-                    resourceDao.listActions(resource.getId())
-                            .forEach(a -> keys.add(grant.getResourceCode() + ":" + a.getAction()));
-                }
-            } else {
-                actions.forEach(a -> keys.add(grant.getResourceCode() + ":" + a));
-            }
-        }
-        return List.copyOf(keys);
-    }
-
-    private static List<String> parseGrantActions(String json) {
-        if (StringUtils.isBlank(json)) {
-            return List.of();
-        }
-        try {
-            List<String> list = com.alibaba.fastjson2.JSON.parseArray(json, String.class);
-            return list == null ? List.of() : list;
-        } catch (RuntimeException e) {
-            return List.of();
-        }
+        return decisionService.permissionKeys(subjectContextResolver.from(user));
     }
 
     /**

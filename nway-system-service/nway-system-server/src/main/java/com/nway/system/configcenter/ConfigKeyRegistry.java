@@ -67,7 +67,6 @@ public final class ConfigKeyRegistry {
             a("nway.tenant.allow-default-fallback", "允许默认租户回退", ConfigValueType.BOOLEAN, "false", false, "启动绑定，修改需重启"),
             a("nway.authz.catalog-sync", "资源目录启动同步", ConfigValueType.BOOLEAN, "true", false, "启动绑定，修改需重启"),
             a("nway.authz.catalog-check", "资源目录校验策略", ConfigValueType.STRING, "FAIL_FAST", false, "启动绑定，修改需重启"),
-            a("nway.authz.require-annotations", "强制接口注解声明", ConfigValueType.BOOLEAN, "false", false, "启动绑定，修改需重启"),
             a("nway.ai.permission.reconcile", "AI 权限启动对账", ConfigValueType.BOOLEAN, "true", false, "启动绑定，修改需重启"),
             a("nway.jwt.crypto-key", "JWT 私钥加密主密钥", ConfigValueType.STRING, null, true, "JWT 密钥阶段使用，修改需重启"),
             a("nway.jwt.key-source", "JWT 密钥来源", ConfigValueType.STRING, null, false, "JWT 密钥阶段使用，修改需重启"),
@@ -100,6 +99,8 @@ public final class ConfigKeyRegistry {
                     "390", "默认 390s = JWKS 缓存 300 × 1.1 + 轮询 60"),
             b("nway.jwt.rotation.auto-retire", "允许自动退役", GROUP_JWT, ConfigValueType.BOOLEAN, "true",
                     "宽限期到达后自动把 PREVIOUS 置为 RETIRED"),
+            b("nway.jwt.rotation.retired-display-days", "退役密钥展示保留（天）", GROUP_JWT, ConfigValueType.INT, "3",
+                    "退役超过该天数的密钥不再出现在密钥状态列表；数据库记录保留"),
             b("nway.jwt.jwks.cache-seconds", "JWKS 缓存时间（秒）", GROUP_JWT, ConfigValueType.INT, "300",
                     "响应头 Cache-Control max-age；默认 300s，调高需同步增大 propagation-wait"),
             b("nway.jwt.jwks.rate-limit-per-minute", "JWKS 每分钟限流", GROUP_JWT, ConfigValueType.INT, "600",
@@ -202,6 +203,11 @@ public final class ConfigKeyRegistry {
 
     public static List<ConfigKeyDefinition> all() {
         return ALL;
+    }
+
+    /** 按分组读取注册表定义。 */
+    public static List<ConfigKeyDefinition> byGroup(String group) {
+        return ALL.stream().filter(definition -> definition.group().equals(group)).toList();
     }
 
     public static ConfigKeyDefinition get(String key) {

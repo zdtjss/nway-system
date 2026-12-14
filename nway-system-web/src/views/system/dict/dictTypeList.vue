@@ -7,7 +7,7 @@
                     <span>字典类别</span>
                     <span class="side-count">{{ tableData.length }}</span>
                 </div>
-                <el-button type="primary" size="small" :icon="Plus" @click="openTypeDialog()">新增</el-button>
+                <el-button v-if="auth.hasPermission('dict:create')" type="primary" size="small" :icon="Plus" @click="openTypeDialog()">新增</el-button>
             </div>
             <div class="side-filter">
                 <el-input v-model="queryParam.keyword" class="name-filter" placeholder="搜索字典名称或编码"
@@ -35,7 +35,7 @@
                 <el-empty v-if="!loading && tableData.length === 0" :image-size="64"
                     :description="hasFilter ? '没有匹配的字典类别' : '暂无字典类别'">
                     <el-button v-if="hasFilter" link type="primary" @click="resetQuery">清空筛选条件</el-button>
-                    <el-button v-else type="primary" :icon="Plus" @click="openTypeDialog()">新增字典类别</el-button>
+                    <el-button v-else-if="auth.hasPermission('dict:create')" type="primary" :icon="Plus" @click="openTypeDialog()">新增字典类别</el-button>
                 </el-empty>
             </div>
         </aside>
@@ -64,8 +64,8 @@
                         </div>
                     </div>
                     <div class="main-actions">
-                        <el-button :icon="Edit" @click="openTypeDialog(selectedType.id)">编辑字典</el-button>
-                        <el-popconfirm width="260" title="确定删除该字典类别？需先清空其字典项。" @confirm="handleDelete(selectedType)">
+                        <el-button v-if="auth.hasPermission('dict:edit')" :icon="Edit" @click="openTypeDialog(selectedType.id)">编辑字典</el-button>
+                        <el-popconfirm v-if="auth.hasPermission('dict:delete')" width="260" title="确定删除该字典类别？需先清空其字典项。" @confirm="handleDelete(selectedType)">
                             <template #reference>
                                 <el-button type="danger" plain :icon="Delete">删除</el-button>
                             </template>
@@ -79,7 +79,7 @@
             </template>
             <div v-else class="main-empty">
                 <el-empty description="在左侧选择一个字典类别，或先新增一个" :image-size="90">
-                    <el-button type="primary" :icon="Plus" @click="openTypeDialog()">新增字典类别</el-button>
+                    <el-button v-if="auth.hasPermission('dict:create')" type="primary" :icon="Plus" @click="openTypeDialog()">新增字典类别</el-button>
                 </el-empty>
             </div>
         </main>

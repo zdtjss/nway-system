@@ -21,7 +21,7 @@
                 </el-form-item>
                 <el-form-item>
                     <el-button :icon="Search" @click="onSearch">查询</el-button>
-                    <el-button :icon="Plus" type="primary" @click="openEdit(null)">新增配置</el-button>
+                    <el-button v-if="auth.hasPermission('sys_config:create')" :icon="Plus" type="primary" @click="openEdit(null)">新增配置</el-button>
                 </el-form-item>
             </el-form>
         </div>
@@ -46,8 +46,8 @@
             <el-table-column prop="modifiedTime" label="修改时间" width="180" />
             <el-table-column label="操作" width="160" fixed="right">
                 <template #default="scope">
-                    <el-button link type="primary" @click="openEdit(scope.row)">编辑</el-button>
-                    <el-popconfirm title="确定删除该配置？" @confirm="handleDelete(scope.row.id)">
+                    <el-button link type="primary" v-if="auth.hasPermission('sys_config:edit')" @click="openEdit(scope.row)">编辑</el-button>
+                    <el-popconfirm v-if="auth.hasPermission('sys_config:delete')" title="确定删除该配置？" @confirm="handleDelete(scope.row.id)">
                         <template #reference>
                             <el-button link type="danger">删除</el-button>
                         </template>
@@ -94,7 +94,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="editVisible = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="submitConfig">保存</el-button>
+                <el-button v-if="auth.hasPermission(editForm.id ? 'sys_config:edit' : 'sys_config:create')" type="primary" :loading="saving" @click="submitConfig">保存</el-button>
             </template>
         </el-dialog>
     </div>

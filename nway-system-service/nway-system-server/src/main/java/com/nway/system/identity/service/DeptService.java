@@ -1,14 +1,12 @@
 package com.nway.system.identity.service;
 
-import com.nway.system.authorization.entity.SysGrant;
 import com.nway.system.identity.web.model.DeptDto;
 import com.nway.system.authorization.service.decision.AuthzDecisionService;
+import com.nway.system.authorization.service.decision.DataScopeRule;
 import com.nway.system.authorization.service.decision.SubjectContext;
 import com.nway.system.authorization.service.decision.SubjectContextResolver;
-import com.nway.system.authorization.service.policy.PolicyService;
 import com.nway.system.identity.event.DeptChangedEvent;
 import com.nway.system.common.security.LoginUser;
-import com.nway.system.authorization.domain.MergedPolicy;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.util.ConverterUtil;
 import com.nway.system.common.security.LoginUserContext;
@@ -47,9 +45,9 @@ public class DeptService {
     private final TenantDao tenantDao;
     private final SysUserPositionDao userPositionDao;
     private final SysPositionDao positionDao;
-    private final PolicyService policyService;
     private final AuthzDecisionService authzDecisionService;
     private final SubjectContextResolver subjectContextResolver;
+    private final DataScopeRule dataScopeRule;
     private final ApplicationEventPublisher eventPublisher;
     private final com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard;
 
@@ -157,36 +155,23 @@ public class DeptService {
     }
 
     /**
-     * 按决策谓词解析可见部门（取最宽一类：ALL > DEPT_TREE > DEPT/DEPT_LIST > SELF > 空）。
+     * 按决策谓词解析可见部门，解释规则统一见 {@link DataScopeRule}（取最宽一类）。
      */
     private List<SysDept> scopedDepts(LoginUser loginUser, AuthzDecisionService.Decision decision) {
         if (!decision.allow()) {
             return List.of();
         }
-        List<AuthzDecisionService.DataPredicate> predicates = decision.dataPredicates();
-        if (predicates.stream().anyMatch(p -> com.nway.system.authorization.entity.SysGrant.SCOPE_ALL.equals(p.kind()))) {
-            return sysDeptDao.queryAll();
-        }
-        for (AuthzDecisionService.DataPredicate predicate : predicates) {
-            if (com.nway.system.authorization.entity.SysGrant.SCOPE_DEPT_TREE.equals(predicate.kind())) {
-                return predicate.values().stream()
-                        .flatMap(code -> sysDeptDao.querySubTree(code).stream())
-                        .distinct()
-                        .toList();
-            }
-        }
-        for (AuthzDecisionService.DataPredicate predicate : predicates) {
-            if (com.nway.system.authorization.entity.SysGrant.SCOPE_DEPT.equals(predicate.kind())
-                    || com.nway.system.authorization.entity.SysGrant.SCOPE_DEPT_LIST.equals(predicate.kind())) {
-                return sysDeptDao.queryByCodes(predicate.values());
-            }
-        }
-        for (AuthzDecisionService.DataPredicate predicate : predicates) {
-            if (com.nway.system.authorization.entity.SysGrant.SCOPE_SELF.equals(predicate.kind())) {
-                return resolveSelfDepts(loginUser);
-            }
-        }
-        return List.of();
+        DataScopeRule.Scope scope = dataScopeRule.resolve(decision.dataPredicates());
+        return switch (scope.kind()) {
+            case ALL -> sysDeptDao.queryAll();
+            case DEPT_TREE -> scope.deptCodes().stream()
+                    .flatMap(code -> sysDeptDao.querySubTree(code).stream())
+                    .distinct()
+                    .toList();
+            case DEPT -> sysDeptDao.queryByCodes(scope.deptCodes());
+            case SELF -> resolveSelfDepts(loginUser);
+            case NONE -> List.of();
+        };
     }
 
     /**
@@ -209,40 +194,6 @@ public class DeptService {
         }
         SysDept dept = sysDeptDao.queryById(loginUser.getMainDeptId());
         return dept != null ? List.of(dept) : List.of();
-    }
-
-    /**
-     * 主部门及其子树（DEPT_WITH_SUB 范围）
-     */
-    private List<SysDept> resolveDeptWithSub(LoginUser loginUser) {
-        if (StringUtils.isBlank(loginUser.getMainDeptCode())) {
-            return resolveSelfDepts(loginUser);
-        }
-        List<SysDept> subTree = sysDeptDao.querySubTree(loginUser.getMainDeptCode());
-        return CollectionUtils.isEmpty(subTree) ? List.of() : subTree;
-    }
-
-    /**
-     * 自定义部门集合及其子树（CUSTOM 范围）
-     */
-    private List<SysDept> resolveCustomDepts(List<String> deptIds) {
-        if (CollectionUtils.isEmpty(deptIds)) {
-            return List.of();
-        }
-        // 查出指定部门
-        List<SysDept> baseDepts = sysDeptDao.queryByIds(deptIds);
-        if (CollectionUtils.isEmpty(baseDepts)) {
-            return List.of();
-        }
-        // 扩展子树：按每个指定部门的 deptCode 前缀查子树，然后去重
-        Set<String> allIds = new LinkedHashSet<>();
-        for (SysDept dept : baseDepts) {
-            List<SysDept> subTree = sysDeptDao.querySubTree(dept.getDeptCode());
-            if (!CollectionUtils.isEmpty(subTree)) {
-                subTree.forEach(d -> allIds.add(d.getId()));
-            }
-        }
-        return allIds.isEmpty() ? List.of() : sysDeptDao.queryByIds(allIds);
     }
 
     /**

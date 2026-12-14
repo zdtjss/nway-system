@@ -1,12 +1,15 @@
 package com.nway.system.openplatform.service;
 
 import com.alibaba.fastjson2.JSON;
-import com.nway.system.authorization.service.policy.PolicyService;
+import com.nway.system.authorization.dao.GrantDao;
+import com.nway.system.authorization.dao.ResourceDao;
+import com.nway.system.authorization.entity.SysGrant;
+import com.nway.system.authorization.entity.SysResource;
+import com.nway.system.authorization.entity.SysResourceAction;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.JwtUtil;
 import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.openplatform.entity.SysOpenApp;
-import com.nway.system.authorization.entity.PermissionPolicy;
 import com.nway.system.identity.dao.UserDao;
 import com.nway.system.identity.dao.UserLoginKeyDao;
 import com.nway.system.identity.entity.User;
@@ -68,7 +71,10 @@ public class OpenTokenService {
     private OpenTenantScopeResolver openTenantScopeResolver;
 
     @Autowired
-    private PolicyService policyService;
+    private GrantDao grantDao;
+
+    @Autowired
+    private ResourceDao resourceDao;
 
     @Autowired
     private UserDao userDao;
@@ -275,59 +281,58 @@ public class OpenTokenService {
      * 两部分<b>并集</b>（兼容期设计，见 权限模型重构技术方案 §4.1.4）：
      * <ol>
      *   <li>应用表存量 {@code granted_scopes}：保持既有配置零影响；</li>
-     *   <li>APP 主体策略派生：{@code sys_permission_policy} 中
-     *       {@code subject_type=APP, subject_id=应用编码} 的策略行，
+     *   <li>APP 主体授权派生：{@code sys_grant} 中
+     *       {@code subject_type=APP, subject_id=应用编码} 的授权行，
      *       由 {@code resource_code:action} 组合成 scope 字符串。</li>
      * </ol>
-     * 未配置 APP 策略时结果与改造前逐项一致（零行为变更）；配置后为<b>增量</b>授权，
+     * 未配置 APP 授权时结果与改造前逐项一致（零行为变更）；配置后为<b>增量</b>授权，
      * 不会剥夺存量 scope。
      * <p>
-     * 注：scope 在签发时固化进 Token，有效期 2 小时。修改 APP 策略对<b>已签发</b>的 Token
-     * 不生效（自然过期即收敛），这是有意为之——避免每次开放接口调用都回查策略。
+     * 注：scope 在签发时固化进 Token，有效期 2 小时。修改 APP 授权对<b>已签发</b>的 Token
+     * 不生效（自然过期即收敛），这是有意为之——避免每次开放接口调用都回查授权。
      */
     private List<String> resolveGrantedScopes(SysOpenApp app) {
         List<String> legacyScopes = parseScopes(app.getGrantedScopes());
         Set<String> scopes = new LinkedHashSet<>(legacyScopes);
-        List<PermissionPolicy> appPolicies = policyService.queryByAppSubject(app.getAppCode());
-        for (PermissionPolicy policy : appPolicies) {
-            scopes.addAll(toScopes(policy));
+        List<SysGrant> appGrants = TenantUtil.callAsSystem(
+                () -> grantDao.queryBySubject("APP", app.getAppCode()));
+        for (SysGrant grant : appGrants) {
+            if (grant.isAllow()) {
+                scopes.addAll(toScopes(grant));
+            }
         }
-        if (!appPolicies.isEmpty()) {
-            log.info("开放 Token scope 组装: appCode={}, 存量 {} 项 + 策略 {} 条 → 合计 {} 项",
-                    app.getAppCode(), legacyScopes.size(), appPolicies.size(), scopes.size());
+        if (!appGrants.isEmpty()) {
+            log.info("开放 Token scope 组装: appCode={}, 存量 {} 项 + 授权 {} 条 → 合计 {} 项",
+                    app.getAppCode(), legacyScopes.size(), appGrants.size(), scopes.size());
         }
         return new ArrayList<>(scopes);
     }
 
     /**
-     * APP 策略 → scope 字符串集合。
+     * APP 授权 → scope 字符串集合。
      * <p>
      * 规则：{@code resource_code:action}；资源为 {@code *} 时派生通配 scope {@code *}
-     * （拦截器已支持 {@code grantedScopes.contains("*")} 放行任意 scope）。
-     * {@code actions} 为 null 表示「全部操作」（与策略表语义一致），展开为该资源的基础读写 scope；
-     * 显式空数组 {@code []} 表示不授予任何 scope。
+     * （拦截器已支持 {@code grantedScopes.contains("*")} 放行任意 scope）；
+     * 动作为 {@code ["*"]} 时展开为资源目录中该资源的全部动作
+     * （{@code 资源:*} 不被开放接口拦截器识别，属于历史误配）。
      * <p>
      * 注意：特殊 scope（如 {@code msg:send}、{@code dp:check}）需要在 actions 中显式列出
      * （写 {@code send} / {@code check}），不会被「全部操作」自动展开。
      */
-    private List<String> toScopes(PermissionPolicy policy) {
-        String resource = policy.getResourceCode();
+    private List<String> toScopes(SysGrant grant) {
+        String resource = grant.getResourceCode();
         if (!StringUtils.hasText(resource)) {
             return Collections.emptyList();
         }
         if (WILDCARD.equals(resource)) {
             return List.of(WILDCARD);
         }
-        // 策略包查询 scope 不再默认派生 permission:read：无显式动作时只能查自己，
-        // 需要跨工号查询必须显式配置 permission:read（目标范围仍受 OpenBundleScopeGuard 约束）
+        List<String> actions = parseGrantActions(grant.getActions());
+        if (actions.isEmpty()) {
+            return Collections.emptyList();
+        }
+        // 策略包查询 scope：* 映射为仅能查自己，跨工号查询必须显式配置 permission:read
         if ("permission".equals(resource)) {
-            if (policy.getActions() == null) {
-                return List.of("permission:self");
-            }
-            List<String> actions = JSON.parseArray(policy.getActions(), String.class);
-            if (actions == null || actions.isEmpty()) {
-                return Collections.emptyList();
-            }
             Set<String> scopes = new LinkedHashSet<>();
             for (String action : actions) {
                 if (!StringUtils.hasText(action)) {
@@ -337,20 +342,43 @@ public class OpenTokenService {
             }
             return new ArrayList<>(scopes);
         }
-        if (policy.getActions() == null) {
-            return List.of(resource + ":read", resource + ":write");
+        Set<String> scopes = new LinkedHashSet<>();
+        if (actions.contains(WILDCARD)) {
+            for (String action : registeredActions(grant.getAppCode(), resource)) {
+                if (StringUtils.hasText(action)) {
+                    scopes.add(resource + ":" + action);
+                }
+            }
+            return new ArrayList<>(scopes);
         }
-        List<String> actions = JSON.parseArray(policy.getActions(), String.class);
-        if (actions == null || actions.isEmpty()) {
-            return Collections.emptyList();
-        }
-        List<String> scopes = new ArrayList<>(actions.size());
         for (String action : actions) {
             if (StringUtils.hasText(action)) {
                 scopes.add(resource + ":" + action);
             }
         }
-        return scopes;
+        return new ArrayList<>(scopes);
+    }
+
+    private static List<String> parseGrantActions(String json) {
+        if (!StringUtils.hasText(json)) {
+            return Collections.emptyList();
+        }
+        List<String> actions = JSON.parseArray(json, String.class);
+        return actions == null ? Collections.emptyList() : actions;
+    }
+
+    /** 资源目录中登记的动作（跨租户读取：资源归属 default/public）。 */
+    private List<String> registeredActions(String appCode, String resourceCode) {
+        return TenantUtil.callAsSystem(() -> {
+            SysResource resource = resourceDao.getByAppAndCode(appCode, resourceCode);
+            if (resource == null) {
+                return List.of();
+            }
+            return resourceDao.listActions(resource.getId()).stream()
+                    .map(SysResourceAction::getAction)
+                    .filter(StringUtils::hasText)
+                    .toList();
+        });
     }
 
     private List<String> parseDeptIds(String json) {

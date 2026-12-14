@@ -31,16 +31,19 @@ public class AiModelController {
         this.modelService = modelService;
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping
     public Result<List<AiModelVo>> list() {
         return Result.ok(modelService.list());
     }
 
+    @RequiresPermission(action = "create")
     @PostMapping
     public Result<AiModelVo> save(@RequestBody AiModelSaveRequest request) {
         return Result.ok(modelService.save(request));
     }
 
+    @RequiresPermission(action = "delete")
     @DeleteMapping("{id}")
     public Result<Void> delete(@PathVariable String id) {
         modelService.delete(id);

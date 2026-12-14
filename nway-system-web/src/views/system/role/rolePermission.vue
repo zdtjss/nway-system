@@ -124,10 +124,12 @@
                         {{ lastPreview.inserted }} / 修改 {{ lastPreview.updated }} / 删除 {{ lastPreview.deleted }}</span>
                 </div>
                 <div>
-                    <el-button :disabled="!canGrant || !dirty || saving" :loading="previewing"
+                    <el-button v-if="auth.hasPermission('role:grant')" :disabled="!canGrant || !dirty || saving"
+                        :loading="previewing"
                         @click="handlePreview">预演影响</el-button>
                     <el-button :disabled="saving" @click="handleCancel">取消</el-button>
-                    <el-button type="primary" :disabled="!canGrant || !dirty || saving" :loading="saving"
+                    <el-button v-if="auth.hasPermission('role:grant')" type="primary"
+                        :disabled="!canGrant || !dirty || saving" :loading="saving"
                         @click="handleSave">保存</el-button>
                 </div>
             </div>
@@ -175,6 +177,7 @@ import { CaretRight, Search } from '@element-plus/icons-vue'
 import { queryGrantView, type RoleGrantView, type RoleGrantViewGrant, type RoleGrantViewMenu } from '@/api/role'
 import { previewRoleAllowGrants, replaceRoleAllowGrants, type Grant, type RoleAllowResult } from '@/api/authz'
 import type { ResourceActionVo, ResourceVo } from '@/api/resource'
+import auth from '@/js/auth.js'
 
 const props = defineProps<{ roleId: string; roleName?: string }>()
 const emit = defineEmits<{ close: [] }>()

@@ -1,7 +1,7 @@
 <template>
     <div style="width: 98%;margin: 10px auto;">
         <div style="margin-bottom: 10px;">
-            <el-button :icon="Promotion" type="primary" @click="openSendDialog">发送消息</el-button>
+            <el-button v-if="auth.hasPermission('message:create')" :icon="Promotion" type="primary" @click="openSendDialog">发送消息</el-button>
             <el-button :icon="Refresh" @click="loadData">刷新</el-button>
         </div>
         <el-table :data="tableData" stripe style="width: 100%">
@@ -34,7 +34,7 @@
                 <template #default="scope">
                     <el-button link @click="showMsgDetails(scope.row)">查看</el-button>
                     <el-button link @click="msgRead(scope.row.receiverId)">标记已读</el-button>
-                    <el-button v-if="hasFailedChannel(scope.row)" link type="danger" @click="resendFailed(scope.row)">
+                    <el-button v-if="hasFailedChannel(scope.row) && auth.hasPermission('message:create')" link type="danger" @click="resendFailed(scope.row)">
                         重发失败渠道
                     </el-button>
                 </template>
@@ -101,7 +101,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="sendDialogVisible = false">取消</el-button>
-                <el-button type="primary" :loading="sending" @click="submitSend">发送</el-button>
+                <el-button v-if="auth.hasPermission('message:create')" type="primary" :loading="sending" @click="submitSend">发送</el-button>
             </template>
         </el-dialog>
     </div>

@@ -2,7 +2,11 @@ package com.nway.system.identity.service;
 
 import com.nway.system.portal.service.MenuService;
 import com.nway.spring.jdbc.pagination.Page;
-import com.nway.system.authorization.service.policy.PolicyService;
+import com.nway.system.authorization.dao.GrantDao;
+import com.nway.system.authorization.entity.SysGrant;
+import com.nway.system.authorization.service.grant.AuthzCacheInvalidationService;
+import com.nway.system.authorization.service.grant.AuthzVersionService;
+import com.nway.system.authorization.service.grant.GrantCommandService;
 import com.nway.system.authorization.service.resource.ResourceService;
 import com.nway.system.identity.web.model.RoleDto;
 import com.nway.system.common.web.PageVo;
@@ -14,7 +18,6 @@ import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.portal.dao.AppDao;
 import com.nway.system.portal.entity.App;
 import com.nway.system.portal.entity.Menu;
-import com.nway.system.authorization.entity.PermissionPolicy;
 import com.nway.system.identity.dao.RoleDao;
 import com.nway.system.identity.dao.UserRoleDao;
 import com.nway.system.identity.entity.Role;
@@ -30,6 +33,7 @@ import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -49,7 +53,13 @@ public class RoleService {
     @Autowired
     private UserRoleDao userRoleDao;
     @Autowired
-    private PolicyService policyService;
+    private GrantDao grantDao;
+    @Autowired
+    private GrantCommandService grantCommandService;
+    @Autowired
+    private AuthzVersionService authzVersionService;
+    @Autowired
+    private AuthzCacheInvalidationService authzCacheInvalidationService;
     @Autowired
     private AppDao appDao;
     @Autowired
@@ -128,9 +138,10 @@ public class RoleService {
             TenantUtil.assertAdminCanManageTenant(existing.getTenantCode());
             roleDao.updateById(role);
             eventPublisher.publishEvent(new RoleChangedEvent(this, Map.of("roleId", role.getId(), "action", "updated")));
-            // 角色所属应用等属性变化会改变策略解释（如跨应用校验）：
+            // 角色所属应用等属性变化会改变授权解释（如跨应用校验）：
             // 授权版本递增 + 唯一的授权缓存整体失效（事务提交后生效）
-            policyService.invalidateAfterCommit();
+            authzVersionService.bump();
+            authzCacheInvalidationService.invalidateAfterCommit();
         }
     }
 
@@ -200,26 +211,43 @@ public class RoleService {
         copy.setIsDeleted(Boolean.FALSE);
         roleDao.insert(copy);
 
-        // 复制策略：原样克隆（含 actions/dataScope），由 saveRolePolicies 统一重指主体与租户并校验资源存在性；
-        // 源租户私有应用（如低代码应用）的策略在目标租户不可达，跳过而不是整单失败
-        List<PermissionPolicy> sourcePolicies = policyService.queryByRole(sourceRoleId);
-        if (!sourcePolicies.isEmpty()) {
-            List<PermissionPolicy> copies = sourcePolicies.stream()
-                    .filter(p -> appVisibleToTenant(p.getAppCode(), targetTenantCode))
-                    .map(p -> {
-                        PermissionPolicy np = new PermissionPolicy();
-                        np.setAppCode(p.getAppCode());
-                        np.setResourceCode(p.getResourceCode());
-                        np.setActions(p.getActions());
-                        np.setDataScope(p.getDataScope());
-                        np.setScopeDeptIds(p.getScopeDeptIds());
-                        return np;
-                    }).collect(Collectors.toList());
-            policyService.saveRolePolicies(copy.getId(), copies);
+        // 复制授权：读取源角色在 sys_grant 中的原始行，经唯一写入口写入目标角色。
+        // ALLOW 原样复制（保留时间窗与状态）；DENY 仅在操作人为超级管理员时复制。
+        // 源租户私有应用（如低代码应用）的授权在目标租户不可达，跳过而不是整单失败。
+        List<SysGrant> sourceGrants = grantDao.queryByRole(sourceRoleId);
+        int skippedDeny = 0;
+        List<SysGrant> copies = new ArrayList<>();
+        boolean superAdmin = TenantUtil.isSuperAdmin();
+        for (SysGrant sourceGrant : sourceGrants) {
+            if (!appVisibleToTenant(sourceGrant.getAppCode(), targetTenantCode)) {
+                continue;
+            }
+            if (!sourceGrant.isAllow() && !superAdmin) {
+                skippedDeny++;
+                continue;
+            }
+            SysGrant clone = new SysGrant();
+            clone.setAppCode(sourceGrant.getAppCode());
+            clone.setResourceCode(sourceGrant.getResourceCode());
+            clone.setActions(sourceGrant.getActions());
+            clone.setEffect(sourceGrant.getEffect());
+            clone.setDataScope(sourceGrant.getDataScope());
+            clone.setScopeDeptIds(sourceGrant.getScopeDeptIds());
+            clone.setEffectiveFrom(sourceGrant.getEffectiveFrom());
+            clone.setExpireAt(sourceGrant.getExpireAt());
+            clone.setStatus(sourceGrant.getStatus());
+            copies.add(clone);
+        }
+        if (!copies.isEmpty()) {
+            grantCommandService.replaceRoleGrants(copy.getId(), copies, "copyToTenant:" + sourceRoleId);
         }
 
         eventPublisher.publishEvent(new RoleChangedEvent(this, Map.of("roleId", copy.getId(), "action", "created")));
-        return ConverterUtil.convert(copy, RoleDto.class);
+        RoleDto result = ConverterUtil.convert(copy, RoleDto.class);
+        if (skippedDeny > 0) {
+            result.setCopyHint("已跳过 " + skippedDeny + " 条 DENY 授权（DENY 仅超级管理员可复制）");
+        }
+        return result;
     }
 
     private static boolean sameAppCode(String a, String b) {
@@ -259,13 +287,18 @@ public class RoleService {
     public void deleteById(String id) {
         Role role = roleDao.queryById(id);
         TenantUtil.assertAdminCanManageTenant(role != null ? role.getTenantCode() : null);
+        if (role == null) {
+            return;
+        }
         // 删除前检查全量绑定（含其他租户）：绑定行按用户租户隔离，必须显式跨租户查询
         List<UserRole> userRoles = TenantUtil.callAsSystem(() -> userRoleDao.queryByRole(List.of(id)));
         if (!userRoles.isEmpty()) {
             throw new NwaySystemException("角色下有" + userRoles.size() + "个关联用户，不能删除");
         }
-        // 清理角色策略
-        policyService.deleteByRole(id);
+        // 清理角色授权（先递增版本，再在提交后失效缓存）
+        grantDao.deleteByRole(id, role.getTenantCode());
+        authzVersionService.bump();
+        authzCacheInvalidationService.invalidateAfterCommit();
         roleDao.deleteById(id);
         eventPublisher.publishEvent(new RoleChangedEvent(this, Map.of("roleId", id, "action", "deleted")));
     }

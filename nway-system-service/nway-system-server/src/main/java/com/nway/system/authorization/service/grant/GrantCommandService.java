@@ -866,7 +866,7 @@ public class GrantCommandService {
         if (!WILDCARD_RESOURCE.equals(grant.getResourceCode())) {
             SysResource resource = resourceDao.getByAppAndCode(grant.getAppCode(), grant.getResourceCode());
             if (resource == null) {
-                // 与 PolicyService 对齐：菜单 PAGE 也是合法资源登记方式（子应用自注册菜单可能尚未登记资源目录）
+                // 菜单 PAGE 也是合法资源登记方式（子应用自注册菜单可能尚未登记资源目录）
                 boolean menuRegistered = TenantUtil.callAsSystem(
                         () -> menuDao.existsPageResource(grant.getAppCode(), grant.getResourceCode()));
                 if (!menuRegistered) {

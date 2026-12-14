@@ -81,6 +81,7 @@ public class AiInterfaceController {
      * 这里只读取应用的后端地址用于接口调用，不要求该应用配置菜单。
      * 数据层已按当前用户可读租户过滤，公共租户（public）下的应用即「公共应用」。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("apps")
     public Result<List<AppVo>> listApps() {
         List<AppVo> apps = ConverterUtil.convert(appDao.queryByStatus("using"), AppVo.class);
@@ -95,11 +96,13 @@ public class AiInterfaceController {
      * 超管为全部启用租户；管理员为授权租户；普通用户为本租户。
      * 公共租户 public 仅在其被显式授权（或超管）时出现，与保存时的写守卫一致。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("tenants")
     public Result<List<TenantDto>> listTenants() {
         return Result.ok(tenantService.queryManageable());
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping
     public Result<List<AiInterfaceVo>> list(@RequestParam(required = false) String status,
                                             @RequestParam(required = false) String keyword,
@@ -108,6 +111,7 @@ public class AiInterfaceController {
         return Result.ok(interfaceService.list(status, keyword, appCode, tenantCode));
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("{id}")
     public Result<AiInterfaceVo> get(@PathVariable String id) {
         return Result.ok(interfaceService.getById(id));
@@ -118,11 +122,13 @@ public class AiInterfaceController {
      * <p>
      * 超过阈值时仅作提示，不阻断建组/发布；由模型在对话中引导用户到业务页面办理。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("{id}/group-eligibility")
     public Result<Map<String, Object>> groupEligibility(@PathVariable String id) {
         return Result.ok(groupService.eligibility(id));
     }
 
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping
     public Result<AiInterfaceVo> save(@RequestBody AiInterfaceConfig config) {
         return Result.ok(interfaceService.save(config));
@@ -145,6 +151,7 @@ public class AiInterfaceController {
     /**
      * 接口权限详情：访问模式、资源码与已授权主体（含 ai:* 分组授权）。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("{id}/permissions")
     public Result<AiInterfacePermissionService.PermissionDetail> permissions(@PathVariable String id) {
         return Result.ok(permissionService.detail(id));
@@ -153,6 +160,7 @@ public class AiInterfaceController {
     /**
      * 保存接口权限：{@code grants} 仅作用于当前接口；{@code allGrants} 必须使用平台级接口。
      */
+    @RequiresPermission(action = "grant")
     @PutMapping("{id}/permissions")
     public Result<AiInterfacePermissionService.PermissionDetail> savePermissions(
             @PathVariable String id, @RequestBody(required = false) PermissionsRequest request) {
@@ -180,6 +188,7 @@ public class AiInterfaceController {
     /**
      * 权限诊断：某工号为什么能/不能调用该接口。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("{id}/permissions/check")
     public Result<AiInterfacePermissionService.PermissionCheck> checkPermission(@PathVariable String id, @RequestParam String employeeId) {
         return Result.ok(permissionService.check(employeeId, id));
@@ -188,6 +197,7 @@ public class AiInterfaceController {
     /**
      * 保存前影响面预览：授权主体覆盖的去重工号数。
      */
+    @RequiresPermission(action = "grant")
     @PostMapping("{id}/permissions/preview")
     public Result<AiInterfacePermissionService.PermissionPreview> previewPermissions(
             @PathVariable String id, @RequestBody(required = false) PermissionsRequest request) {
@@ -210,6 +220,7 @@ public class AiInterfaceController {
         return Result.ok(interfaceService.testInvoke(id, values, confirm));
     }
 
+    @RequiresPermission(action = "delete")
     @DeleteMapping("{id}")
     public Result<Void> delete(@PathVariable String id) {
         interfaceService.delete(id);

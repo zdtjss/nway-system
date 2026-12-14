@@ -6,6 +6,7 @@ import com.nway.system.tenant.support.AdminGrantCacheManager;
 import com.nway.system.tenant.web.model.AdminGrantDto;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
+import com.nway.system.common.web.SecurityResponses;
 import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -57,6 +58,9 @@ public class LoginInterceptor implements HandlerInterceptor {
     @Autowired
     private TenantStatusCache tenantStatusCache;
 
+    @Autowired
+    private SecurityResponses securityResponses;
+
     private final PathMatcher pathMatcher = new AntPathMatcher();
 
     /**
@@ -105,7 +109,7 @@ public class LoginInterceptor implements HandlerInterceptor {
             // 仅允许通过 Header 传递 token，禁止 URL query parameter 传递
             String authorization = request.getHeader("Authorization");
             if (StringUtils.isBlank(authorization)) {
-                response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "未登录");
+                securityResponses.unauthorized(response, "未登录");
                 return false;
             }
             // Bearer 前缀兼容
@@ -114,13 +118,13 @@ public class LoginInterceptor implements HandlerInterceptor {
             // JWT 本地验签，不查 Redis
             LoginUser loginUser = loginService.parseLoginUserFromJwt(token);
             if (loginUser == null) {
-                response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "登录失效");
+                securityResponses.unauthorized(response, "登录失效");
                 return false;
             }
 
             // Token 版本号校验（强制下线/改密码后旧 Token 失效）
             if (!loginService.checkTokenVersion(loginUser.getEmployeeId(), loginUser.getTokenVersion())) {
-                response.sendError(HttpServletResponse.SC_UNAUTHORIZED, "登录已失效，请重新登录");
+                securityResponses.unauthorized(response, "登录已失效，请重新登录");
                 return false;
             }
 
@@ -138,7 +142,7 @@ public class LoginInterceptor implements HandlerInterceptor {
 
             // 租户生命周期：非超管的所属租户被禁用/到期后，拒绝其所有请求
             if (!loginUser.isSuperAdmin() && !tenantStatusCache.isUsable(loginUser.getTenantCode())) {
-                response.sendError(HttpServletResponse.SC_FORBIDDEN, "租户已禁用或已到期");
+                securityResponses.forbidden(response, "租户已禁用或已到期");
                 return false;
             }
 
@@ -147,7 +151,7 @@ public class LoginInterceptor implements HandlerInterceptor {
                 String workTenant = request.getHeader("X-Work-Tenant");
                 if (StringUtils.isNotBlank(workTenant)) {
                     if (loginUser.getAdminTenantCodes() == null || !loginUser.getAdminTenantCodes().contains(workTenant)) {
-                        response.sendError(HttpServletResponse.SC_FORBIDDEN, "无权操作该租户");
+                        securityResponses.forbidden(response, "无权操作该租户");
                         return false;
                     }
                     loginUser.setCurrentWorkTenantCode(workTenant);
@@ -156,7 +160,7 @@ public class LoginInterceptor implements HandlerInterceptor {
 
             // 需先修改初始密码：仅放行改密/登出/续期等登录类接口
             if (loginUser.isPwdResetRequired() && !isPwdResetAllowed(request)) {
-                response.sendError(HttpServletResponse.SC_FORBIDDEN, "请先修改初始密码后再操作");
+                securityResponses.forbidden(response, "请先修改初始密码后再操作");
                 return false;
             }
 

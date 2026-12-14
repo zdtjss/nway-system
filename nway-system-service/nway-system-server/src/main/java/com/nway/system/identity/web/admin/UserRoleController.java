@@ -53,6 +53,7 @@ public class UserRoleController {
         return Result.ok();
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("queryByUser")
     public Result<List<UserRoleDto>> queryByUser(String userId) {
         // 先校验目标主体租户在调用方可读范围内（不存在/无权限统一 404，避免枚举）
@@ -60,6 +61,7 @@ public class UserRoleController {
         return Result.ok(userRoleService.queryByUser(userId));
     }
 
+    @RequiresPermission(action = "view")
     @GetMapping("queryByRole")
     public Result<List<RoleUserDto>> queryByRole(String roleId) {
         targetScopeGuard.assertCanReadSubject("ROLE", roleId);

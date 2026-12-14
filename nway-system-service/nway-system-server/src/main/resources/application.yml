@@ -3,7 +3,11 @@ server:
   shutdown: "graceful"
   servlet:
     context-path: /nway-system
+
 spring:
+  threads:
+    virtual:
+      enabled: true
   application:
     name: nway-system
   profiles:
@@ -116,7 +120,11 @@ nway:
     wxwork:
       # 企业微信敏感凭据：保留 ENV
       corpsecret: ${WXWORK_CORPSECRET:}
-
+  web:
+    request-log:
+      # 参数调试日志中隐藏参数的接口（Ant 风格，逗号分隔）；其余接口在 DEBUG 日志中打印真实参数
+      mask-paths: /login/**,/open/token,/file/ticketDownload
+      
 # Actuator 健康检查与监控端点
 # 默认只暴露 health 且不显示详情；需要 metrics 时通过 MANAGEMENT_EXPOSE 显式开启，
 # 并确保网关/Ingress 不对外转发 /actuator/**（如必须暴露，使用独立管理端口 MANAGEMENT_PORT）。

@@ -13,9 +13,9 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
 import com.nway.system.authorization.service.decision.AuthzDecisionService;
+import com.nway.system.authorization.service.decision.DataScopeRule;
 import com.nway.system.authorization.service.decision.SubjectContext;
 import com.nway.system.authorization.service.decision.SubjectContextResolver;
-import com.nway.system.authorization.service.policy.PolicyService;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
@@ -69,8 +69,6 @@ public class UserService {
     @Autowired
     private TokenVersionPubSubService tokenVersionPubSubService;
     @Autowired
-    private PolicyService policyService;
-    @Autowired
     private UserRoleDao userRoleDao;
     @Autowired
     private SysUserPositionDao userPositionDao;
@@ -86,6 +84,8 @@ public class UserService {
     private com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard;
     @Autowired
     private UserScopeGuard userScopeGuard;
+    @Autowired
+    private DataScopeRule dataScopeRule;
 
     public PageVo<UserDto> queryPage(UserQuery query) {
         applyUserDataPermission(query);
@@ -118,8 +118,8 @@ public class UserService {
     /**
      * 平台用户列表数据权限接入（bizCode=nway-system, resourceCode=user）。
      * <p>
-     * S2 起直接消费决策内核下发的数据谓词（{@code DataPredicate}），不再自行读策略字段：
-     * 超管不限制；无权限或谓词为空 → 仅本人（fail-closed）；多谓词取最宽一类。
+     * S2 起直接消费决策内核下发的数据谓词（{@code DataPredicate}），解释规则统一见 {@link DataScopeRule}：
+     * 超管不限制；无权限或谓词为空 → 不可命中（fail-closed）；多谓词取最宽一类。
      */
     private void applyUserDataPermission(UserQuery query) {
         LoginUser user = LoginUserContext.current();
@@ -133,47 +133,24 @@ public class UserService {
             query.setEmployeeId("__NONE__");
             return;
         }
-        List<AuthzDecisionService.DataPredicate> predicates = decision.dataPredicates();
-        if (predicates.stream().anyMatch(p -> com.nway.system.authorization.entity.SysGrant.SCOPE_ALL.equals(p.kind()))) {
-            return;
-        }
-        AuthzDecisionService.DataPredicate deptTree = firstOf(predicates,
-                com.nway.system.authorization.entity.SysGrant.SCOPE_DEPT_TREE);
-        if (deptTree != null) {
-            List<SysDept> depts = deptTree.values().stream()
-                    .flatMap(code -> sysDeptDao.querySubTree(code).stream())
-                    .toList();
-            applyDeptIds(query, depts);
-            return;
-        }
-        AuthzDecisionService.DataPredicate dept = firstOf(predicates,
-                com.nway.system.authorization.entity.SysGrant.SCOPE_DEPT,
-                com.nway.system.authorization.entity.SysGrant.SCOPE_DEPT_LIST);
-        if (dept != null) {
-            applyDeptIds(query, sysDeptDao.queryByCodes(dept.values()));
-            return;
-        }
-        AuthzDecisionService.DataPredicate self = firstOf(predicates,
-                com.nway.system.authorization.entity.SysGrant.SCOPE_SELF);
-        if (self != null) {
+        DataScopeRule.Scope scope = dataScopeRule.resolve(decision.dataPredicates());
+        switch (scope.kind()) {
+            case ALL -> {
+                // 不限制
+            }
+            case DEPT_TREE -> applyDeptIds(query, expandDeptTree(scope.deptCodes()));
+            case DEPT -> applyDeptIds(query, sysDeptDao.queryByCodes(scope.deptCodes()));
             // SELF 必须按工号收敛；creator_id 是创建人而非本人，会把范围错误放大
-            query.setEmployeeId(user.getEmployeeId());
-            return;
+            case SELF -> query.setEmployeeId(user.getEmployeeId());
+            // 无任何可用谓词（NONE）：设置不可命中值，绝不得退化为不过滤
+            case NONE -> query.setEmployeeId("__NONE__");
         }
-        // 无任何可用谓词（NONE）：设置不可命中值，绝不得退化为不过滤
-        query.setEmployeeId("__NONE__");
     }
 
-    private static AuthzDecisionService.DataPredicate firstOf(
-            List<AuthzDecisionService.DataPredicate> predicates, String... kinds) {
-        for (String kind : kinds) {
-            for (AuthzDecisionService.DataPredicate predicate : predicates) {
-                if (kind.equals(predicate.kind())) {
-                    return predicate;
-                }
-            }
-        }
-        return null;
+    private List<SysDept> expandDeptTree(List<String> deptCodes) {
+        return deptCodes.stream()
+                .flatMap(code -> sysDeptDao.querySubTree(code).stream())
+                .toList();
     }
 
     private static void applyDeptIds(UserQuery query, List<SysDept> depts) {

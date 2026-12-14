@@ -270,6 +270,19 @@ class JwtKeyServiceStateMachineTest {
         }
 
         @Override
+        public List<SysJwtKeyRow> listForStatus(String scope, LocalDateTime retiredCutoff) {
+            synchronized (lock) {
+                return rows.values().stream()
+                        .filter(row -> scope.equals(row.keyScope()))
+                        .filter(row -> !("RETIRED".equals(row.status()) && row.retireAt() != null
+                                && row.retireAt().isBefore(retiredCutoff)))
+                        .sorted(Comparator.comparing(SysJwtKeyRow::activateAt,
+                                Comparator.nullsLast(Comparator.reverseOrder())))
+                        .toList();
+            }
+        }
+
+        @Override
         public SysJwtKeyRow findByKid(String scope, String kid) {
             synchronized (lock) {
                 return rows.get(scope + "|" + kid);

@@ -29,6 +29,7 @@ public class AdminController {
     /**
      * 任命管理员并设置其可管理的租户列表。
      */
+    @RequiresPermission(action = "create")
     @PostMapping("grant")
     public Result<Void> grant(@RequestBody AdminGrantDto dto) {
         requireSuperAdmin();
@@ -39,6 +40,7 @@ public class AdminController {
     /**
      * 撤销管理员。
      */
+    @RequiresPermission(action = "delete")
     @PostMapping("revoke")
     public Result<Void> revoke(@RequestParam String employeeId) {
         requireSuperAdmin();
@@ -49,6 +51,7 @@ public class AdminController {
     /**
      * 查询指定用户的管理员授权。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("queryByEmployee")
     public Result<AdminGrantDto> queryByEmployee(@RequestParam String employeeId) {
         requireSuperAdmin();
@@ -58,6 +61,7 @@ public class AdminController {
     /**
      * 查询所有平台管理员及其授权范围。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("list")
     public Result<List<AdminGrantDto>> list() {
         requireSuperAdmin();

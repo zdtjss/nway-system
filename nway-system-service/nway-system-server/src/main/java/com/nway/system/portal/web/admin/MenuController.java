@@ -24,6 +24,7 @@ public class MenuController {
     /**
      * 管理后台菜单列表
      */
+    @RequiresPermission(action = "view")
     @GetMapping("queryForAdmin")
     public Result<List<Menu>> queryForAdmin(@RequestParam(required = false) String appCode,
                                             @RequestParam(required = false) String parentId,
@@ -36,6 +37,7 @@ public class MenuController {
      *
      * @param tenantCode 目标角色租户（策略配置弹窗传入）：仅返回该租户 + public 共享租户的菜单
      */
+    @RequiresPermission(action = "view")
     @GetMapping("queryByApp")
     public Result<List<Menu>> queryByApp(@RequestParam String appCode,
                                          @RequestParam(required = false) String tenantCode) {
@@ -45,6 +47,7 @@ public class MenuController {
     /**
      * 获取单条菜单
      */
+    @RequiresPermission(action = "view")
     @GetMapping("getById")
     public Result<Menu> getById(@RequestParam String id) {
         return Result.ok(menuService.getById(id));
@@ -53,6 +56,7 @@ public class MenuController {
     /**
      * 保存菜单
      */
+    @RequiresPermission(action = {"create", "edit"})
     @PostMapping("save")
     public Result<Void> save(@RequestBody Menu menu) {
         menuService.save(menu);
@@ -62,6 +66,7 @@ public class MenuController {
     /**
      * 删除菜单
      */
+    @RequiresPermission(action = "delete")
     @PostMapping("delete")
     public Result<Void> delete(@RequestParam String id) {
         menuService.delete(id);

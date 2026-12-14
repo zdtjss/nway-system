@@ -1,9 +1,11 @@
 package com.nway.system.openplatform.service;
 
 import com.nway.system.identity.service.UserService;
-import com.nway.system.authorization.service.policy.PolicyService;
+import com.nway.system.authorization.service.decision.AuthzDecisionService;
+import com.nway.system.authorization.service.decision.DataScopeRule;
+import com.nway.system.authorization.service.decision.SubjectContext;
+import com.nway.system.authorization.service.decision.SubjectContextResolver;
 import com.nway.system.common.security.LoginUser;
-import com.nway.system.authorization.domain.MergedPolicy;
 import com.nway.system.openplatform.web.context.OpenAppContext;
 import com.nway.system.identity.dao.SysDeptDao;
 import com.nway.system.identity.entity.SysDept;
@@ -37,7 +39,13 @@ public class OpenDataScopeService {
     private static final String PLATFORM_RESOURCE_CODE = "user";
 
     @Autowired
-    private PolicyService policyService;
+    private AuthzDecisionService decisionService;
+
+    @Autowired
+    private DataScopeRule dataScopeRule;
+
+    @Autowired
+    private SubjectContextResolver subjectContextResolver;
 
     @Autowired
     private UserService userService;
@@ -118,8 +126,8 @@ public class OpenDataScopeService {
     // ==================== 代理用户数据权限（统一权限策略） ====================
 
     /**
-     * 代理用户数据权限：取其在平台（nway-system:user 资源）上的合并策略，
-     * 语义与平台内部数据过滤一致（ALL/SELF/DEPT/DEPT_WITH_SUB/CUSTOM，EXPRESSION 回退主部门）。
+     * 代理用户数据权限：消费决策内核在 {@code nway-system:user:view} 上合并后的数据谓词，
+     * 解释规则统一见 {@link DataScopeRule}（ALL &gt; DEPT_TREE &gt; DEPT/DEPT_LIST &gt; SELF &gt; NONE）。
      */
     private OpenDataScope resolveDelegateUserScope() {
         OpenAppContext.OpenAppInfo appInfo = OpenAppContext.get();
@@ -141,30 +149,34 @@ public class OpenDataScopeService {
             return OpenDataScope.ALL;
         }
 
-        // 无二级缓存：一次回源，避免同一请求重复查库
-        java.util.Map<String, MergedPolicy> policies = policyService.getMergedPolicies(employeeId);
-        MergedPolicy policy = policies.get(PLATFORM_APP_CODE + ":" + PLATFORM_RESOURCE_CODE);
-        if (policy == null) {
-            policy = policies.get(PLATFORM_APP_CODE + ":*");
+        // 与平台接口判定同源：消费决策内核在 nway-system:user:view 上下发的数据谓词
+        SubjectContext subject = subjectContextResolver.from(user);
+        AuthzDecisionService.Decision decision =
+                decisionService.decide(subject, PLATFORM_APP_CODE, PLATFORM_RESOURCE_CODE, "view");
+        if (!decision.allow()) {
+            return OpenDataScope.denyAll();
         }
-        String dataScope = policy != null && StringUtils.isNotBlank(policy.getDataScope())
-                ? policy.getDataScope().toUpperCase() : "SELF";
-        return switch (dataScope) {
-            case "ALL" -> OpenDataScope.ALL;
-            case "SELF" -> new OpenDataScope(false,
+        // 解释规则统一见 DataScopeRule：取最宽一类（ALL > 部门及下级 > 指定部门 > 仅本人 > 无数据）
+        DataScopeRule.Scope scope = dataScopeRule.resolve(decision.dataPredicates());
+        return switch (scope.kind()) {
+            case ALL -> OpenDataScope.ALL;
+            case DEPT_TREE -> expandWithSubTree(deptIdsOf(scope.deptCodes()));
+            case DEPT -> OpenDataScope.ofDeptIds(deptIdsOf(scope.deptCodes()));
+            case SELF -> new OpenDataScope(false,
                     user.getMainDeptId() != null ? Set.of(user.getMainDeptId()) : Set.of(), employeeId);
-            case "DEPT" -> StringUtils.isNotBlank(user.getMainDeptId())
-                    ? OpenDataScope.ofDeptIds(List.of(user.getMainDeptId())) : OpenDataScope.denyAll();
-            case "DEPT_WITH_SUB" -> StringUtils.isNotBlank(user.getMainDeptId())
-                    ? expandWithSubTree(List.of(user.getMainDeptId())) : OpenDataScope.denyAll();
-            // DEPT_LIST：精确部门集合，不做子树展开（与平台决策谓词语义一致）
-            case "DEPT_LIST" -> OpenDataScope.ofDeptIds(policy.getDeptIds());
-            case "CUSTOM" -> expandWithSubTree(policy.getDeptIds());
-            case "NONE" -> OpenDataScope.denyAll();
-            // EXPRESSION 及未知范围：平台侧按主部门回退（与 DeptService 一致）
-            default -> StringUtils.isNotBlank(user.getMainDeptId())
-                    ? OpenDataScope.ofDeptIds(List.of(user.getMainDeptId())) : OpenDataScope.denyAll();
+            case NONE -> OpenDataScope.denyAll();
         };
+    }
+
+    /** 谓词值是部门编码，开放范围按部门 id 表达。 */
+    private List<String> deptIdsOf(List<String> deptCodes) {
+        if (CollectionUtils.isEmpty(deptCodes)) {
+            return List.of();
+        }
+        return sysDeptDao.queryByCodes(deptCodes).stream()
+                .map(SysDept::getId)
+                .filter(StringUtils::isNotBlank)
+                .toList();
     }
 
     // ==================== 内部方法 ====================

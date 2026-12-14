@@ -28,6 +28,7 @@ public class OpenWebhookController {
     /**
      * 按应用查询 Webhook 列表。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("queryByApp")
     public Result<List<com.nway.system.openplatform.web.model.WebhookVo>> queryByApp(String appId) {
         return Result.ok(openWebhookService.queryByApp(appId));
@@ -36,6 +37,7 @@ public class OpenWebhookController {
     /**
      * 按 ID 查询 Webhook。
      */
+    @RequiresPermission(action = "view")
     @GetMapping("getById")
     public Result<SysOpenWebhook> getById(String id) {
         return Result.ok(openWebhookService.getById(id));
@@ -44,6 +46,7 @@ public class OpenWebhookController {
     /**
      * 创建 Webhook。
      */
+    @RequiresPermission(action = "create")
     @PostMapping("create")
     public Result<Void> create(@RequestBody SysOpenWebhook webhook) {
         openWebhookService.createWebhook(webhook);
@@ -53,6 +56,7 @@ public class OpenWebhookController {
     /**
      * 更新 Webhook。
      */
+    @RequiresPermission(action = "edit")
     @PostMapping("update")
     public Result<Void> update(@RequestBody SysOpenWebhook webhook) {
         openWebhookService.updateWebhook(webhook);
@@ -62,6 +66,7 @@ public class OpenWebhookController {
     /**
      * 删除 Webhook。
      */
+    @RequiresPermission(action = "delete")
     @PostMapping("delete")
     public Result<Void> delete(String id) {
         openWebhookService.deleteWebhook(id);
@@ -71,6 +76,7 @@ public class OpenWebhookController {
     /**
      * 测试 Webhook 回调。
      */
+    @RequiresPermission(action = "test")
     @PostMapping("test")
     public Result<Map<String, Object>> test(String webhookId) {
         int statusCode = openWebhookService.testWebhook(webhookId);

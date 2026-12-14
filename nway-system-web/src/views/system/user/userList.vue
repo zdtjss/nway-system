@@ -21,7 +21,7 @@
         </div>
         <div>
             <div style="position: relative;float: right;">
-                <el-button :icon="Plus" size="small" link @click="editUser()" />
+                <el-button v-if="auth.hasPermission('user:create')" :icon="Plus" size="small" link @click="editUser()" />
             </div>
             <el-table :data="tableData" v-loading="loading" stripe style="width: 100%">
                 <el-table-column prop="employeeId" label="工号" width="180" />
@@ -69,22 +69,22 @@
                 <el-table-column label="操作" width="380">
                     <template #default="scope">
                         <div>
-                            <el-button link type="primary" @click="editUser(scope.row.id)">编辑</el-button>
-                            <el-button link type="primary" @click="showRole(scope.row.employeeId, true)">角色</el-button>
-                            <el-button link type="primary" @click="showDept(scope.row)">部门</el-button>
-                            <el-button link type="primary" @click="showPosition(scope.row)">岗位</el-button>
-                            <el-popconfirm title="确定重置该用户密码？重置后将生成随机新密码并需用户首登改密" @confirm="resetPassword(scope.row.employeeId)">
+                            <el-button v-if="auth.hasPermission('user:edit')" link type="primary" @click="editUser(scope.row.id)">编辑</el-button>
+                            <el-button v-if="auth.hasPermission('user:edit')" link type="primary" @click="showRole(scope.row.employeeId, true)">角色</el-button>
+                            <el-button v-if="auth.hasPermission('user:edit')" link type="primary" @click="showDept(scope.row)">部门</el-button>
+                            <el-button v-if="auth.hasPermission('user:edit')" link type="primary" @click="showPosition(scope.row)">岗位</el-button>
+                            <el-popconfirm v-if="auth.hasPermission('user:reset')" title="确定重置该用户密码？重置后将生成随机新密码并需用户首登改密" @confirm="resetPassword(scope.row.employeeId)">
                                 <template #reference>
                                     <el-button link type="warning">重置密码</el-button>
                                 </template>
                             </el-popconfirm>
-                            <el-popconfirm v-if="scope.row.status === 'using'"
+                            <el-popconfirm v-if="scope.row.status === 'using' && auth.hasPermission('user:edit')"
                                 title="确定禁用该用户？禁用后立即失效登录。" @confirm="disableUser(scope.row.employeeId)">
                                 <template #reference>
                                     <el-button link type="warning">禁用</el-button>
                                 </template>
                             </el-popconfirm>
-                            <el-popconfirm v-else title="确定启用该用户？" @confirm="enableUser(scope.row.employeeId)">
+                            <el-popconfirm v-else-if="auth.hasPermission('user:edit')" title="确定启用该用户？" @confirm="enableUser(scope.row.employeeId)">
                                 <template #reference>
                                     <el-button link type="success">启用</el-button>
                                 </template>
@@ -139,7 +139,7 @@
             </el-form>
             <template #footer>
                 <el-button @click="dialogDeptVisible = false">取消</el-button>
-                <el-button type="primary" @click="submitDeptAssign">保存</el-button>
+                <el-button v-if="auth.hasPermission('user:edit')" type="primary" @click="submitDeptAssign">保存</el-button>
             </template>
         </el-dialog>
 
@@ -150,7 +150,7 @@
                     用户：<b>{{ currentUser.realName }}</b>（{{ currentUser.employeeId }}）·
                     主部门：{{ primaryDeptName || '未设置' }}
                 </span>
-                <el-button :icon="Plus" type="primary" size="small" @click="addPositionRow">添加岗位</el-button>
+                <el-button v-if="auth.hasPermission('user:edit')" :icon="Plus" type="primary" size="small" @click="addPositionRow">添加岗位</el-button>
             </div>
             <el-table :data="positionRows" stripe border style="width: 100%" max-height="380">
                 <el-table-column label="岗位" min-width="230">
@@ -177,13 +177,13 @@
                 </el-table-column>
                 <el-table-column label="操作" width="80" align="center">
                     <template #default="scope">
-                        <el-button link type="danger" @click="removePositionRow(scope.row._key)">移除</el-button>
+                        <el-button v-if="auth.hasPermission('user:edit')" link type="danger" @click="removePositionRow(scope.row._key)">移除</el-button>
                     </template>
                 </el-table-column>
             </el-table>
             <template #footer>
                 <el-button @click="dialogPositionVisible = false">取消</el-button>
-                <el-button type="primary" :loading="saving" @click="submitPositions">保存</el-button>
+                <el-button v-if="auth.hasPermission('user:edit')" type="primary" :loading="saving" @click="submitPositions">保存</el-button>
             </template>
         </el-dialog>
     </div>
@@ -193,6 +193,7 @@
 import { Search, Plus } from '@element-plus/icons-vue'
 import { ref, onActivated, onMounted, watch, computed } from "vue"
 import http from '@/js/httpProxy.js'
+import auth from '@/js/auth.js'
 import user from './userEdit.vue'
 import userRole from './userRole.vue'
 

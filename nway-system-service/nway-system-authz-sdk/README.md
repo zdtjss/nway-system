@@ -8,6 +8,11 @@
 > 本 SDK 面向外部应用，不参与 nway-system / nway-wform / workflow-engine 三工程互调。
 > 判定语义与平台决策内核共用 `contracts/authz-cases.json` 契约用例。
 
+> **与服务端同名注解的差异**：本 SDK 的 `@RequiresPermission` 要求 `action` 必填，
+> 且**未标注的接口不拦截**（只保护显式声明的端点）；平台服务端的同名注解
+> `resource` 可在类级声明、`action` 支持数组与类级默认值，未标注的接口在启动期
+> 直接校验失败（fail-closed）。两者不可混用，接入 SDK 时请以本 README 为准。
+
 ## 1. 引入依赖
 
 ```xml

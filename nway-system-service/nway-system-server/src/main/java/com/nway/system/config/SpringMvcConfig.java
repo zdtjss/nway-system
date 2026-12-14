@@ -1,9 +1,11 @@
 package com.nway.system.config;
 
 import com.nway.system.common.security.interceptor.InternalServiceInterceptor;
+import com.nway.system.common.web.ApiPathPatterns;
 import com.nway.system.identity.web.interceptor.LoginInterceptor;
 import com.nway.system.openplatform.web.interceptor.OpenApiInterceptor;
 import com.nway.system.authorization.web.interceptor.PermissionInterceptor;
+import com.nway.system.tenant.web.interceptor.TenantQuotaInterceptor;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.scheduling.annotation.EnableAsync;
@@ -24,29 +26,32 @@ public class SpringMvcConfig implements WebMvcConfigurer {
     private PermissionInterceptor permissionInterceptor;
 
     @Autowired
+    private TenantQuotaInterceptor tenantQuotaInterceptor;
+
+    @Autowired
     private InternalServiceInterceptor internalServiceInterceptor;
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         // 1. 登录认证拦截器（JWT 验签 + 用户上下文）
         registry.addInterceptor(loginInterceptor)
-                .excludePathPatterns("/open/**", "/internal/**", "/actuator/**", "/error",
-                        "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**");
+                .excludePathPatterns(ApiPathPatterns.NON_BUSINESS);
 
-        // 2. 权限策略拦截器（服务端 URL → appCode + resourceCode + action 判定，未登记资源一律拒绝）
-        //    排除开放接口（有独立鉴权）、内部服务接口、公共接口、登录接口、错误转发
-        //    /file/ticketDownload 为票据直链：匿名进入并由 Controller 校验票据，不经过登录态权限判定
+        // 2. 权限拦截器（直接读取 HandlerMethod 上的注解判定；未声明资源一律拒绝）
+        //    只排除非业务处理器；登录、当前用户菜单、文件票据等业务接口统一用 @PublicApi 声明
         registry.addInterceptor(permissionInterceptor)
-                .excludePathPatterns("/open/**", "/internal/**", "/actuator/**", "/login/**", "/myMenu/**", "/error",
-                        "/file/ticketDownload", "/.well-known/**",
-                        "/swagger-ui/**", "/swagger-ui.html", "/v3/api-docs/**");
+                .excludePathPatterns(ApiPathPatterns.NON_BUSINESS);
 
-        // 3. 开放平台拦截器（AppKey+Secret 鉴权）
+        // 3. 租户配额（流量保护，注册在权限拦截器之后；失败返回 429）
+        registry.addInterceptor(tenantQuotaInterceptor)
+                .excludePathPatterns(ApiPathPatterns.NON_BUSINESS);
+
+        // 4. 开放平台拦截器（AppKey+Secret 鉴权）
         registry.addInterceptor(openApiInterceptor)
                 .addPathPatterns("/open/**")
                 .excludePathPatterns("/open/token");
 
-        // 4. 内部服务拦截器（平台内服务令牌：iss/aud/scope/租户 校验）
+        // 5. 内部服务拦截器（平台内服务令牌：iss/aud/scope/租户 校验）
         registry.addInterceptor(internalServiceInterceptor)
                 .addPathPatterns("/internal/**");
     }

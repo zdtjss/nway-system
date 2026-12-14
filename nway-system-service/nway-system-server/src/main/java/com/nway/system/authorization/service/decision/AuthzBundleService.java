@@ -2,7 +2,6 @@ package com.nway.system.authorization.service.decision;
 
 import com.nway.system.authorization.service.grant.AuthzVersionService;
 import com.nway.system.authorization.service.grant.GrantCacheService;
-import com.nway.system.authorization.service.grant.GrantScopeFilter;
 import com.nway.system.authorization.entity.SysGrant;
 import org.springframework.stereotype.Service;
 
@@ -26,18 +25,15 @@ public class AuthzBundleService {
     private final AuthzDecisionService decisionService;
     private final AuthzVersionService versionService;
     private final SubjectContextResolver subjectContextResolver;
-    private final GrantScopeFilter scopeFilter;
 
     public AuthzBundleService(GrantCacheService grantCacheService,
                               AuthzDecisionService decisionService,
                               AuthzVersionService versionService,
-                              SubjectContextResolver subjectContextResolver,
-                              GrantScopeFilter scopeFilter) {
+                              SubjectContextResolver subjectContextResolver) {
         this.grantCacheService = grantCacheService;
         this.decisionService = decisionService;
         this.versionService = versionService;
         this.subjectContextResolver = subjectContextResolver;
-        this.scopeFilter = scopeFilter;
     }
 
     /**
@@ -68,23 +64,18 @@ public class AuthzBundleService {
                     List.of(new AuthzDecisionService.DataPredicate(SysGrant.SCOPE_ALL, List.of())))));
         }
 
-        List<SysGrant> grants = grantCacheService.effectiveGrants(employeeId);
+        // 快照已做租户/资源作用域收敛，只保留与本应用相关的授权
+        GrantCacheService.EffectiveGrants snapshot = grantCacheService.snapshot(subject);
         // 单遍合并：ALLOW 并集 / DENY 并集；最终 allow - deny。
-        // 旧实现先合并再跑一遍 DENY，是为了修补“DENY 先于 ALLOW 出现”的顺序问题；
-        // 分开累计后与顺序无关，少一遍遍历。
         // 时间窗/状态在组包时复核，避免缓存命中期间把已过期授权下发给外部应用
         java.time.LocalDateTime now = java.time.LocalDateTime.now();
         Map<String, Set<String>> allow = new LinkedHashMap<>();
         Map<String, Set<String>> deny = new LinkedHashMap<>();
-        for (SysGrant grant : grants) {
+        for (SysGrant grant : snapshot.grants()) {
             if (!grant.isEffectiveAt(now)) {
                 continue;
             }
-            if (!appCode.equals(grant.getAppCode())) {
-                continue;
-            }
-            // 授权是跨租户加载的，对外下发前必须做租户/资源作用域收敛（与决策内核共用 GrantScopeFilter）
-            if (!scopeFilter.applies(grant, subject)) {
+            if (!appCode.equals(grant.getAppCode()) || grant.getResourceCode() == null) {
                 continue;
             }
             Map<String, Set<String>> target = grant.isAllow() ? allow : deny;
@@ -107,8 +98,8 @@ public class AuthzBundleService {
             List<AuthzDecisionService.DataPredicate> predicates = List.of();
             Map<String, List<AuthzDecisionService.DataPredicate>> actionPredicates = new LinkedHashMap<>();
             for (String action : surviving) {
-                AuthzDecisionService.Decision decision =
-                        decisionService.decideWith(subject, grants, appCode, resource, action);
+                AuthzDecisionService.Decision decision = decisionService.decideWith(
+                        subject, snapshot.candidates(appCode, resource), appCode, resource, action);
                 if (!decision.allow()) {
                     continue;
                 }

@@ -45,7 +45,7 @@
       <div class="prompt-dialog-footer">
         <div class="prompt-dialog-actions">
           <el-button @click="visible = false">取消</el-button>
-          <el-button type="primary" :loading="saving" @click="savePrompt">保存</el-button>
+          <el-button v-if="auth.hasPermission(form.id ? 'ai_chat:edit' : 'ai_chat:create')" type="primary" :loading="saving" @click="savePrompt">保存</el-button>
         </div>
       </div>
     </template>
@@ -58,6 +58,7 @@ import { ElMessage } from 'element-plus'
 import { renderMarkdown } from '@/utils/markdown'
 import { htmlToMarkdown } from '@/utils/promptMarkdown'
 import type { PromptDraft } from './types'
+import auth from '@/js/auth.js'
 
 const props = defineProps({
   prompt: { type: Object as () => PromptDraft | null, default: null },

@@ -1,6 +1,5 @@
 package com.nway.system.authorization.service.resource;
 
-import com.nway.system.identity.web.admin.UserController;
 import com.nway.system.common.security.PublicApi;
 import com.nway.system.authorization.annotation.RequiresPermission;
 import org.junit.jupiter.api.DisplayName;
@@ -22,35 +21,46 @@ import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
 /**
- * 接口资源清单构建：注解声明优先、公共接口识别、未声明标记、路径变量匹配。
+ * 接口资源清单构建：注解声明、公共接口识别、未声明标记、类级默认动作。
  */
 class ResourceManifestProviderTest {
 
     @Test
-    @DisplayName("类级注解：资源取自注解，动作按历史规则推断")
-    void classLevelAnnotation() throws Exception {
+    @DisplayName("类级资源 + 方法级动作：清单取合并结果")
+    void classLevelResourceWithMethodActions() throws Exception {
         ResourceManifest manifest = build(
                 entry("/user/save", "POST", UserController.class, "save"),
                 entry("/user/queryPage", "GET", UserController.class, "queryPage"));
 
-        ResourceManifest.Entry save = manifest.resolve("/user/save").orElseThrow();
+        ResourceManifest.Entry save = find(manifest, "/user/save");
         assertThat(save.source()).isEqualTo(ResourceManifest.Source.ANNOTATION);
         assertThat(save.resourceCode()).isEqualTo("user");
         assertThat(save.actions()).containsExactly("create", "edit");
 
-        ResourceManifest.Entry query = manifest.resolve("/user/queryPage").orElseThrow();
+        ResourceManifest.Entry query = find(manifest, "/user/queryPage");
         assertThat(query.actions()).containsExactly("view");
     }
 
     @Test
-    @DisplayName("方法级注解覆盖类级：显式动作优先")
-    void methodLevelOverridesAction() throws Exception {
+    @DisplayName("方法级注解完全覆盖类级资源")
+    void methodLevelOverridesResource() throws Exception {
         ResourceManifest manifest = build(
                 entry("/user/resetPassword", "POST", UserController.class, "resetPassword"));
 
-        ResourceManifest.Entry entry = manifest.resolve("/user/resetPassword").orElseThrow();
-        assertThat(entry.resourceCode()).isEqualTo("user");
-        assertThat(entry.actions()).containsExactly("reset");
+        ResourceManifest.Entry entry = find(manifest, "/user/resetPassword");
+        assertThat(entry.resourceCode()).isEqualTo("role");
+        assertThat(entry.actions()).containsExactly("assign");
+    }
+
+    @Test
+    @DisplayName("类级默认动作：未单独声明的方法继承")
+    void classLevelDefaultAction() throws Exception {
+        ResourceManifest manifest = build(
+                entry("/audit/list", "GET", AuditController.class, "list"));
+
+        ResourceManifest.Entry entry = find(manifest, "/audit/list");
+        assertThat(entry.resourceCode()).isEqualTo("audit_log");
+        assertThat(entry.actions()).containsExactly("view");
     }
 
     @Test
@@ -59,30 +69,20 @@ class ResourceManifestProviderTest {
         ResourceManifest manifest = build(
                 entry("/login", "POST", PublicController.class, "login"));
 
-        ResourceManifest.Entry entry = manifest.resolve("/login").orElseThrow();
+        ResourceManifest.Entry entry = find(manifest, "/login");
         assertThat(entry.source()).isEqualTo(ResourceManifest.Source.PUBLIC);
         assertThat(entry.covered()).isFalse();
     }
 
     @Test
-    @DisplayName("未声明且无历史映射：标记 UNCOVERED，运行期 fail-closed")
+    @DisplayName("未声明注解：标记 UNCOVERED，启动校验阻断")
     void uncoveredEntry() throws Exception {
         ResourceManifest manifest = build(
                 entry("/unknown/endpoint", "GET", PlainController.class, "plain"));
 
-        ResourceManifest.Entry entry = manifest.resolve("/unknown/endpoint").orElseThrow();
+        ResourceManifest.Entry entry = find(manifest, "/unknown/endpoint");
         assertThat(entry.source()).isEqualTo(ResourceManifest.Source.UNCOVERED);
         assertThat(entry.covered()).isFalse();
-    }
-
-    @Test
-    @DisplayName("路径变量映射：按模板匹配实际请求路径")
-    void pathVariableMatching() throws Exception {
-        ResourceManifest manifest = build(
-                entry("/data/get/{formName}", "GET", PlainController.class, "plain"));
-
-        assertThat(manifest.resolve("/data/get/order")).isPresent();
-        assertThat(manifest.resolve("/data/get/order/extra")).isEmpty();
     }
 
     @Test
@@ -97,6 +97,13 @@ class ResourceManifestProviderTest {
     }
 
     // ====== 辅助 ======
+
+    private static ResourceManifest.Entry find(ResourceManifest manifest, String pattern) {
+        return manifest.entries().stream()
+                .filter(entry -> pattern.equals(entry.pattern()))
+                .findFirst()
+                .orElseThrow();
+    }
 
     private static Map.Entry<RequestMappingInfo, HandlerMethod> entry(String pattern, String httpMethod,
                                                                       Class<?> beanType, String methodName)
@@ -130,7 +137,7 @@ class ResourceManifestProviderTest {
                 return mapping;
             }
         };
-        return new ResourceManifestProvider(provider).get();
+        return new ResourceManifestProvider(provider, new PermissionRequirementResolver()).get();
     }
 
     // ====== 测试用 Controller ======
@@ -138,17 +145,27 @@ class ResourceManifestProviderTest {
     @RequiresPermission(resource = "user")
     @RequestMapping("user")
     static class UserController {
+        @RequiresPermission(action = {"create", "edit"})
         @PostMapping("save")
         public void save() {
         }
 
+        @RequiresPermission(action = "view")
         @GetMapping("queryPage")
         public void queryPage() {
         }
 
-        @RequiresPermission(resource = "user", action = "reset")
+        @RequiresPermission(resource = "role", action = "assign")
         @PostMapping("resetPassword")
         public void resetPassword() {
+        }
+    }
+
+    @RequiresPermission(resource = "audit_log", action = "view")
+    @RequestMapping("audit")
+    static class AuditController {
+        @GetMapping("list")
+        public void list() {
         }
     }
 
