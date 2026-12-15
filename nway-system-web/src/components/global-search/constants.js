@@ -1,12 +1,12 @@
 /**
- * 全局搜索（悬浮图标 + 菜单搜索 + AI 助手）共用的尺寸与存储常量。
+ * 全局搜索（悬浮图标 + 菜单速查 + AI 助手）共用的尺寸与存储常量。
  */
 
 export const ICON_SIZE = 40
 export const GAP = 8
 export const VIEWPORT_MARGIN = 8
 
-// 菜单搜索
+// 菜单速查
 export const MENU_PANEL_WIDTH = 300
 export const MENU_RESULT_WIDTH = 360
 export const MENU_POS_KEY = 'nway_global_search_pos'

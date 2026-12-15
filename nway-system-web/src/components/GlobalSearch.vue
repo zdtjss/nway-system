@@ -3,25 +3,25 @@
         :class="{ 'is-expanded': menuOpen, 'is-ai-open': aiOpen }"
         :style="{ left: pos.left + 'px', top: pos.top + 'px', '--gs-panel-w': placement.panelWidth + 'px' }"
         @mouseenter="onEnter" @mouseleave="onLeave">
-        <!-- 入口图标：拖动改变位置，点击展开菜单搜索 -->
+        <!-- 入口图标：拖动改变位置，点击展开菜单速查 -->
         <div class="gs-icon" :class="{ 'is-active': menuOpen || aiOpen, 'is-dragging': dragging }"
              @pointerdown="onPointerDown" @click="onIconClick" @dragstart.prevent>
             <i class="gs-icon-img icon_search"></i>
         </div>
 
-        <!-- 悬停时在图标一侧上下排列的两个入口：菜单搜索、办公智能体 -->
+        <!-- 悬停时在图标一侧上下排列的两个入口：菜单速查、办公智能体 -->
         <transition name="gs-actions">
             <div v-if="actionsVisible" class="gs-actions" :class="'gs-' + placement.horizontal">
                 <button type="button" class="gs-action gs-action-ai" title="AI 助手" @pointerdown.stop @click.stop="startAiChat">
                     <el-icon><ChatDotRound /></el-icon>
                 </button>
-                <button type="button" class="gs-action" title="菜单搜索" @pointerdown.stop @click.stop="startMenuSearch">
+                <button type="button" class="gs-action" title="菜单速查" @pointerdown.stop @click.stop="startMenuSearch">
                     <el-icon><Menu /></el-icon>
                 </button>
             </div>
         </transition>
 
-        <!-- 菜单搜索：输入框与结果浮层 -->
+        <!-- 菜单速查：输入框与结果浮层 -->
         <MenuSearchPanel ref="menuPanelRef" :expanded="menuOpen" :horizontal="placement.horizontal"
             :vertical="placement.vertical" :result-width="placement.resultWidth"
             @select="openMenu" @close="closeMenu" />
@@ -131,7 +131,7 @@ function onDocumentPointerDown(e) {
 // Esc 兜底关闭：焦点不在输入框/面板内时同样生效
 function onDocumentKeydown(e) {
     if (e.key !== 'Escape' || !mode.value) return
-    // 预览、历史、面板逐层退出由 AI 面板处理；菜单搜索直接收起
+    // 预览、历史、面板逐层退出由 AI 面板处理；菜单速查面板直接收起
     if (mode.value === 'ai') {
         aiPanelRef.value?.handleEscape?.()
         return

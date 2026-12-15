@@ -4,7 +4,7 @@
       <component :is="Component" />
     </transition>
   </router-view>
-  <!-- 全局浮动菜单搜索：任意页面右上角可用，可拖动并记忆位置 -->
+  <!-- 全局浮动菜单速查：任意页面右上角可用，可拖动并记忆位置 -->
   <GlobalSearch />
 </template>
 

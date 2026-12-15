@@ -1,11 +1,11 @@
 <template>
-    <!-- 菜单搜索框：点击菜单入口后由图标侧向推出 -->
+    <!-- 菜单速查输入框：点击菜单入口后由图标侧向推出 -->
     <div class="gs-panel" :class="['gs-' + horizontal, { 'is-expanded': expanded }]">
         <input ref="inputRef" v-model="keyword" class="gs-input" type="text" placeholder="请输入菜单名称" autocomplete="off"
             @input="onInput" @keydown="onKeydown">
     </div>
 
-    <!-- 菜单搜索结果（浮层，靠图标一侧展开） -->
+    <!-- 菜单速查结果（浮层，靠图标一侧展开） -->
     <div v-if="showResult" ref="resultRef" class="gs-result" :class="['gs-' + horizontal, 'gs-' + vertical]"
         :style="{ width: resultWidth + 'px' }">
         <div class="gs-result-header">
@@ -168,7 +168,7 @@ defineExpose({ focus, blur })
 </script>
 
 <style scoped>
-/* ---------- 菜单搜索 ---------- */
+/* ---------- 菜单速查 ---------- */
 .gs-panel {
     position: absolute;
     top: 0;
