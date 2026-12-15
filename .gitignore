@@ -16,3 +16,4 @@ nway-system-web/dist/
 certs/
 nway-system-web/tsconfig.app.tsbuildinfo
 __pycache__/
+.vscode/
