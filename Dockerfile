@@ -21,7 +21,7 @@
 #   docker run -d -p 80:80 -p 443:443 --name nway-system nway-system
 
 # ====== 运行时镜像：Nginx + Spring Boot 后端 ======
-FROM eclipse-temurin:21-jdk-resolute
+FROM eclipse-temurin:25-jdk-resolute
 
 LABEL maintainer="nway-system"
 LABEL description="nway-system: Nginx 托管前端并反向代理 docker 模式后端"
