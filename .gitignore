@@ -17,3 +17,7 @@ certs/
 nway-system-web/tsconfig.app.tsbuildinfo
 __pycache__/
 .vscode/
+
+scripts/mock-business-api/*.db
+scripts/mock-business-api/*.db-wal
+scripts/mock-business-api/*.db-shm
