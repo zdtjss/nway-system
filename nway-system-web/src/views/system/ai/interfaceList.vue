@@ -48,7 +48,7 @@
         <div class="table-wrap">
           <el-table v-loading="loading" :data="interfaces" stripe border height="100%" style="width: 100%">
             <el-table-column prop="name" label="名称" min-width="150" />
-            <el-table-column prop="interfaceCode" label="接口编码" min-width="150" />
+            <el-table-column prop="interfaceCode" label="接口编码" min-width="150" show-overflow-tooltip />
             <el-table-column prop="description" label="描述" min-width="250" show-overflow-tooltip />
             <el-table-column label="应用" width="110">
               <template #default="scope">
