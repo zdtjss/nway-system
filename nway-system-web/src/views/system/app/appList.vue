@@ -7,6 +7,14 @@
             <el-table :data="tableData" stripe style="width: 100%">
                 <el-table-column prop="appName" label="应用名称" width="200" />
                 <el-table-column prop="appCode" label="应用标识" width="180" />
+                <el-table-column prop="renderType" label="渲染类型" width="200">
+                    <template #default="scope">
+                        <el-tag v-if="scope.row.renderType" :type="renderTypeTagMap[scope.row.renderType]" size="small">
+                            {{ renderTypeLabelMap[scope.row.renderType] || scope.row.renderType }}
+                        </el-tag>
+                        <span v-else>-</span>
+                    </template>
+                </el-table-column>
                 <el-table-column prop="host" label="前端地址" />
                 <el-table-column prop="apiBaseUrl" label="后端API地址" />
                 <el-table-column prop="status" label="状态" width="100">
@@ -44,8 +52,22 @@ import { Delete, Edit, Plus } from '@element-plus/icons-vue'
 import { ref, onMounted } from 'vue'
 import { ElMessage } from 'element-plus'
 import { queryAll, deleteById } from '@/api/app'
+import { RENDER_TYPE_OPTIONS } from '@/microfront/capabilities'
 import appEdit from './appEdit.vue'
 import auth from '@/js/auth.js'
+
+const renderTypeLabelMap: Record<string, string> = Object.fromEntries(
+    RENDER_TYPE_OPTIONS.map(item => [item.value, item.label])
+)
+
+const renderTypeTagMap: Record<string, string> = {
+    native: 'info',
+    microApp: '',
+    'microApp-iframe': '',
+    wujie: 'warning',
+    'wujie-iframe': 'warning',
+    iFrame: 'success'
+}
 
 const tableData = ref<any[]>([])
 const editId = ref('')

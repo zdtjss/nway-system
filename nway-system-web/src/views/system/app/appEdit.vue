@@ -14,6 +14,11 @@
         <el-form-item label="前端地址" prop="host">
             <el-input v-model="form.host" placeholder="微前端加载入口，如 https://order.example.com" />
         </el-form-item>
+        <el-form-item label="渲染类型" prop="renderType">
+            <el-select v-model="form.renderType" placeholder="请选择页面渲染类型" style="width: 100%">
+                <el-option v-for="item in RENDER_TYPE_OPTIONS" :key="item.value" :label="item.label" :value="item.value" />
+            </el-select>
+        </el-form-item>
         <el-form-item label="后端API" prop="apiBaseUrl">
             <el-input v-model="form.apiBaseUrl" placeholder="后端 API 基础地址（可选）" />
         </el-form-item>
@@ -38,6 +43,7 @@ import { ref, onMounted } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
 import type { FormInstance, FormRules } from 'element-plus'
 import { save, type App } from '@/api/app'
+import { RENDER_TYPE_OPTIONS } from '@/microfront/capabilities'
 import { queryAll as queryTenantAll, type TenantDto } from '@/api/tenant'
 import auth from '@/js/auth.js'
 import http from '@/js/httpProxy.js'
@@ -56,6 +62,7 @@ const form = ref<App>({
     appName: '',
     host: '',
     apiBaseUrl: '',
+    renderType: 'wujie',
     status: 'using',
     sort: 0,
     tenantCode: ''
@@ -63,7 +70,8 @@ const form = ref<App>({
 
 const rules: FormRules = {
     appCode: [{ required: true, message: '应用标识不能为空', trigger: 'blur' }],
-    appName: [{ required: true, message: '应用名称不能为空', trigger: 'blur' }]
+    appName: [{ required: true, message: '应用名称不能为空', trigger: 'blur' }],
+    renderType: [{ required: true, message: '渲染类型不能为空', trigger: 'change' }]
 }
 
 onMounted(async () => {
@@ -110,6 +118,7 @@ async function handleSave() {
         appName: form.value.appName,
         host: form.value.host,
         apiBaseUrl: form.value.apiBaseUrl,
+        renderType: form.value.renderType,
         status: form.value.status,
         sort: form.value.sort,
         tenantCode: form.value.tenantCode

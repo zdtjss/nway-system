@@ -24,7 +24,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 应用保存的租户护栏（审计 P0-3）：公共共享应用租户不可变更；私有应用改租户仅同步平台菜单。
+ * 应用保存的租户护栏（审计 P0-3）：公共共享应用租户不可变更；私有应用改租户级联同步菜单。
  */
 @DisplayName("AppController：应用租户护栏")
 class AppControllerTenantGuardTest {
@@ -66,6 +66,7 @@ class AppControllerTenantGuardTest {
         app.setId(id);
         app.setAppCode(appCode);
         app.setAppName(appCode);
+        app.setRenderType("microApp");
         app.setTenantCode(tenantCode);
         return app;
     }
@@ -82,7 +83,7 @@ class AppControllerTenantGuardTest {
     }
 
     @Test
-    @DisplayName("私有应用：改租户放行，并级联同步平台菜单")
+    @DisplayName("私有应用：改租户放行，并级联同步菜单")
     void privateAppTenantChangeCascades() {
         when(appDao.getById("a2")).thenReturn(app("a2", "sys_oa", "OA"));
 

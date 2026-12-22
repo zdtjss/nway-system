@@ -40,8 +40,8 @@ CREATE TABLE IF NOT EXISTS sys_config_bootstrap (
 ) COMMENT='配置中心引导配置';
 
 -- 平台配置 → 配置中心（可重复执行）
-INSERT IGNORE INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, source, tenant_code, creator_id, creator_name, create_time, is_deleted)
-VALUES ('m_sys_config_center', 'm_sys_grp_config', '配置中心', '/views/system/configCenter/configCenter', 'operation', 'nway-system', 'config_center', 'PAGE', NULL, 7, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0);
+INSERT IGNORE INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, tenant_code, creator_id, creator_name, create_time, is_deleted)
+VALUES ('m_sys_config_center', 'm_sys_grp_config', '配置中心', '/views/system/configCenter/configCenter', 'operation', 'nway-system', 'config_center', 'PAGE', NULL, 7, 1, 'default', '001', '系统', NOW(), 0);
 
 -- 权限资源种子：生产关闭 nway.authz.catalog-sync 时仍可启动（否则启动校验会报资源缺失）
 INSERT IGNORE INTO sys_resource (id, app_code, resource_code, resource_type, name, description, parent_id,

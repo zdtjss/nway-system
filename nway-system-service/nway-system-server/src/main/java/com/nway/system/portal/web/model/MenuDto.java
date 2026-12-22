@@ -14,8 +14,6 @@ public class MenuDto {
     private String parentName;
     /** 页面路由路径 */
     private String url;
-    /** 页面渲染类型 */
-    private String renderType;
     /** 图标 */
     private String icon;
     /** 所属应用标识 */
@@ -33,8 +31,6 @@ public class MenuDto {
     private Integer sequence;
     /** 是否启用 */
     private Boolean isEnabled;
-    /** 来源：PLATFORM/APP */
-    private String source;
     /** 租户编码 */
     private String tenantCode;
     /** 租户名称（展示用） */

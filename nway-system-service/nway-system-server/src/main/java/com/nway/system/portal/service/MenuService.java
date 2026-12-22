@@ -89,18 +89,8 @@ public class MenuService {
         }
 
         if (StringUtils.isBlank(menu.getId())) {
-            if (menu.getSource() == null) {
-                menu.setSource(Menu.SOURCE_PLATFORM);
-            }
             menuDao.insert(menu);
         } else {
-            // 编辑：source 为系统维护字段（PLATFORM/APP），以库中原值为准。
-            // 若被改写为 PLATFORM，子应用自注册（deleteByAppAndSource 按 source 删除）
-            // 将查不到原记录，导致重复插入菜单
-            Menu existing = menuDao.getById(menu.getId());
-            if (existing != null) {
-                menu.setSource(existing.getSource());
-            }
             menuDao.update(menu);
         }
     }
@@ -362,14 +352,14 @@ public class MenuService {
         List<Menu> roots = byParent.getOrDefault("", List.of());
         List<MenuTreeVo> tree = new ArrayList<>();
         for (Menu root : roots.stream().sorted(Comparator.comparing(m -> m.getSequence() != null ? m.getSequence() : 0)).toList()) {
-            MenuTreeVo node = toTreeVo(root);
-            fillChildren(node, byParent);
+            MenuTreeVo node = toTreeVo(root, app);
+            fillChildren(node, byParent, app);
             tree.add(node);
         }
         return tree;
     }
 
-    private void fillChildren(MenuTreeVo node, Map<String, List<Menu>> byParent) {
+    private void fillChildren(MenuTreeVo node, Map<String, List<Menu>> byParent, App app) {
         List<Menu> children = byParent.getOrDefault(node.getId(), List.of());
         if (children.isEmpty()) {
             return;
@@ -377,7 +367,7 @@ public class MenuService {
         List<MenuTreeVo> childVos = children.stream()
                 .sorted(Comparator.comparing(m -> m.getSequence() != null ? m.getSequence() : 0))
                 .map(m -> {
-                    MenuTreeVo vo = toTreeVo(m);
+                    MenuTreeVo vo = toTreeVo(m, app);
                     // BTN 继承父 PAGE 的 resourceCode（供前端 v-permission 使用）
                     if ("BTN".equals(m.getType()) && StringUtils.isBlank(vo.getResourceCode())
                             && StringUtils.isNotBlank(node.getResourceCode())) {
@@ -386,18 +376,19 @@ public class MenuService {
                     return vo;
                 })
                 .collect(Collectors.toList());
-        childVos.forEach(child -> fillChildren(child, byParent));
+        childVos.forEach(child -> fillChildren(child, byParent, app));
         node.setChildren(childVos);
     }
 
-    private MenuTreeVo toTreeVo(Menu menu) {
+    private MenuTreeVo toTreeVo(Menu menu, App app) {
         MenuTreeVo vo = new MenuTreeVo();
         vo.setId(menu.getId());
         vo.setName(menu.getName());
         vo.setUrl(menu.getUrl());
         vo.setIcon(menu.getIcon());
         vo.setType(menu.getType());
-        vo.setRenderType(menu.getRenderType());
+        // 渲染类型由所属应用统一配置，菜单节点仅透传供前端使用
+        vo.setRenderType(app != null ? app.getRenderType() : null);
         vo.setResourceCode(menu.getResourceCode());
         vo.setAction(menu.getAction());
         vo.setTenantCode(menu.getTenantCode());

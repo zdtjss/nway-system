@@ -13,10 +13,8 @@ export interface Menu {
   resourceCode?: string
   type: string
   action?: string
-  renderType?: string
   sequence?: number
   isEnabled?: boolean
-  source?: string
   tenantCode?: string
   children?: Menu[]
 }

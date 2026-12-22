@@ -184,29 +184,23 @@ public class MenuDao {
     }
 
     /**
-     * 按来源和应用删除菜单（子应用注册菜单的全量替换）
+     * 按应用删除菜单（子应用注册菜单的全量替换）
      */
-    public void deleteByAppAndSource(String appCode, String source) {
+    public void deleteByApp(String appCode) {
         sqlExecutor.delete(SQL.delete(Menu.class)
-                .eq(Menu::getAppCode, appCode)
-                .eq(Menu::getSource, source));
+                .eq(Menu::getAppCode, appCode));
     }
 
     /**
-     * 应用租户变更时级联同步其下<b>平台菜单</b>的租户。
+     * 应用租户变更时级联同步其下菜单的租户。
      * <p>
-     * 严格限定 {@code source='PLATFORM'}：低代码同步来的页面菜单记的是「页面租户」（消费方租户），
-     * 其表单数据也在该租户的库表中，不能随应用租户一起搬走，否则页面与数据会分属两个租户。
-     * <p>
-     * Builder API 会自动追加 is_deleted=0（BaseEntity 的 LogicFieldStrategy），已逻辑删除的菜单不迁移；
-     * 其复活路径（低代码 upsert / 子应用自注册）都会按应用当前租户写入新行，无需额外处理。
+     * Builder API 会自动追加 is_deleted=0（BaseEntity 的 LogicFieldStrategy），已逻辑删除的菜单不迁移。
      *
      * @return 受影响行数
      */
     public int updateTenantByApp(String appCode, String tenantCode) {
         return sqlExecutor.update(SQL.update(Menu.class)
                 .set(Menu::getTenantCode, tenantCode)
-                .eq(Menu::getAppCode, appCode)
-                .eq(Menu::getSource, Menu.SOURCE_PLATFORM));
+                .eq(Menu::getAppCode, appCode));
     }
 }

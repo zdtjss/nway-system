@@ -38,21 +38,6 @@
                 <el-table-column prop="resourceCode" label="资源标识" width="160" />
                 <el-table-column prop="action" label="操作标识" width="120" />
                 <el-table-column prop="url" label="路由路径" />
-                <el-table-column prop="renderType" label="渲染类型" width="160">
-                    <template #default="scope">
-                        <el-tag v-if="scope.row.renderType" :type="renderTypeTagMap[scope.row.renderType]" size="small">
-                            {{ renderTypeLabelMap[scope.row.renderType] || scope.row.renderType }}
-                        </el-tag>
-                        <span v-else>-</span>
-                    </template>
-                </el-table-column>
-                <el-table-column prop="source" label="来源" width="90">
-                    <template #default="scope">
-                        <el-tag :type="scope.row.source === 'APP' ? 'warning' : ''" size="small">
-                            {{ scope.row.source }}
-                        </el-tag>
-                    </template>
-                </el-table-column>
                 <el-table-column prop="sequence" label="排序" width="70" />
                 <el-table-column label="操作" width="150">
                     <template #default="scope">
@@ -100,25 +85,6 @@ const typeTagMap: Record<string, string> = {
     DIR: 'info',
     PAGE: '',
     BTN: 'warning'
-}
-
-/** 渲染类型展示文案（与编辑表单选项一致） */
-const renderTypeLabelMap: Record<string, string> = {
-    native: '本地页面',
-    microApp: 'microApp',
-    'microApp-iframe': 'microApp-iframe',
-    wujie: '无界',
-    'wujie-iframe': '无界-iframe',
-    iFrame: 'iFrame'
-}
-
-const renderTypeTagMap: Record<string, string> = {
-    native: 'info',
-    microApp: '',
-    'microApp-iframe': '',
-    wujie: 'warning',
-    'wujie-iframe': 'warning',
-    iFrame: 'success'
 }
 
 onMounted(async () => {

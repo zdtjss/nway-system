@@ -11,6 +11,7 @@
         <WujieVue v-if="renderTypePrefix === 'wujie'" :name="currentApp.name" :url="currentApp.host"
             :degrade="currentApp.renderType.indexOf('-iframe') > 0" alive :sync="true"
             :props="wujieProps"
+            :plugins="wujiePlugins"
             :loadError="onWujieLoadError"
             :afterMount="onWujieReady"
             :activated="onWujieActivated"></WujieVue>
@@ -98,6 +99,14 @@ const wujieProps = computed(() => ({
     ...buildAuthData(currentApp.value),
     appName: currentApp.value?.name || ""
 }))
+
+// wujie 首帧基础样式：子应用自身 CSS 加载前，shadow 内 <body> 带浏览器默认 8px 外边距，
+// 承载容器定高 100% 时会让宿主内容区短暂出现滚动条（打开应用页面时一闪而过）。
+const wujiePlugins = [
+    {
+        cssBeforeLoaders: [{ content: 'html, body { margin: 0; }' }]
+    }
+]
 
 // 加载守卫：多渲染器门户的主要排障手段——超时未就绪时给出可操作提示，而不是只留一句"请稍后重试"。
 // 就绪时机：micro-app 的 mounted/aftershow（首载与保活重显）、wujie 的 afterMount/activated。

@@ -13,8 +13,6 @@ public class MenuVo {
     private String parentName;
     /** 页面路由路径 */
     private String url;
-    /** 页面渲染类型 */
-    private String renderType;
     /** 图标 */
     private String icon;
     /** 所属应用标识 */
@@ -29,6 +27,4 @@ public class MenuVo {
     private Integer sequence;
     /** 是否启用 */
     private Boolean isEnabled;
-    /** 来源 */
-    private String source;
 }

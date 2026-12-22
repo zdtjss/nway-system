@@ -15,7 +15,7 @@ public class FavMenuViewVo {
      */
     private String url;
     /**
-     * 页面渲染类型
+     * 页面渲染类型（继承所属应用）
      */
     private String renderType;
     /**

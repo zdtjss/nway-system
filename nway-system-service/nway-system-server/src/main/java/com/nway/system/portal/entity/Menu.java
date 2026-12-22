@@ -18,12 +18,6 @@ import lombok.Data;
 @Table("sys_menu")
 public class Menu extends BaseEntity {
 
-    /** 来源：平台管理员配置 */
-    public static final String SOURCE_PLATFORM = "PLATFORM";
-
-    /** 来源：子应用自注册 */
-    public static final String SOURCE_APP = "APP";
-
     /** 菜单名称 */
     private String name;
 
@@ -32,9 +26,6 @@ public class Menu extends BaseEntity {
 
     /** 页面路由路径（相对于 App.host） */
     private String url;
-
-    /** 渲染类型：microApp/wujie/iFrame */
-    private String renderType;
 
     /** 图标 */
     private String icon;
@@ -59,9 +50,6 @@ public class Menu extends BaseEntity {
 
     /** 是否启用 */
     private Boolean isEnabled;
-
-    /** 来源：PLATFORM(平台管理员配置)/APP(子应用自注册) */
-    private String source;
 
     /** 是否在导航中显示（false=隐藏页面：可路由可授权但不进菜单） */
     private Boolean visible;

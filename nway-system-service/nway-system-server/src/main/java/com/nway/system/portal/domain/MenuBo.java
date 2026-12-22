@@ -13,7 +13,6 @@ public class MenuBo {
     private String resourceCode;
     private String action;
     private String type;
-    private String renderType;
     private Integer sequence;
     private Boolean isEnabled;
 }

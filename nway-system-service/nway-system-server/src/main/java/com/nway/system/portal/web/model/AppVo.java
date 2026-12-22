@@ -25,6 +25,9 @@ public class AppVo {
     /** 后端 API 基础地址 */
     private String apiBaseUrl;
 
+    /** 页面渲染类型：native/microApp/microApp-iframe/wujie/wujie-iframe/iFrame */
+    private String renderType;
+
     /** 状态：using/disabled */
     private String status;
 

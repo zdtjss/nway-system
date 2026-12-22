@@ -9,6 +9,8 @@ export interface App {
   appName: string
   host?: string
   apiBaseUrl?: string
+  /** 页面渲染类型：native/microApp/microApp-iframe/wujie/wujie-iframe/iFrame */
+  renderType?: string
   status?: string
   sort?: number
   tenantCode?: string

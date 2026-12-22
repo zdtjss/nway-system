@@ -11,9 +11,9 @@
 -- ========================================
 
 -- 应用：模拟业务系统
-INSERT INTO sys_app (id, app_code, app_name, host, api_base_url, status, sort, tenant_code, creator_id, creator_name, create_time, is_deleted)
-VALUES ('app_mock_business', 'mock-business', '模拟业务系统', '', 'http://192.168.56.1:8085', 'using', 1, 'default', '001', '系统', NOW(), 0)
-ON DUPLICATE KEY UPDATE app_name = VALUES(app_name), api_base_url = VALUES(api_base_url), status = 'using', is_deleted = 0;
+INSERT INTO sys_app (id, app_code, app_name, host, api_base_url, render_type, status, sort, tenant_code, creator_id, creator_name, create_time, is_deleted)
+VALUES ('app_mock_business', 'mock-business', '模拟业务系统', '', 'http://192.168.56.1:8085', 'native', 'using', 1, 'default', '001', '系统', NOW(), 0)
+ON DUPLICATE KEY UPDATE app_name = VALUES(app_name), api_base_url = VALUES(api_base_url), render_type = VALUES(render_type), status = 'using', is_deleted = 0;
 
 -- 应用字典：AI 接口目标应用基础路径
 INSERT INTO sys_dict_item (id, dict_type_id, item_value, sort, status, tenant_code, creator_id, creator_name, create_time, is_deleted)

@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.*;
 
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 
 /**
  * 应用管理 Controller
@@ -29,6 +30,9 @@ import java.util.Map;
 @RestController
 @RequestMapping("app")
 public class AppController {
+
+    private static final Set<String> RENDER_TYPES = Set.of(
+            "native", "microApp", "microApp-iframe", "wujie", "wujie-iframe", "iFrame");
 
     @Autowired
     private AppDao appDao;
@@ -88,6 +92,12 @@ public class AppController {
         if (StringUtils.isBlank(app.getAppName())) {
             throw new NwaySystemException("应用名称不能为空");
         }
+        if (StringUtils.isBlank(app.getRenderType())) {
+            throw new NwaySystemException("渲染类型不能为空");
+        }
+        if (!RENDER_TYPES.contains(app.getRenderType())) {
+            throw new NwaySystemException("不支持的渲染类型：" + app.getRenderType());
+        }
         // 非超管强制归属本租户，防止绕过前端指定其他租户（超管可指定任意租户）
         if (!TenantUtil.isSuperAdmin()) {
             app.setTenantCode(TenantUtil.currentTenantCode());
@@ -114,9 +124,8 @@ public class AppController {
                     // 公共共享应用承载各租户的页面菜单，改其归属租户会整体破坏共享语义
                     throw new NwaySystemException("公共共享应用的归属租户不可变更：" + app.getAppCode());
                 }
-                // 只同步平台菜单的租户；低代码页面菜单记的是「页面租户」，其数据属各租户，须保持原样
                 int affected = menuDao.updateTenantByApp(app.getAppCode(), app.getTenantCode());
-                log.warn("应用 {} 租户 {} -> {}，已同步平台菜单 {} 条（低代码页面菜单按页面租户保留）",
+                log.warn("应用 {} 租户 {} -> {}，已同步菜单 {} 条",
                         app.getAppCode(), existing.getTenantCode(), app.getTenantCode(), affected);
             }
             appDao.updateById(app);

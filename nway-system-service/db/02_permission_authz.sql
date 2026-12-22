@@ -59,7 +59,6 @@ CREATE TABLE sys_menu (
     parent_id VARCHAR(20) DEFAULT '' COMMENT '上级菜单id',
     name VARCHAR(50) NOT NULL COMMENT '菜单名称',
     url VARCHAR(256) COMMENT '页面路由路径（相对于 app.host）',
-    render_type VARCHAR(50) COMMENT '渲染类型：native/microApp/microApp-iframe/wujie/wujie-iframe/iFrame',
     icon VARCHAR(256) COMMENT '图标',
     app_code VARCHAR(50) NOT NULL COMMENT '所属应用',
     resource_code VARCHAR(50) COMMENT '资源标识（PAGE类型必填）',
@@ -68,7 +67,6 @@ CREATE TABLE sys_menu (
     action VARCHAR(50) COMMENT '操作标识（BTN类型必填）',
     sequence TINYINT UNSIGNED DEFAULT 0 COMMENT '排序',
     is_enabled BIT DEFAULT b'1' COMMENT '是否启用',
-    source VARCHAR(10) DEFAULT 'PLATFORM' COMMENT '来源：PLATFORM/APP',
     visible BIT DEFAULT b'1' COMMENT '是否在导航中显示（0=隐藏页面：可路由可授权但不进菜单）',
     tenant_code VARCHAR(20) COMMENT '菜单归属租户（资源归属租户）：平台内置资源归 default、共享应用资源归 public，对所有租户只读可见',
     creator_id VARCHAR(10),
@@ -257,46 +255,46 @@ insert into sys_role (id,role_name,role_code,app_code,description,tenant_code,cr
 values ('r_base','公共功能','base','*','','public','admin',NULL,'admin',NULL,'2026-11-19 10:18:31','2026-11-19 10:18:31',b'0');
 
 -- 平台导航 —— 目录分组
-INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, source, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
-('m_sys_grp_org',     '', '组织架构', '', 'team',               'nway-system', NULL,  'DIR', NULL, 1, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_grp_perm',    '', '权限管理', '', 'safety-certificate', 'nway-system', NULL,  'DIR', NULL, 2, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_grp_config',  '', '平台配置', '', 'setting',            'nway-system', NULL,  'DIR', NULL, 3, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_open',        '', '开放平台', '', 'connection',         'nway-system', NULL,  'DIR', NULL, 4, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_grp_monitor', '', '系统监控', '', 'monitor',            'nway-system', NULL,  'DIR', NULL, 5, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0);
+INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
+('m_sys_grp_org',     '', '组织架构', '', 'team',               'nway-system', NULL,  'DIR', NULL, 1, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_grp_perm',    '', '权限管理', '', 'safety-certificate', 'nway-system', NULL,  'DIR', NULL, 2, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_grp_config',  '', '平台配置', '', 'setting',            'nway-system', NULL,  'DIR', NULL, 3, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_open',        '', '开放平台', '', 'connection',         'nway-system', NULL,  'DIR', NULL, 4, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_grp_monitor', '', '系统监控', '', 'monitor',            'nway-system', NULL,  'DIR', NULL, 5, 1, 'default', '001', '系统', NOW(), 0);
 
 -- 平台导航 —— 组织架构
-INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, source, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
-('m_sys_user',     'm_sys_grp_org', '用户管理',   '/views/system/user/userList',         'user',     'nway-system', 'user',     'PAGE', NULL, 1, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_dept',     'm_sys_grp_org', '部门管理',   '/views/system/dept/deptList',         'apartment','nway-system', 'dept',     'PAGE', NULL, 2, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_position', 'm_sys_grp_org', '岗位管理',   '/views/system/position/positionList', 'id-card',  'nway-system', 'position', 'PAGE', NULL, 3, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0);
+INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
+('m_sys_user',     'm_sys_grp_org', '用户管理',   '/views/system/user/userList',         'user',     'nway-system', 'user',     'PAGE', NULL, 1, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_dept',     'm_sys_grp_org', '部门管理',   '/views/system/dept/deptList',         'apartment','nway-system', 'dept',     'PAGE', NULL, 2, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_position', 'm_sys_grp_org', '岗位管理',   '/views/system/position/positionList', 'id-card',  'nway-system', 'position', 'PAGE', NULL, 3, 1, 'default', '001', '系统', NOW(), 0);
 
 -- 平台导航 —— 权限管理
-INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, source, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
-('m_sys_role',  'm_sys_grp_perm', '角色管理',   '/views/system/role/roleList',           'user-group', 'nway-system', 'role',   'PAGE', NULL, 1, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_menu',  'm_sys_grp_perm', '菜单管理',   '/views/system/menu/menuList',           'menu',       'nway-system', 'menu',   'PAGE', NULL, 2, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_admin', 'm_sys_grp_perm', '管理员管理', '/views/system/admin/adminList',         'key',        'nway-system', 'admin',  'PAGE', NULL, 3, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_authz', 'm_sys_grp_perm', '授权工作台', '/views/system/authz/authzWorkbench',    'lock',       'nway-system', 'role',   'PAGE', NULL, 4, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0);
+INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
+('m_sys_role',  'm_sys_grp_perm', '角色管理',   '/views/system/role/roleList',           'user-group', 'nway-system', 'role',   'PAGE', NULL, 1, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_menu',  'm_sys_grp_perm', '菜单管理',   '/views/system/menu/menuList',           'menu',       'nway-system', 'menu',   'PAGE', NULL, 2, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_admin', 'm_sys_grp_perm', '管理员管理', '/views/system/admin/adminList',         'key',        'nway-system', 'admin',  'PAGE', NULL, 3, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_authz', 'm_sys_grp_perm', '授权工作台', '/views/system/authz/authzWorkbench',    'lock',       'nway-system', 'role',   'PAGE', NULL, 4, 1, 'default', '001', '系统', NOW(), 0);
 
 -- 平台导航 —— 平台配置
-INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, source, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
-('m_sys_tenant',     'm_sys_grp_config', '租户管理',   '/views/system/tenant/tenantList',          'home-filled', 'nway-system', 'tenant',     'PAGE', NULL, 1, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_app',        'm_sys_grp_config', '应用管理',   '/views/system/app/appList',                'grid',        'nway-system', 'app',        'PAGE', NULL, 2, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_dict',       'm_sys_grp_config', '字典管理',   '/views/system/dict/dictTypeList',          'collection',  'nway-system', 'dict',       'PAGE', NULL, 3, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_msg',        'm_sys_grp_config', '消息管理',   '/views/system/message/messageList',        'message',     'nway-system', 'message',    'PAGE', NULL, 4, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_sys_config', 'm_sys_grp_config', '系统配置',   '/views/system/sysConfig/sysConfigList',    'setting',     'nway-system', 'sys_config', 'PAGE', NULL, 5, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_file',       'm_sys_grp_config', '文件管理',   '/views/system/file/fileList',              'folder',      'nway-system', 'file',       'PAGE', NULL, 6, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0);
+INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
+('m_sys_tenant',     'm_sys_grp_config', '租户管理',   '/views/system/tenant/tenantList',          'home-filled', 'nway-system', 'tenant',     'PAGE', NULL, 1, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_app',        'm_sys_grp_config', '应用管理',   '/views/system/app/appList',                'grid',        'nway-system', 'app',        'PAGE', NULL, 2, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_dict',       'm_sys_grp_config', '字典管理',   '/views/system/dict/dictTypeList',          'collection',  'nway-system', 'dict',       'PAGE', NULL, 3, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_msg',        'm_sys_grp_config', '消息管理',   '/views/system/message/messageList',        'message',     'nway-system', 'message',    'PAGE', NULL, 4, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_sys_config', 'm_sys_grp_config', '系统配置',   '/views/system/sysConfig/sysConfigList',    'setting',     'nway-system', 'sys_config', 'PAGE', NULL, 5, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_file',       'm_sys_grp_config', '文件管理',   '/views/system/file/fileList',              'folder',      'nway-system', 'file',       'PAGE', NULL, 6, 1, 'default', '001', '系统', NOW(), 0);
 
 -- 平台导航 —— 系统监控
-INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, source, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
-('m_sys_online_user', 'm_sys_grp_monitor', '在线用户', '/views/system/onlineUser/onlineUserList', 'monitor',  'nway-system', 'online_user', 'PAGE', NULL, 1, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_audit',       'm_sys_grp_monitor', '审计日志', '/views/system/auditLog/auditLogList',    'document', 'nway-system', 'audit_log',   'PAGE', NULL, 2, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0);
+INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
+('m_sys_online_user', 'm_sys_grp_monitor', '在线用户', '/views/system/onlineUser/onlineUserList', 'monitor',  'nway-system', 'online_user', 'PAGE', NULL, 1, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_audit',       'm_sys_grp_monitor', '审计日志', '/views/system/auditLog/auditLogList',    'document', 'nway-system', 'audit_log',   'PAGE', NULL, 2, 1, 'default', '001', '系统', NOW(), 0);
 
 -- 平台导航 —— 开放平台
-INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, source, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
-('m_sys_open_app',     'm_sys_open', '应用接入管理', '/views/system/openplatform/appList',     'grid',       'nway-system', 'open_app',     'PAGE', NULL, 1, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_open_log',     'm_sys_open', '调用日志',     '/views/system/openplatform/apiLogList',  'document',   'nway-system', 'open_api_log', 'PAGE', NULL, 2, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_open_webhook', 'm_sys_open', 'Webhook订阅',  '/views/system/openplatform/webhookList', 'connection', 'nway-system', 'open_webhook', 'PAGE', NULL, 3, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0),
-('m_sys_open_stats',   'm_sys_open', '调用统计',     '/views/system/openplatform/apiStats',    'data-line',  'nway-system', 'open_api_log', 'PAGE', NULL, 4, 1, 'PLATFORM', 'default', '001', '系统', NOW(), 0);
+INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, tenant_code, creator_id, creator_name, create_time, is_deleted) VALUES
+('m_sys_open_app',     'm_sys_open', '应用接入管理', '/views/system/openplatform/appList',     'grid',       'nway-system', 'open_app',     'PAGE', NULL, 1, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_open_log',     'm_sys_open', '调用日志',     '/views/system/openplatform/apiLogList',  'document',   'nway-system', 'open_api_log', 'PAGE', NULL, 2, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_open_webhook', 'm_sys_open', 'Webhook订阅',  '/views/system/openplatform/webhookList', 'connection', 'nway-system', 'open_webhook', 'PAGE', NULL, 3, 1, 'default', '001', '系统', NOW(), 0),
+('m_sys_open_stats',   'm_sys_open', '调用统计',     '/views/system/openplatform/apiStats',    'data-line',  'nway-system', 'open_api_log', 'PAGE', NULL, 4, 1, 'default', '001', '系统', NOW(), 0);
 
 -- 管理员角色的授权（基线应用 nway-system 的全部资源全部操作 + ALL 数据范围）
 --   注：运行时物理存储为 sys_grant（sys_permission_policy 已废弃，不再建表）；

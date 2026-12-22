@@ -98,6 +98,23 @@ body {
 }
 
 /*
+ * 子应用承载容器铺满内容区：
+ * wujie / micro-app 注入的子应用页面以 height: 100% 布局，宿主容器若不定高，
+ * 百分比高度会退化为内容高度，导致页面底部按钮随内容上移。
+ */
+#currentMainApp {
+    height: 100%;
+}
+
+#currentMainApp > div,
+#currentMainApp micro-app,
+#currentMainApp wujie-app {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/*
  * 打印：子应用（micro-app / wujie）的 window.print 在 current.vue 中被重定向到宿主窗口，
  * 这里隐藏平台框架（工具栏、页签、浮动搜索），并解除滚动容器的高度/裁剪限制——
  * 否则浏览器只会打印内容区的可视部分，长表单被截断。

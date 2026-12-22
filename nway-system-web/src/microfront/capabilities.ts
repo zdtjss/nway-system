@@ -14,6 +14,16 @@
  */
 export type RenderType = 'native' | 'microApp' | 'microApp-iframe' | 'wujie' | 'wujie-iframe' | 'iFrame'
 
+/** 应用页面渲染类型选项（与后端 AppController 校验值域一致） */
+export const RENDER_TYPE_OPTIONS: Array<{ value: RenderType; label: string }> = [
+    { value: 'native', label: '本地页面' },
+    { value: 'microApp', label: 'microApp（WebComponent）' },
+    { value: 'microApp-iframe', label: 'microApp（iframe沙箱）' },
+    { value: 'wujie', label: '无界（标准）' },
+    { value: 'wujie-iframe', label: '无界（降级iframe）' },
+    { value: 'iFrame', label: 'iFrame' }
+]
+
 export interface RendererCapability {
     /** inject=注入宿主 DOM；isolated=独立浏览上下文 */
     mode: 'inject' | 'isolated'

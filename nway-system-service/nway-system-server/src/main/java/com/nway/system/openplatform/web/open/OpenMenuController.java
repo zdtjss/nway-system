@@ -32,9 +32,8 @@ public class OpenMenuController {
     private AppDao appDao;
 
     /**
-     * 子应用注册菜单（全量替换 source=APP 的菜单）。
+     * 子应用注册菜单（全量替换该应用的菜单）。
      * <p>
-     * 注册的菜单来源标记为 APP，不影响平台管理员手动配置的 PLATFORM 菜单。
      * 只允许注册 Token 对应应用的菜单。
      *
      * @param menus 菜单列表
@@ -48,14 +47,13 @@ public class OpenMenuController {
             throw new NwaySystemException("应用不存在：" + appCode);
         }
 
-        // 清除该应用下 source=APP 的旧菜单
-        menuDao.deleteByAppAndSource(appCode, "APP");
+        // 清除该应用下的旧菜单
+        menuDao.deleteByApp(appCode);
 
         // 写入新菜单
         if (menus != null && !menus.isEmpty()) {
             for (Menu menu : menus) {
                 menu.setAppCode(appCode);
-                menu.setSource("APP");
                 menu.setTenantCode(app.getTenantCode());
                 if (menu.getIsEnabled() == null) {
                     menu.setIsEnabled(true);

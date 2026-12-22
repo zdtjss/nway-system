@@ -87,8 +87,16 @@ public class MenuFavoriteService {
         List<String> favPageIds = favoriteMenus.stream().filter(favoriteMenu -> !"index".equals(favoriteMenu.getFavType())).map(FavoriteMenu::getMenuId).toList();
 
         List<Menu> menuList = menuDao.getByIds(menuIds);
-        fillAppHost(menuList);
+        Map<String, App> appMap = fillAppHost(menuList);
         List<FavMenuViewVo> menuViewVos = ConverterUtil.convert(menuList, FavMenuViewVo.class);
+        Map<String, Menu> menuById = menuList.stream()
+                .filter(menu -> menu.getId() != null)
+                .collect(Collectors.toMap(Menu::getId, menu -> menu, (a, b) -> a));
+        for (FavMenuViewVo vo : menuViewVos) {
+            Menu menu = menuById.get(vo.getId());
+            App app = menu != null ? appMap.get(menu.getAppCode()) : null;
+            vo.setRenderType(app != null ? app.getRenderType() : null);
+        }
 
         if (indexPageId.isPresent()) {
             indexPageMenuVo.setIndex(menuViewVos.stream().filter(menuVo -> indexPageId.get().equals(menuVo.getId())).findFirst().orElse(null));
@@ -106,13 +114,13 @@ public class MenuFavoriteService {
      * 收藏与首页走的是本方法而非菜单树 {@code MenuService.buildTree}，此前未做拼接，
      * 导致收藏/设为首页的外部菜单（子应用菜单、低代码同步菜单）点击无反应。
      */
-    private void fillAppHost(List<Menu> menus) {
+    private Map<String, App> fillAppHost(List<Menu> menus) {
         Set<String> appCodes = menus.stream()
                 .map(Menu::getAppCode)
                 .filter(StringUtils::isNotBlank)
                 .collect(Collectors.toSet());
         if (appCodes.isEmpty()) {
-            return;
+            return Map.of();
         }
         Map<String, App> appMap = appDao.queryByCodes(appCodes);
         for (Menu menu : menus) {
@@ -127,5 +135,6 @@ public class MenuFavoriteService {
             }
             menu.setUrl(host.endsWith("/") || url.startsWith("/") ? host + url : host + "/" + url);
         }
+        return appMap;
     }
 }

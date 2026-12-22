@@ -24,7 +24,7 @@ public class MenuTreeVo {
     /** 菜单类型：MODULE/DIR/PAGE/BTN */
     private String type;
 
-    /** 页面渲染类型 */
+    /** 页面渲染类型（继承所属应用） */
     private String renderType;
 
     /** 资源标识（PAGE 类型） */

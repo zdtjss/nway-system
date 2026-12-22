@@ -46,6 +46,7 @@ CREATE TABLE sys_app (
     app_name VARCHAR(100) NOT NULL COMMENT '应用名称',
     host VARCHAR(512) COMMENT '前端部署地址（微前端加载入口）',
     api_base_url VARCHAR(512) COMMENT '后端 API 基础地址',
+    render_type VARCHAR(50) COMMENT '渲染类型：native/microApp/microApp-iframe/wujie/wujie-iframe/iFrame',
     status VARCHAR(18) DEFAULT 'using' COMMENT '状态：using/disabled',
     sort INT DEFAULT 0 COMMENT '排序',
     tenant_code VARCHAR(20) COMMENT '租户编码',
@@ -70,5 +71,5 @@ INSERT INTO sys_tenant (id, tenant_code, tenant_name, status, remark, creator_id
 VALUES ('public', 'public', '公共租户', 'using', '内置公共租户：资源对所有租户只读共享', '001', '系统', NOW(), 0);
 
 -- 默认应用
-INSERT INTO sys_app (id, app_code, app_name, host, status, sort, tenant_code, creator_id, creator_name, create_time, is_deleted)
-VALUES ('app_system', 'nway-system', '系统管理', '/', 'using', 0, 'default', '001', '系统', NOW(), 0);
+INSERT INTO sys_app (id, app_code, app_name, host, render_type, status, sort, tenant_code, creator_id, creator_name, create_time, is_deleted)
+VALUES ('app_system', 'nway-system', '系统管理', '/', 'native', 'using', 0, 'default', '001', '系统', NOW(), 0);

@@ -33,16 +33,6 @@
         <el-form-item v-if="form.type !== 'BTN'" label="图标">
             <el-input v-model="form.icon" />
         </el-form-item>
-        <el-form-item v-if="form.type !== 'BTN'" label="渲染类型">
-            <el-select v-model="form.renderType" clearable style="width: 100%">
-                <el-option label="本地页面" value="native" />
-                <el-option label="microApp（WebComponent）" value="microApp" />
-                <el-option label="microApp（iframe沙箱）" value="microApp-iframe" />
-                <el-option label="无界（标准）" value="wujie" />
-                <el-option label="无界（降级iframe）" value="wujie-iframe" />
-                <el-option label="iFrame" value="iFrame" />
-            </el-select>
-        </el-form-item>
         <el-form-item label="排序">
             <el-input-number v-model="form.sequence" :min="0" :max="255" />
         </el-form-item>
@@ -79,7 +69,6 @@ const form = ref<Menu>({
     icon: '',
     resourceCode: '',
     action: '',
-    renderType: '',
     sequence: 0,
     isEnabled: true
 })
