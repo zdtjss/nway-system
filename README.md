@@ -615,7 +615,7 @@ AI 调用系统接口的主要风险是越权访问与误操作，平台采用�
 | 开放平台 | OAuth2 风格 Token（`client_credentials` / `user_delegate` / `authorization_code`）、SSO、限流、IP 白名单、Webhook |
 | 菜单与应用 | 应用注册、菜单管理、子应用接入、低代码表单菜单同步、菜单自注册 |
 | 文件中心 | 上传、下载、预览、短时票据、HTTP Range 视频预览；本地存储，S3/MinIO 预留 |
-| 消息中心 | 站内消息、邮件、企业微信；按用户 / 部门 / 角色定向发送 |
+| 消息中心 | 站内信（`inbox` + 弹窗提醒）、手机短信（模板 + 供应商 SPI）、电子邮件（TEXT/HTML 富文本）、企业微信、钉钉（渠道 SPI 可扩展）；按用户 / 部门（树形）/ 角色搜索定向发送；模板管理、草稿/预览/重试/撤回、Outbox 可靠投递与开放平台渠道级 scope |
 | 审计与监控 | 操作审计、开放接口调用日志、在线用户、Actuator 健康检查与运行指标 |
 | 基础配置 | 数据字典、系统参数、登录安全策略 |
 
@@ -785,7 +785,7 @@ CREATE DATABASE nway_system
 | `03_organization.sql` | 组织架构 | 部门、跨部门任职、岗位、用户岗位 | 必需 |
 | `04_identity_user.sql` | 用户身份 | 用户、登录校验；默认管理员账号 | 必需 |
 | `05_dict_config.sql` | 字典与配置 | 字典类别 / 字典项、系统配置 | 必需 |
-| `06_message_center.sql` | 消息中心 | 消息主表 / 目标 / 接收人 / 发送日志 | 必需 |
+| `06_message_center.sql` | 消息中心 | 消息主表 / 目标 / 接收人 / 投递任务（`message_send_log`）/ 消息模板 | 必需 |
 | `07_file_center.sql` | 文件中心 | 文件元数据 | 使用文件能力时必需 |
 | `08_open_platform.sql` | 开放平台 | 开放应用 / Webhook / 调用日志 | 使用开放平台时必需 |
 | `09_audit_log.sql` | 审计日志 | 审计日志表 | 必需（审计能力） |
@@ -1097,7 +1097,7 @@ nway-system/
 │   │       ├── openplatform/             # 开放平台与 /open/**
 │   │       ├── audit/                    # 审计
 │   │       └── ai/                       # 办公智能体：Agent、工具、检索、调用器、SSE
-│   ├── nway-system-message-api/          # 消息发送契约（按 Java 8 编译）
+│   ├── nway-system-message-api/          # 消息统一契约（请求/结果/渠道与目标类型常量）
 │   ├── nway-system-authz-sdk/            # 对外鉴权 SDK（功能权限 + 数据权限）
 │   ├── db/                               # 建库脚本 01~12（必需）+ 20~30（可选 / AI）
 │   ├── Dockerfile                        # 后端多阶段构建

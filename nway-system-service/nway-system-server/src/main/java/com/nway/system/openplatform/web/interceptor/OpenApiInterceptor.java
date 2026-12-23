@@ -179,7 +179,7 @@ public class OpenApiInterceptor implements HandlerInterceptor {
 
         // 6. 设置 OpenAppContext
         OpenAppContext.OpenAppInfo appInfo = new OpenAppContext.OpenAppInfo(
-                appCode, tenantCode, grantedScopes, dataScopeType, dataScopeDeptIds, employeeId);
+                appCode, app.getAppName(), tenantCode, grantedScopes, dataScopeType, dataScopeDeptIds, employeeId);
         OpenAppContext.set(appInfo);
 
         // 7. 统一设置租户作用域上下文：无论哪种授权模式，/open/** 的数据访问都收敛到应用所属租户
@@ -267,7 +267,9 @@ public class OpenApiInterceptor implements HandlerInterceptor {
             // HEAD 由 Spring 映射到 GET，必须同权校验，不能因方法名缺省而放行
             case "GET", "HEAD" -> module + ":read";
             case "POST" -> switch (module) {
-                case "msg" -> "msg:send";
+                // 消息发送按渠道细分 scope（msg:send / msg:sms:send / msg:email:send / msg:wxwork:send / msg:dingtalk:send），
+                // 由消息发送服务按请求渠道逐项校验（缺 scope 返回 403 并提示缺失 scope）
+                case "msg" -> (parts.length >= 2 && "send".equals(parts[1])) ? null : "msg:send";
                 case "dp" -> "dp:check";
                 default -> module + ":write";
             };

@@ -36,7 +36,7 @@ OA / BPM 集成演示脚本（OA 租户 + BPM 流程菜单）不属于本目录�
 | `03_organization.sql` | 组织架构 | `sys_dept`、`sys_user_dept`、`sys_position`、`sys_user_position` | 01 | 必需 |
 | `04_identity_user.sql` | 用户身份 | `sys_user`、`sys_user_login_key`；默认管理员 `admin`（密码 `1`）及其角色绑定 | 01、02 | 必需 |
 | `05_dict_config.sql` | 字典与配置 | `sys_dict_type`、`sys_dict_item`、`sys_config` | 01 | 必需 |
-| `06_message_center.sql` | 消息中心 | `message_info`、`message_target`、`message_receiver`、`message_send_log` | 01 | 必需 |
+| `06_message_center.sql` | 消息中心 | `message_info`、`message_target`、`message_receiver`、`message_send_log`（投递任务/Outbox）、`message_template`；消息模板、渠道归一（`inbox`+`popup`）与索引 | 01 | 必需 |
 | `07_file_center.sql` | 文件中心 | `sys_file` | 01 | 使用文件能力时必需 |
 | `08_open_platform.sql` | 开放平台 | `sys_open_app`、`sys_open_webhook`、`sys_open_api_log` | 01 | 使用开放平台时必需 |
 | `09_audit_log.sql` | 审计日志 | `sys_audit_log` | 01 | 必需（审计能力） |
@@ -114,6 +114,7 @@ mysql -h 127.0.0.1 -u root -p nway_system < ../../系统迁移/04_oa_bpm_integra
 2. **新增业务域**：新增 `12_xxx.sql` 等场景文件，同步更新本 README 的场景表和前置依赖。
 3. **文件内顺序**：同一文件保持「DDL → 索引 / 视图 → 基线 DML」；大段演示数据放入 `demo/`。
 4. **结构变更**：直接修改对应场景文件即可；`db/*.sql` 基线是唯一事实来源，**不维护常规增量迁移脚本**（无 `sys_schema_version`、无自研 `SchemaGuard`）。历史库的一次性数据升级脚本按需放在 `db/migrations/`，不参与初始化执行，需人工确认后执行。上线前再引入 Flyway（基线为 V1）。
+   - 消息中心改造历史库升级：执行 `db/migrations/20261223_message_center_refactor.sql`（新增状态/渠道/popup/模板/租约与唯一键，回填并清理 `message_receiver.channels/channel_status`，新增菜单与配置基线；执行前请备份）。
 5. **场景命名**：文件名使用 `NN_<业务场景>.sql`，编号只增不改，避免破坏既有执行顺序。
 6. **开发库对齐**：唯一开发库优先 `DROP DATABASE` 后按 `01 → 15` 重建；需要保留开发数据时，执行一次性的 schema 对齐 SQL（人工确认后重复执行风险自担），不登记迁移版本。
 

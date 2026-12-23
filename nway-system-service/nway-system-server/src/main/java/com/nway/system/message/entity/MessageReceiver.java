@@ -12,7 +12,10 @@ import lombok.experimental.Accessors;
 import java.time.LocalDateTime;
 
 /**
- * 消息接收人明细，对应数据库表 message_receiver
+ * 消息接收人明细（message_receiver）。
+ * <p>
+ * 渠道与渠道状态不再冗余存储：渠道以 message_info.channels 为准，
+ * 投递状态以 message_send_log 聚合为准。
  */
 @Data
 @Table("message_receiver")
@@ -27,11 +30,7 @@ public class MessageReceiver extends BaseEntity {
     private String userId;
     /** 是否已读：0-未读，1-已读 */
     private Boolean isRead;
-    /** 是否为新消息（用于轮询）：0-否，1-是 */
+    /** 待弹窗提醒：仅 popup=1 且未读消息为 true，客户端 ack 后清除 */
     private Boolean isNew;
     private LocalDateTime readTime;
-    /** 计划发送的渠道列表，JSON 数组，如 ["inner","email"] */
-    private String channels;
-    /** 各渠道发送状态，JSON 对象，如 {"inner":1,"email":0} */
-    private String channelStatus;
 }

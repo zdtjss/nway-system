@@ -1,5 +1,4 @@
 import { defineStore } from 'pinia';
-import { useCurrentPageStore } from '@/stores/menuStore'
 
 export const useIframeAppStore = defineStore('iframeApp', {
   state: () => {
@@ -81,15 +80,13 @@ export const useIframeAppStore = defineStore('iframeApp', {
     },
 
     adjustIframe(iframeId) {
-
-      const { showIndex } = useCurrentPageStore()
       var ifm = document.getElementById(iframeId)
       if (!ifm) { return }
       // 仅当前展示且已加载完成的 iframe 才显示，避免 resize 时把后台/未就绪的 iframe 重新显示出来
       if (ifm.dataset.loaded !== '1' || this.activeHost !== ifm.dataset.host) { return }
-      ifm.height = document.documentElement.clientHeight - (showIndex ? 43 : 5)
-      ifm.width = document.documentElement.clientWidth - 1
-      ifm.style.cssText = 'border: none;display: block;'
+      // 铺满内容区容器（容器已按 8px 间距/工具栏避让定尺寸），不能按视口尺寸设置，
+      // 否则 iframe 会超出内容区，导致宿主出现横竖滚动条
+      ifm.style.cssText = 'border: none;display: block;width: 100%;height: 100%;'
     },
     destroyIframe(url) {
 

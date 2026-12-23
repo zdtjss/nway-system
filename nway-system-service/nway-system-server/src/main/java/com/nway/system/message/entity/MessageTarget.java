@@ -15,4 +15,6 @@ public class MessageTarget {
     private String messageId;
     private Integer targetType;
     private String targetId;
+    /** 目标名称快照（对象改名后仍可辨识） */
+    private String targetName;
 }

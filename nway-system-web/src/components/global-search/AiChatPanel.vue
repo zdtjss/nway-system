@@ -12,19 +12,20 @@
                 </div>
             </div>
             <div class="gs-ai-head-actions">
-                <button type="button" class="gs-ai-icon-btn" :class="{ 'is-active': aiHistoryOpen }" title="历史记录" @click="toggleAiHistory">
+                <button type="button" class="gs-ai-action" :class="{ 'is-active': aiHistoryOpen }"
+                    title="历史记录" aria-label="历史记录" @click="toggleAiHistory">
                     <el-icon><Clock /></el-icon>
                 </button>
-                <button type="button" class="gs-ai-icon-btn" title="新对话" @click="onNewChat">
+                <button type="button" class="gs-ai-action" title="新对话" aria-label="新对话" @click="onNewChat">
                     <el-icon><Plus /></el-icon>
                 </button>
-                <button type="button" class="gs-ai-full" :disabled="aiStreaming"
+                <button type="button" class="gs-ai-action is-full" :disabled="aiStreaming"
                     :title="aiStreaming ? '回复生成中，请稍候再打开完整对话' : '打开完整对话'"
-                    @click="openFullChat">
-                    <el-icon><TopRight /></el-icon>
-                    <span>完整对话</span>
+                    aria-label="打开完整对话" @click="openFullChat">
+                    <el-icon><FullScreen /></el-icon>
                 </button>
-                <button type="button" class="gs-ai-icon-btn" title="关闭" @click="emit('close')">
+                <button type="button" class="gs-ai-action is-close" title="关闭" aria-label="关闭"
+                    @click="emit('close')">
                     <el-icon><Close /></el-icon>
                 </button>
             </div>
@@ -59,8 +60,9 @@
             :speech-supported="speechRecognitionSupported" @send="onSend" @stop="stopAi"
             @toggle-voice="toggleAiVoice" />
 
-        <!-- 缩放把手：随面板展开方向落到外侧角 -->
-        <div class="gs-ai-resize" :class="aiResizeClass" title="拖动调整大小" @pointerdown="onAiResizeDown"></div>
+        <!-- 缩放热区：四边与四角均可拖动调整面板大小 -->
+        <div v-for="dir in AI_RESIZE_DIRECTIONS" :key="dir" class="gs-ai-resize" :class="'gs-ai-resize-' + dir"
+            @pointerdown="onAiResizeDown($event, dir)"></div>
 
         <AiFilePreview :preview="aiPreview" @close="closeAiPreview" />
     </div>
@@ -70,7 +72,7 @@
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
 import { useRouter } from 'vue-router'
 import { ElMessage } from 'element-plus'
-import { ChatDotRound, Clock, Close, Plus, TopRight } from '@element-plus/icons-vue'
+import { ChatDotRound, Clock, Close, FullScreen, Plus } from '@element-plus/icons-vue'
 import AiComposer from '@/components/global-search/ai/AiComposer.vue'
 import AiFilePreview from '@/components/global-search/ai/AiFilePreview.vue'
 import AiHistoryList from '@/components/global-search/ai/AiHistoryList.vue'
@@ -102,11 +104,12 @@ const composerRef = ref(null)
 const input = ref('')
 const attachments = ref([])
 
+const AI_RESIZE_DIRECTIONS = ['n', 's', 'e', 'w', 'ne', 'nw', 'se', 'sw']
+
 const {
     aiPanelStyle,
     aiHorizontal,
     aiVertical,
-    aiResizeClass,
     headerDragging,
     onAiHeaderPointerDown,
     onAiResizeDown
@@ -377,71 +380,73 @@ defineExpose({ handleEscape })
     flex: 0 0 auto;
     display: flex;
     align-items: center;
-    gap: 5px;
+    gap: 0;
+    /* 光学对齐：抵消按钮内边距，让最右侧图标与头部留白齐平 */
+    margin-right: -6px;
 }
 
-.gs-ai-icon-btn {
-    width: 28px;
-    height: 28px;
+/* 头部操作保持安静：无底色无描边的幽灵按钮，悬停才浮现浅色圆角底 */
+.gs-ai-action {
+    width: 32px;
+    height: 32px;
     padding: 0;
     border: none;
     border-radius: 9px;
     background: transparent;
-    color: #6f7890;
-    display: flex;
+    color: #8a93a6;
+    display: inline-flex;
     align-items: center;
     justify-content: center;
     cursor: pointer;
-    transition: background-color 0.15s, color 0.15s;
+    transition: background-color 0.18s ease, color 0.18s ease;
 }
 
-.gs-ai-icon-btn .el-icon {
-    font-size: 16px;
+.gs-ai-action .el-icon {
+    font-size: 17px;
 }
 
-.gs-ai-icon-btn:hover {
-    background: rgba(79, 124, 255, 0.09);
+.gs-ai-action:hover:not(:disabled) {
+    background: rgba(31, 41, 72, 0.06);
+    color: #2f3a54;
+}
+
+.gs-ai-action:active:not(:disabled) {
+    background: rgba(31, 41, 72, 0.1);
+}
+
+.gs-ai-action:focus-visible {
+    outline: 2px solid rgba(79, 124, 255, 0.4);
+    outline-offset: 1px;
+}
+
+.gs-ai-action.is-active {
+    background: rgba(79, 124, 255, 0.1);
     color: #3b5bdb;
 }
 
-.gs-ai-icon-btn.is-active {
-    background: rgba(79, 124, 255, 0.12);
+/* 打开完整对话：仅用低饱和蓝紫区分入口，不加重色块 */
+.gs-ai-action.is-full {
+    color: #5a68c8;
+}
+
+.gs-ai-action.is-full:hover:not(:disabled) {
+    background: rgba(31, 41, 72, 0.06);
     color: #3b5bdb;
 }
 
-.gs-ai-full {
-    height: 28px;
-    padding: 0 12px;
-    display: inline-flex;
-    align-items: center;
-    gap: 4px;
-    border: 1px solid rgba(99, 91, 255, 0.2);
-    border-radius: 999px;
-    background: linear-gradient(135deg, rgba(79, 124, 255, 0.1) 0%, rgba(139, 92, 246, 0.12) 100%);
-    color: #4a5bd6;
-    font-size: 12px;
-    font-weight: 500;
-    white-space: nowrap;
-    cursor: pointer;
-    transition: background-color 0.15s, border-color 0.15s, color 0.15s, box-shadow 0.15s;
-}
-
-.gs-ai-full .el-icon {
-    font-size: 13px;
-}
-
-.gs-ai-full:hover:not(:disabled) {
-    background: linear-gradient(135deg, rgba(79, 124, 255, 0.18) 0%, rgba(139, 92, 246, 0.2) 100%);
-    border-color: rgba(99, 91, 255, 0.34);
-    color: #3346c4;
-    box-shadow: 0 4px 12px -6px rgba(99, 91, 255, 0.5);
-}
-
-.gs-ai-full:disabled {
-    background: #f5f7fa;
-    border-color: #e4e7ed;
-    color: #c0c4cc;
+.gs-ai-action:disabled {
+    color: #c2c8d4;
     cursor: not-allowed;
+}
+
+/* 关闭与前面三个操作保留一点呼吸间距 */
+.gs-ai-action.is-close {
+    margin-left: 4px;
+}
+
+.gs-ai-action.is-close:hover:not(:disabled) {
+    background: rgba(240, 82, 82, 0.08);
+    color: #d9363e;
 }
 
 .gs-ai-body {
@@ -504,61 +509,77 @@ defineExpose({ handleEscape })
     color: #949daf;
 }
 
-/* ---------- 缩放把手 ---------- */
+/* ---------- 缩放热区：四边与四角均可拖动 ---------- */
 .gs-ai-resize {
     position: absolute;
     z-index: 3;
-    width: 24px;
-    height: 24px;
-    color: #b6c0d4;
-    opacity: 0.5;
-    transition: opacity 0.16s, color 0.16s;
     touch-action: none;
 }
 
-.gs-ai:hover .gs-ai-resize,
-.gs-ai-resize:hover {
-    opacity: 1;
-    color: #4f7cff;
+/* 四边热区：沿边窄条，避开四角 */
+.gs-ai-resize-n,
+.gs-ai-resize-s {
+    left: 16px;
+    right: 16px;
+    height: 6px;
+    cursor: ns-resize;
 }
 
-.gs-ai-resize::before {
-    content: '';
-    position: absolute;
-    right: 4px;
-    bottom: 4px;
-    width: 12px;
-    height: 12px;
-    border-right: 2px solid currentColor;
-    border-bottom: 2px solid currentColor;
-    border-radius: 0 0 3px 0;
+.gs-ai-resize-n {
+    top: 0;
 }
 
-.gs-ai-resize-right-below {
+.gs-ai-resize-s {
+    bottom: 0;
+}
+
+.gs-ai-resize-e,
+.gs-ai-resize-w {
+    top: 16px;
+    bottom: 16px;
+    width: 6px;
+    cursor: ew-resize;
+}
+
+.gs-ai-resize-e {
+    right: 0;
+}
+
+.gs-ai-resize-w {
+    left: 0;
+}
+
+/* 四角热区 */
+.gs-ai-resize-ne,
+.gs-ai-resize-nw,
+.gs-ai-resize-se,
+.gs-ai-resize-sw {
+    width: 16px;
+    height: 16px;
+}
+
+.gs-ai-resize-nw {
+    left: 0;
+    top: 0;
+    cursor: nwse-resize;
+}
+
+.gs-ai-resize-ne {
+    right: 0;
+    top: 0;
+    cursor: nesw-resize;
+}
+
+.gs-ai-resize-se {
     right: 0;
     bottom: 0;
     cursor: nwse-resize;
 }
 
-.gs-ai-resize-right-above {
-    right: 0;
-    top: 0;
-    cursor: nesw-resize;
-    transform: scaleY(-1);
-}
-
-.gs-ai-resize-left-below {
+.gs-ai-resize-sw {
     left: 0;
     bottom: 0;
     cursor: nesw-resize;
-    transform: scaleX(-1);
-}
-
-.gs-ai-resize-left-above {
-    left: 0;
-    top: 0;
-    cursor: nwse-resize;
-    transform: scale(-1);
 }
 
 .gs-ai-body::-webkit-scrollbar {
@@ -579,18 +600,6 @@ defineExpose({ handleEscape })
 }
 
 /* 面板变窄时收敛头部信息，避免标题与副标题被挤成省略号 */
-@container (max-width: 400px) {
-    .gs-ai-full {
-        width: 28px;
-        padding: 0;
-        justify-content: center;
-    }
-
-    .gs-ai-full span {
-        display: none;
-    }
-}
-
 @container (max-width: 380px) {
     .gs-ai-sub {
         display: none;

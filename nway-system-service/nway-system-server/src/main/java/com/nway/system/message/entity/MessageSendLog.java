@@ -9,7 +9,9 @@ import lombok.experimental.Accessors;
 import java.time.LocalDateTime;
 
 /**
- * 消息发送日志，按渠道、按接收人记录每次发送结果，支持失败重试与可观测
+ * 投递任务 / 发送日志（message_send_log，兼作 Outbox）。
+ * <p>
+ * 每个「接收人 × 渠道」一条记录，是渠道投递状态的唯一事实源。
  */
 @Data
 @Table("message_send_log")
@@ -20,13 +22,25 @@ public class MessageSendLog extends BaseEntity {
     private String messageId;
     private String receiverId;
     private String userId;
-    /** 发送渠道：inner/inner_pop/email/wxwork */
+    /** 规范渠道：inbox / sms / email / wxwork */
     private String channel;
-    /** 发送状态：pending/success/failed */
+    /** 投递状态：pending / sending / success / failed */
     private String status;
+    /** 实际供应商/实现标识（inbox / smtp / generic-http / wxwork 等） */
+    private String provider;
+    /** 供应商返回的消息 ID */
+    private String providerMessageId;
+    /** 回执状态（预留）：unknown / delivered / failed */
+    private String receiptStatus;
+    private LocalDateTime receiptTime;
     private String errorMsg;
     private Integer retryCount;
     private Integer maxRetry;
     private LocalDateTime sendTime;
+    private LocalDateTime lastAttemptTime;
     private LocalDateTime nextRetryTime;
+    /** 抢占租约持有者（实例/线程标识） */
+    private String lockOwner;
+    /** 租约到期时间，过期后可被其他实例回收 */
+    private LocalDateTime lockedUntil;
 }

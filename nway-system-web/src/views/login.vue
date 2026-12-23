@@ -1,7 +1,6 @@
 <template>
     <div class="login_bg">
         <div class="login_area">
-            <div class="err_msg">{{ errMsg }}</div>
             <div style="margin-bottom: 20px;font-size: 30px;margin-top: -30px;">
                 统一工作台
             </div>
@@ -29,9 +28,13 @@
                     <div @click="login('bio')" class="login_btn" :class="{ loading }">登录</div>
                 </div>
             </div>
-            <div style="position: absolute;bottom: 20px;right: 30px;">
-                <span @click="loginType = 'domain'" v-if="loginType !== 'domain'" style="cursor: pointer;">账号密码</span>
-                <span @click="loginType = 'bio'" v-if="loginType !== 'bio'" style="margin-left: 20px;margin-top: 13px;cursor: pointer;">生物识别</span>
+            <div style="position: absolute;bottom: 20px;right: 30px;display: flex;align-items: center;gap: 20px;">
+                <span @click="loginType = 'domain'" v-if="loginType !== 'domain'" class="login_type_switch">
+                    <el-icon><Lock /></el-icon>
+                </span>
+                <span @click="loginType = 'bio'" v-if="loginType !== 'bio'" class="login_type_switch">
+                    <el-icon><Fingerprint /></el-icon>
+                </span>
             </div>
         </div>
     </div>
@@ -41,6 +44,8 @@
 import { ref, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { client, parsers, server } from '@passwordless-id/webauthn'
+import { Lock } from '@element-plus/icons-vue'
+import Fingerprint from '@/assets/icon/Fingerprint.vue'
 import http from '@/js/httpProxy.js'
 import auth from '@/js/auth.js'
 
@@ -299,7 +304,7 @@ function promptChangeInitialPassword() {
     top: 50%;
     left: 50%;
     width: 350px;
-    height: 370px;
+    height: 300px;
     margin-top: -185px;
     margin-left: -175px;
     background: hsla(0, 0%, 100%, .75);
@@ -335,18 +340,18 @@ function promptChangeInitialPassword() {
     background-size: 128px !important;
 }
 
-.err_msg {
-    position: absolute;
-    top: 10px;
-    right: 15px;
-    color: red;
-}
-
 .login_btn {
     position: relative;
     display: inline-block;
     cursor: pointer;
     font-size: 26px;
+}
+
+.login_type_switch {
+    display: inline-flex;
+    align-items: center;
+    gap: 4px;
+    cursor: pointer;
 }
 
 .login_btn.loading {

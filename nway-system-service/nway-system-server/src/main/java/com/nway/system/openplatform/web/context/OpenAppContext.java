@@ -68,6 +68,7 @@ public final class OpenAppContext {
     public static class OpenAppInfo {
 
         private String appCode;
+        private String appName;
         private String tenantCode;
         private List<String> grantedScopes;
         private String dataScopeType;
@@ -81,6 +82,17 @@ public final class OpenAppContext {
         public OpenAppInfo(String appCode, String tenantCode, List<String> grantedScopes,
                            String dataScopeType, List<String> dataScopeDeptIds, String employeeId) {
             this.appCode = appCode;
+            this.tenantCode = tenantCode;
+            this.grantedScopes = grantedScopes;
+            this.dataScopeType = dataScopeType;
+            this.dataScopeDeptIds = dataScopeDeptIds;
+            this.employeeId = employeeId;
+        }
+
+        public OpenAppInfo(String appCode, String appName, String tenantCode, List<String> grantedScopes,
+                           String dataScopeType, List<String> dataScopeDeptIds, String employeeId) {
+            this.appCode = appCode;
+            this.appName = appName;
             this.tenantCode = tenantCode;
             this.grantedScopes = grantedScopes;
             this.dataScopeType = dataScopeType;

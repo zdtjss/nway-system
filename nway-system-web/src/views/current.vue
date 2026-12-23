@@ -12,6 +12,7 @@
             :degrade="currentApp.renderType.indexOf('-iframe') > 0" alive :sync="true"
             :props="wujieProps"
             :plugins="wujiePlugins"
+            :degrade-attrs="wujieDegradeAttrs"
             :loadError="onWujieLoadError"
             :afterMount="onWujieReady"
             :activated="onWujieActivated"></WujieVue>
@@ -107,6 +108,12 @@ const wujiePlugins = [
         cssBeforeLoaders: [{ content: 'html, body { margin: 0; }' }]
     }
 ]
+
+// wujie 降级 iframe 首帧样式：iframe 默认带边框且为行内元素，会撑出宿主内容区滚动条；
+// 铺满已定高的承载容器，并消除默认边框与基线间隙
+const wujieDegradeAttrs = {
+    style: 'width: 100%; height: 100%; border: 0; display: block;'
+}
 
 // 加载守卫：多渲染器门户的主要排障手段——超时未就绪时给出可操作提示，而不是只留一句"请稍后重试"。
 // 就绪时机：micro-app 的 mounted/aftershow（首载与保活重显）、wujie 的 afterMount/activated。
@@ -445,12 +452,11 @@ watch(() => currentApp.value, (newApp, oldApp) => {
 })
 
 function adjustWujieIframe(wujieId) {
-    const iframe = document.querySelector(`iframe[data-wujie-id="${wujieId}"]`);
+    const iframe = document.querySelector(`iframe[data-wujie-id="${cssEscape(wujieId)}"]`);
     if (iframe) {
-        // 工具栏始终浮动覆盖，iframe 始终使用完整视口尺寸
-        const w = document.documentElement.clientWidth - 2
-        const h = document.documentElement.clientHeight
-        iframe.style.cssText = "width:" + w + "px;height: " + h + "px;border:0;";
+        // 铺满已定高的承载容器（内容区已按 8px 间距/工具栏避让定尺寸），
+        // 不能用视口尺寸，否则会超出内容区导致宿主出现横竖滚动条
+        iframe.style.cssText = "width: 100%; height: 100%; border: 0; display: block;";
     } else {
         console.log('未找到指定的 wujie iframe');
     }

@@ -78,6 +78,33 @@ public final class TenantUtil {
      * @param <T>    返回值类型
      * @return 执行结果
      */
+    /**
+     * 以指定租户身份执行并返回结果（业务明确要在某租户内读写时使用）。
+     *
+     * @param tenantCode 目标租户编码
+     * @param action     待执行逻辑
+     * @param <T>        返回值类型
+     * @return 执行结果
+     */
+    public static <T> T callAsTenant(String tenantCode, java.util.function.Supplier<T> action) {
+        LoginUser previous = LoginUserContext.current();
+        LoginUser scoped = new LoginUser();
+        scoped.setEmployeeId(SYSTEM_EMPLOYEE_ID);
+        scoped.setTenantCode(tenantCode);
+        scoped.setSuperAdmin(false);
+        scoped.setAdmin(false);
+        try {
+            LoginUserContext.set(scoped);
+            return action.get();
+        } finally {
+            if (previous != null) {
+                LoginUserContext.set(previous);
+            } else {
+                LoginUserContext.clean();
+            }
+        }
+    }
+
     public static <T> T callAsSystem(java.util.function.Supplier<T> action) {
         LoginUser previous = LoginUserContext.current();
         LoginUser system = new LoginUser();

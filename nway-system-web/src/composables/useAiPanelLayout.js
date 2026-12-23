@@ -12,6 +12,23 @@ import {
     VIEWPORT_MARGIN
 } from '@/components/global-search/constants'
 
+const clamp = (value, min, max) => Math.min(Math.max(value, min), max)
+
+// 面板与悬浮球的垂直对齐基准：悬浮球高度的一半（垂直中线）
+const ANCHOR_MID = ICON_SIZE / 2
+
+// 各缩放方向对应的全局光标，拖动过程中保持不变避免闪烁
+const RESIZE_CURSORS = {
+    n: 'ns-resize',
+    s: 'ns-resize',
+    e: 'ew-resize',
+    w: 'ew-resize',
+    ne: 'nesw-resize',
+    nw: 'nwse-resize',
+    se: 'nwse-resize',
+    sw: 'nesw-resize'
+}
+
 /**
  * AI 面板相对悬浮图标的布局、拖动与缩放。
  * 展开方向跟随图标位置自动切换；面板尺寸由用户拖动缩放并持久化。
@@ -45,8 +62,9 @@ export function useAiPanelLayout({ anchor, viewport }) {
         const rightSpace = vw - (anchor.value.left + ICON_SIZE + GAP) - VIEWPORT_MARGIN
         const leftSpace = anchor.value.left - GAP - VIEWPORT_MARGIN
         aiPlacement.horizontal = rightSpace >= width || rightSpace >= leftSpace ? 'right' : 'left'
-        const belowSpace = vh - (anchor.value.top + ICON_SIZE + GAP) - VIEWPORT_MARGIN
-        const aboveSpace = anchor.value.top - GAP - VIEWPORT_MARGIN
+        // 面板以悬浮球垂直中线为基准：优先从中线向下展开，下方放不下时改为底边对齐中线向上展开
+        const belowSpace = vh - (anchor.value.top + ANCHOR_MID) - VIEWPORT_MARGIN
+        const aboveSpace = anchor.value.top + ANCHOR_MID - VIEWPORT_MARGIN
         aiPlacement.vertical = belowSpace >= aiSize.value.height || belowSpace >= aboveSpace ? 'below' : 'above'
     }
 
@@ -54,7 +72,7 @@ export function useAiPanelLayout({ anchor, viewport }) {
     const aiOffset = ref({ left: 0, top: 0 })
     const aiDragging = ref(false)
 
-    // AI 面板基准几何：优先在图标右侧向下滑出，空间不足时自动换向，始终不超出视口
+    // AI 面板基准几何：以悬浮球垂直中线对齐并在其侧向展开，空间不足时自动换向，始终不超出视口
     const aiBaseLayout = computed(() => {
         const vw = viewport.value.w
         const vh = viewport.value.h
@@ -67,13 +85,11 @@ export function useAiPanelLayout({ anchor, viewport }) {
         const maxLeft = Math.max(minLeft, vw - width - VIEWPORT_MARGIN - anchor.value.left)
         const left = Math.min(Math.max(minLeft, offset), maxLeft)
         const below = aiPlacement.vertical === 'below'
-        const belowSpace = vh - (anchor.value.top + ICON_SIZE + GAP) - VIEWPORT_MARGIN
-        const aboveSpace = anchor.value.top - GAP - VIEWPORT_MARGIN
-        const available = Math.max(200, below ? belowSpace : aboveSpace)
-        // 高度随拖动实时变化，只受可用空间限制，允许用户把面板拖高
-        const height = Math.min(aiSize.value.height, AI_PANEL_MAX_HEIGHT, available)
-        // 统一用 top 定位：向上展开时面板底边贴着图标上方
-        const top = below ? GAP + ICON_SIZE : -(GAP + height)
+        // 向下展开时顶边对齐悬浮球垂直中线，向上展开时底边对齐悬浮球垂直中线
+        // 高度随拖动实时变化，受最大高度与视口高度限制，允许用户把面板拖高
+        const maxHeight = Math.max(AI_PANEL_MIN_HEIGHT, vh - VIEWPORT_MARGIN * 2)
+        const height = Math.min(aiSize.value.height, AI_PANEL_MAX_HEIGHT, maxHeight)
+        const top = below ? ANCHOR_MID : ANCHOR_MID - height
         return { left, top, width, height, below }
     })
 
@@ -84,9 +100,9 @@ export function useAiPanelLayout({ anchor, viewport }) {
         const vh = viewport.value.h
         const maxLeft = Math.max(VIEWPORT_MARGIN, vw - width - VIEWPORT_MARGIN)
         const maxTop = Math.max(VIEWPORT_MARGIN, vh - height - VIEWPORT_MARGIN)
-        // 面板向右上微调，贴近右上角的悬浮搜索图标
-        const viewLeft = Math.min(Math.max(VIEWPORT_MARGIN, anchor.value.left + left + aiOffset.value.left + GAP), maxLeft)
-        const viewTop = Math.min(Math.max(VIEWPORT_MARGIN, anchor.value.top + top + aiOffset.value.top - GAP), maxTop)
+        // 面板与悬浮球保持固定间距，并限制在视口内
+        const viewLeft = Math.min(Math.max(VIEWPORT_MARGIN, anchor.value.left + left + aiOffset.value.left), maxLeft)
+        const viewTop = Math.min(Math.max(VIEWPORT_MARGIN, anchor.value.top + top + aiOffset.value.top), maxTop)
         return {
             left: viewLeft - anchor.value.left,
             top: viewTop - anchor.value.top,
@@ -105,9 +121,6 @@ export function useAiPanelLayout({ anchor, viewport }) {
             height: height + 'px'
         }
     })
-
-    // 缩放把手落在面板外侧角，横纵方向共同决定位置与光标
-    const aiResizeClass = computed(() => `gs-ai-resize-${aiPlacement.horizontal}-${aiPlacement.vertical}`)
 
     const aiHorizontal = computed(() => aiPlacement.horizontal)
     const aiVertical = computed(() => aiPlacement.vertical)
@@ -157,24 +170,25 @@ export function useAiPanelLayout({ anchor, viewport }) {
 
     let aiResizeStart = null
 
-    function onAiResizeDown(e) {
+    // dir 为拖动方向：n/s/e/w 对应四边，ne/nw/se/sw 对应四角
+    function onAiResizeDown(e, dir) {
         if (e.button !== 0) return
         e.preventDefault()
         e.stopPropagation()
-        const { width, height } = aiLayout.value
+        const layout = aiLayout.value
         aiResizeStart = {
             x: e.clientX,
             y: e.clientY,
-            width,
-            height,
-            // 面板向左/向上展开时，鼠标反向移动才是放大
-            hSign: aiPlacement.horizontal === 'right' ? 1 : -1,
-            vSign: aiPlacement.vertical === 'below' ? 1 : -1
+            // 以视口坐标记录起始矩形，便于四边与四角统一计算
+            left: anchor.value.left + layout.left,
+            top: anchor.value.top + layout.top,
+            width: layout.width,
+            height: layout.height,
+            hDir: dir.includes('e') ? 1 : dir.includes('w') ? -1 : 0,
+            vDir: dir.includes('s') ? 1 : dir.includes('n') ? -1 : 0
         }
-        // 拖动过程中保持缩放光标，避免指针移出把手后光标闪烁
-        document.body.style.cursor = (aiPlacement.horizontal === 'right') === (aiPlacement.vertical === 'below')
-            ? 'nwse-resize'
-            : 'nesw-resize'
+        // 拖动过程中保持缩放光标，避免指针移出热区后光标闪烁
+        document.body.style.cursor = RESIZE_CURSORS[dir] || ''
         document.body.style.userSelect = 'none'
         window.addEventListener('pointermove', onAiResizeMove)
         window.addEventListener('pointerup', onAiResizeUp)
@@ -184,13 +198,42 @@ export function useAiPanelLayout({ anchor, viewport }) {
     function onAiResizeMove(e) {
         const start = aiResizeStart
         if (!start) return
-        const maxWidth = Math.min(AI_PANEL_MAX_WIDTH, Math.max(AI_PANEL_MIN_WIDTH, viewport.value.w - VIEWPORT_MARGIN * 2))
-        const maxHeight = Math.max(AI_PANEL_MIN_HEIGHT, viewport.value.h - (ICON_SIZE + GAP + VIEWPORT_MARGIN * 2))
-        const width = start.width + (e.clientX - start.x) * start.hSign
-        const height = start.height + (e.clientY - start.y) * start.vSign
-        aiSize.value = {
-            width: Math.min(Math.max(width, AI_PANEL_MIN_WIDTH), maxWidth),
-            height: Math.min(Math.max(height, AI_PANEL_MIN_HEIGHT), maxHeight)
+        const vw = viewport.value.w
+        const vh = viewport.value.h
+        let { left, top, width, height } = start
+
+        // 水平：向右拖固定左边，向左拖固定右边，保证拖动边跟随指针、对边不动
+        const moveX = e.clientX - start.x
+        if (start.hDir === 1) {
+            const maxWidth = Math.max(AI_PANEL_MIN_WIDTH, Math.min(AI_PANEL_MAX_WIDTH, vw - VIEWPORT_MARGIN - start.left))
+            width = clamp(start.width + moveX, AI_PANEL_MIN_WIDTH, maxWidth)
+        } else if (start.hDir === -1) {
+            const right = start.left + start.width
+            const minLeft = Math.max(VIEWPORT_MARGIN, right - AI_PANEL_MAX_WIDTH)
+            const maxLeft = right - AI_PANEL_MIN_WIDTH
+            left = clamp(start.left + moveX, minLeft, maxLeft)
+            width = right - left
+        }
+
+        // 垂直：向下拖固定上边，向上拖固定下边
+        const moveY = e.clientY - start.y
+        if (start.vDir === 1) {
+            const maxHeight = Math.max(AI_PANEL_MIN_HEIGHT, Math.min(AI_PANEL_MAX_HEIGHT, vh - VIEWPORT_MARGIN - start.top))
+            height = clamp(start.height + moveY, AI_PANEL_MIN_HEIGHT, maxHeight)
+        } else if (start.vDir === -1) {
+            const bottom = start.top + start.height
+            const minTop = Math.max(VIEWPORT_MARGIN, bottom - AI_PANEL_MAX_HEIGHT)
+            const maxTop = bottom - AI_PANEL_MIN_HEIGHT
+            top = clamp(start.top + moveY, minTop, maxTop)
+            height = bottom - top
+        }
+
+        aiSize.value = { width, height }
+        // 尺寸变化会改变基准位置，回写偏移量使面板停在目标矩形上
+        const base = aiBaseLayout.value
+        aiOffset.value = {
+            left: left - anchor.value.left - base.left,
+            top: top - anchor.value.top - base.top
         }
     }
 
@@ -229,7 +272,6 @@ export function useAiPanelLayout({ anchor, viewport }) {
         aiPanelStyle,
         aiHorizontal,
         aiVertical,
-        aiResizeClass,
         headerDragging: aiDragging,
         onAiHeaderPointerDown,
         onAiResizeDown

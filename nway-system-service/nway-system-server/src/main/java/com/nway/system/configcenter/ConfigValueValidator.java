@@ -112,12 +112,60 @@ public class ConfigValueValidator {
             case "nway.file.ticket-ttl-seconds" -> parseNumber(definition, text, 0, Long.MAX_VALUE);
             case "nway.file.allowed-extensions" -> validateExtensions(text);
             case "nway.ai.tools.query-batch-max-calls" -> requirePositive(definition, text);
-            case "nway.message.mail.from" -> {
+            case "nway.message.mail.from", "nway.message.mail.reply-to" -> {
                 if (!text.isBlank() && !EMAIL.matcher(text).matches()) {
-                    throw new NwaySystemException("邮件发送方格式不正确：" + text);
+                    throw new NwaySystemException("邮件地址格式不正确：" + text);
                 }
             }
-            case "nway.message.wxwork.agentid" -> parseNumber(definition, text, 0, Integer.MAX_VALUE);
+            case "nway.message.wxwork.agentid", "nway.message.dingtalk.agentid" ->
+                    parseNumber(definition, text, 0, Integer.MAX_VALUE);
+            case "nway.message.sms.provider" -> {
+                if (text.isBlank()) {
+                    throw new NwaySystemException("短信供应商实现不能为空");
+                }
+            }
+            case "nway.message.sms.endpoint" -> {
+                if (!text.isBlank()) {
+                    verifyHttpUrl(key, text);
+                }
+            }
+            case "nway.message.sms.phone-pattern" -> {
+                if (text.isBlank()) {
+                    throw new NwaySystemException("手机号校验正则不能为空");
+                }
+                try {
+                    Pattern.compile(text);
+                } catch (Exception e) {
+                    throw new NwaySystemException("手机号校验正则不合法：" + e.getMessage());
+                }
+            }
+            case "nway.message.sms.rate-limit-per-minute", "nway.message.sms.daily-limit",
+                 "nway.message.retry.max-retry", "nway.message.send.max-recipients",
+                 "nway.message.send.max-title-length", "nway.message.send.max-content-length",
+                 "nway.message.dispatch.lease-seconds" -> requirePositive(definition, text);
+            case "nway.message.retry.backoff-seconds" -> {
+                List<String> items = splitList(text);
+                if (items.isEmpty()) {
+                    throw new NwaySystemException("重试退避间隔不能为空");
+                }
+                for (String item : items) {
+                    if (parseNumber(definition, item, 1, 86_400L) <= 0) {
+                        throw new NwaySystemException("重试退避间隔必须大于 0");
+                    }
+                }
+            }
+            case "nway.internal.service.allowed-channels" -> {
+                List<String> items = splitList(text);
+                if (items.isEmpty()) {
+                    throw new NwaySystemException("内部服务允许渠道不能为空");
+                }
+                for (String item : items) {
+                    if (!"*".equals(item)
+                            && !List.of("inbox", "sms", "email", "wxwork", "dingtalk", "inner", "inner_pop").contains(item)) {
+                        throw new NwaySystemException("内部服务允许渠道包含未知值：" + item);
+                    }
+                }
+            }
             case "nway.ai.search.llm-routing-timeout-ms" -> requirePositive(definition, text);
             case "nway.ai.limits.display-max-rows", "nway.ai.limits.display-max-chars",
                  "nway.ai.limits.analysis-max-chars", "nway.ai.limits.analysis-max-rows",

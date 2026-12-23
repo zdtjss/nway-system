@@ -293,19 +293,57 @@ onUnmounted(() => {
 })
 
 // --- Business functions ---
+// 弹窗已展示过的 receiverId（同一标签页内去重；ack 失败不记录，下次轮询重试）
+const SHOWN_IDS_KEY = 'nway_msg_popup_shown_ids'
+function loadShownPopupIds() {
+  try {
+    return new Set(JSON.parse(sessionStorage.getItem(SHOWN_IDS_KEY) || '[]'))
+  } catch (e) {
+    return new Set()
+  }
+}
+const shownPopupIds = ref(loadShownPopupIds())
+
+function persistShownIds() {
+  try {
+    sessionStorage.setItem(SHOWN_IDS_KEY, JSON.stringify(Array.from(shownPopupIds.value).slice(-200)))
+  } catch (e) { /* ignore */ }
+}
+
+/** 弹窗展示后调用 ack 清除 is_new；失败下次轮询重试（至少一次提醒） */
+function ackPopup(receiverId) {
+  if (!receiverId) return
+  const f = new FormData()
+  f.append('receiverId', receiverId)
+  http.post('/message/polling/ack', f).then(({ data }) => {
+    if (data.code === 200) {
+      shownPopupIds.value.add(receiverId)
+      persistShownIds()
+    }
+  }).catch(() => { /* 下次轮询仍会返回，重试 ack */ })
+}
+
 async function pollingMsg() {
   http.get("/message/polling").then(({ data }) => {
     if (data.code === 200) {
-      messageList.value = data.data.data
-      msgNum.value = data.data.total
-      if (messageList.value.length > 0 && messageList.value[0].isNew === true) {
-        showMsg.value = true; dialogMessage.value = messageList.value[0]
+      const payload = data.data || {}
+      messageList.value = payload.data || []
+      msgNum.value = payload.unreadCount || 0
+      const next = messageList.value.find(m => m.isNew === true && !shownPopupIds.value.has(m.receiverId))
+      if (next) {
+        showMsg.value = true
+        dialogMessage.value = next
+        ackPopup(next.receiverId)
       }
     }
   })
 }
 function showAllMsg() { openMenu({ "name": "消息列表", "url": "/views/system/message/messageList", "type": "PAGE", "renderType": "native" }) }
-function msgRead(receiveId) { const f = new FormData(); f.append('receiveId', receiveId); http.post("/message/read", f) }
+function msgRead(receiveId) {
+  const f = new FormData()
+  f.append('receiveId', receiveId)
+  http.post("/message/read", f).then(() => { pollingMsg() })
+}
 function showAllMenu() { if (!currentPageStore.showUserMenu()) return; currentPageStore.setShowIndex(false); router.push({ path: "/main" }) }
 function openMenu(menu) { if (!currentPageStore.showPage(menu)) return; currentPageStore.setShowIndex(false); router.push({ path: "/main" }) }
 function openFav(command) { const menu = favorite.value.favorite.find(item => item.url === command); if (menu) { currentPageStore.showPage(menu) } }

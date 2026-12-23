@@ -58,10 +58,10 @@ VALUES ('ra_cfg_view', 'r_config_center', 'view', '查看', 'LOW', 0, 'ddl', '�
 
 -- ========================================
 -- 运行期配置基线（由 application.yml 迁移；INSERT IGNORE 不覆盖页面已修改值）
---   1. 敏感项（nway.login.external.token、nway.message.wxwork.corpsecret）不写入：
+--   1. 敏感项（nway.login.external.token、nway.message.wxwork.corpsecret、nway.message.dingtalk.app-secret）不写入：
 --      仍由 ENV 提供，或由配置中心页面保存（AES-GCM 加密落库）。
 --   2. 默认值为空的配置项（nway.ai.search.routing-model、nway.message.mail.from、
---      nway.message.wxwork.corpid）不写入，未配置时使用注册表默认空值。
+--      nway.message.wxwork.corpid、nway.message.dingtalk.app-key）不写入，未配置时使用注册表默认空值。
 --   3. nway.ai.tools.lookup-options-enabled / read-file-enabled 不写入：
 --      保留 application-local.yml 等 profile 级 ENV 覆盖；未配置时使用调用点默认值。
 --   4. 部署顺序：先执行本脚本（或通过配置中心“从环境导入”写入实际值），再发布新版
@@ -166,6 +166,40 @@ VALUES
   -- ==================== 消息渠道（运行期，敏感凭据除外） ====================
   ('cfg_msg_wx_agent', 'nway.message.wxwork.agentid', '0', 'INT', 'message', '企业微信 AgentId',
    '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_dingtalk_agent', 'nway.message.dingtalk.agentid', '0', 'INT', 'message', '钉钉 AgentId',
+   '钉钉工作通知应用 AgentId，需同时配置 app-key/app-secret', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_email_on', 'nway.message.email.enabled', 'true', 'BOOLEAN', 'message', '启用邮件渠道',
+   '需同时配置 spring.mail.host', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_mail_reply', 'nway.message.mail.reply-to', '', 'STRING', 'message', '邮件回复地址',
+   '可选 Reply-To 地址', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_sms_on', 'nway.message.sms.enabled', 'false', 'BOOLEAN', 'message', '启用短信渠道',
+   '需同时配置 endpoint 等凭据', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_sms_provider', 'nway.message.sms.provider', 'generic-http', 'STRING', 'message', '短信供应商实现',
+   '供应商 SPI 标识', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_sms_endpoint', 'nway.message.sms.endpoint', '', 'STRING', 'message', '短信供应商接口地址',
+   'http/https URL', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_sms_keyid', 'nway.message.sms.access-key-id', '', 'STRING', 'message', '短信 AccessKeyId',
+   '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_sms_sign', 'nway.message.sms.sign-name', '', 'STRING', 'message', '默认短信签名',
+   '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_sms_phone', 'nway.message.sms.phone-pattern', '^(?:1[3-9]\\d{9}|\\+?[1-9]\\d{6,14})$', 'STRING',
+   'message', '手机号校验正则', '默认支持中国大陆 11 位手机号与 E.164', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_sms_rate', 'nway.message.sms.rate-limit-per-minute', '60', 'INT', 'message', '单租户每分钟短信上限',
+   '<=0 表示不限制', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_sms_daily', 'nway.message.sms.daily-limit', '1000', 'INT', 'message', '单租户每日短信上限',
+   '<=0 表示不限制', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_retry_max', 'nway.message.retry.max-retry', '3', 'INT', 'message', '投递最大重试次数',
+   '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_retry_backoff', 'nway.message.retry.backoff-seconds', '60,300,900', 'LIST', 'message',
+   '投递重试退避间隔（秒）', '逗号分隔', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_max_rcpt', 'nway.message.send.max-recipients', '5000', 'INT', 'message', '单次接收人数上限',
+   '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_max_title', 'nway.message.send.max-title-length', '200', 'INT', 'message', '消息标题长度上限',
+   '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_max_content', 'nway.message.send.max-content-length', '20000', 'INT', 'message', '消息正文长度上限',
+   '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_msg_lease', 'nway.message.dispatch.lease-seconds', '300', 'INT', 'message', '投递抢占租约时长（秒）',
+   '租约过期后其他实例可回收 sending 任务', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
 
   -- ==================== 安全 / 治理（运行期） ====================
   ('cfg_tenant_qps', 'nway.tenant.quota.internal-qps', '1000', 'INT', 'security', '单租户内部接口 QPS',
@@ -178,7 +212,9 @@ VALUES
   ('cfg_int_audience', 'nway.internal.service.audience', 'nway-system', 'STRING', 'security', '内部服务受众',
    '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
   ('cfg_int_scope', 'nway.internal.service.required-scope', 'msg:send', 'STRING', 'security', '内部服务要求 scope',
-   '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW());
+   '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_int_channels', 'nway.internal.service.allowed-channels', 'inbox,sms,email', 'LIST', 'security',
+   '内部服务允许渠道', '逗号分隔；支持 * 表示全部渠道', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW());
 
 -- ========================================
 -- 终态清理：移除 HMAC/legacy JWT 配置，历史 HS 签发值统一归一到 RS256

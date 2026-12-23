@@ -50,6 +50,7 @@ public class OpenAppService {
             "position:read", "position:write", "role:read", "role:write",
             "tenant:read", "tenant:write", "dict:read", "dict:write",
             "menu:read", "menu:write", "msg:read", "msg:write", "msg:send",
+            "msg:sms:send", "msg:email:send", "msg:wxwork:send", "msg:dingtalk:send",
             "dp:check", "file:read", "file:write", "app:read", "app:write",
             "webhook:read", "webhook:write",
             "permission:read", "permission:self");
