@@ -67,7 +67,7 @@ class SysConfigServiceTenantImmutableTest {
     @DisplayName("更新：请求体传的租户被忽略，以库中记录为准")
     void updateKeepsExistingTenant() {
         when(sysConfigDao.queryById("c1")).thenReturn(config("c1", "t1"));
-        when(sysConfigDao.countByKey("k1", "c1")).thenReturn(0L);
+        when(sysConfigDao.countByKey("k1", "c1")).thenReturn(0);
 
         service.save(config("c1", "public"));
 
