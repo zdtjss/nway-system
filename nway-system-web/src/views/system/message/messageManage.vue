@@ -67,7 +67,8 @@
         </div>
 
         <!-- 发送 / 编辑草稿对话框 -->
-        <el-dialog v-model="sendDialogVisible" :title="editingDraftId ? '编辑草稿' : '发送消息'" width="820" destroy-on-close>
+        <el-dialog v-model="sendDialogVisible" :title="editingDraftId ? '编辑草稿' : '发送消息'" width="820" draggable destroy-on-close>
+            <div class="send-dialog-body">
             <el-form :model="sendForm" label-width="90px">
                 <el-form-item label="标题">
                     <el-input v-model="sendForm.title" placeholder="请输入消息标题（邮件渠道必填）" maxlength="200" show-word-limit />
@@ -85,33 +86,45 @@
                     <el-input v-else v-model="sendForm.content" type="textarea" :rows="4"
                         placeholder="使用模板时可留空，由模板渲染" />
                 </el-form-item>
-                <el-form-item label="发送渠道">
-                    <el-select v-model="sendForm.channels" multiple placeholder="请选择发送渠道" style="width: 100%"
-                        @change="onChannelsChange">
-                        <el-option v-for="opt in channelOptions" :key="opt.value" :label="channelOptionLabel(opt)"
-                            :value="opt.value" :disabled="opt.enabled === false" />
-                    </el-select>
-                </el-form-item>
-                <el-form-item label="弹窗提醒">
-                    <el-switch v-model="sendForm.popup" :disabled="!sendForm.channels.includes('inbox')" />
-                    <span style="margin-left:8px;color:#909399;font-size:12px;">仅站内信(inbox)渠道支持弹窗提醒</span>
-                </el-form-item>
-                <el-form-item label="消息模板">
-                    <el-select v-model="sendForm.templateCode" placeholder="不使用模板（自由内容）" clearable filterable
-                        style="width: 100%" @change="onTemplateChange">
-                        <el-option v-for="t in templateOptions" :key="t.id"
-                            :label="`${t.name} (${t.code} / ${channelLabel(t.channel)})`" :value="t.code"
-                            :disabled="t.status !== 'enabled'" />
-                    </el-select>
-                </el-form-item>
+                <el-row :gutter="16">
+                    <el-col :span="12">
+                        <el-form-item label="发送渠道">
+                            <el-select v-model="sendForm.channels" multiple placeholder="请选择发送渠道" style="width: 100%"
+                                @change="onChannelsChange" collapse-tags collapse-tags-tooltip :max-collapse-tags="3">
+                                <el-option v-for="opt in channelOptions" :key="opt.value" :label="channelOptionLabel(opt)"
+                                    :value="opt.value" :disabled="opt.enabled === false" />
+                            </el-select>
+                        </el-form-item>
+                    </el-col>
+                    <el-col :span="12">
+                        <el-form-item label="消息模板">
+                            <el-select v-model="sendForm.templateCode" placeholder="不使用模板（自由内容）" clearable filterable
+                                style="width: 100%" @change="onTemplateChange">
+                                <el-option v-for="t in templateOptions" :key="t.id"
+                                    :label="`${t.name} (${t.code} / ${channelLabel(t.channel)})`" :value="t.code"
+                                    :disabled="t.status !== 'enabled'" />
+                            </el-select>
+                        </el-form-item>
+                    </el-col>
+                </el-row>
                 <el-form-item v-if="sendForm.templateCode" label="模板变量">
                     <el-input v-model="sendForm.templateParamsText" type="textarea" :rows="2"
                         placeholder='JSON 对象，如 {"applicant":"张三","contractName":"年度采购合同"}' />
                 </el-form-item>
-                <el-form-item label="过期时间">
-                    <el-date-picker v-model="sendForm.expireTime" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
-                        placeholder="可选，晚于当前时间" style="width: 220px" />
-                </el-form-item>
+                <el-row :gutter="16">
+                    <el-col :span="12">
+                        <el-form-item label="弹窗提醒">
+                            <el-switch v-model="sendForm.popup" :disabled="!sendForm.channels.includes('inbox')" />
+                            <span class="form-tip">仅站内信(inbox)渠道支持弹窗提醒</span>
+                        </el-form-item>
+                    </el-col>
+                    <el-col :span="12">
+                        <el-form-item label="过期时间">
+                            <el-date-picker v-model="sendForm.expireTime" type="datetime" value-format="YYYY-MM-DD HH:mm:ss"
+                                placeholder="可选，晚于当前时间" style="width: 100%" />
+                        </el-form-item>
+                    </el-col>
+                </el-row>
                 <el-form-item label="接收目标">
                     <div style="width: 100%;">
                         <el-tabs v-model="targetTab" class="target-tabs">
@@ -120,7 +133,7 @@
                                     <el-input v-model="deptKeyword" placeholder="搜索部门名称" clearable size="small" />
                                     <div v-loading="deptTreeLoading" class="target-tree-box">
                                         <el-tree v-if="filteredDeptTree.length" ref="deptTreeRef" :data="filteredDeptTree"
-                                            node-key="id" show-checkbox check-strictly default-expand-all
+                                            node-key="id" show-checkbox default-expand-all
                                             :expand-on-click-node="false"
                                             :props="{ label: 'deptName', children: 'children' }"
                                             @check="onDeptCheck" />
@@ -133,7 +146,7 @@
                                 <div class="target-picker">
                                     <el-select v-model="selectedUserIds" multiple filterable remote reserve-keyword
                                         :remote-method="searchUsers" :loading="userLoading" placeholder="输入姓名或工号搜索用户"
-                                        style="width: 100%" @change="onUsersChange">
+                                        style="width: 100%" @change="onUsersChange" collapse-tags collapse-tags-tooltip :max-collapse-tags="3">
                                         <el-option v-for="u in userSelectOptions" :key="u.employeeId" :value="u.employeeId"
                                             :label="`${u.realName}（${u.employeeId}）`">
                                             <div class="picker-option">
@@ -149,9 +162,8 @@
                                 <div class="target-picker">
                                     <el-select v-model="selectedRoleIds" multiple filterable remote reserve-keyword
                                         :remote-method="searchRoles" :loading="roleLoading" placeholder="输入角色名称或编码搜索角色"
-                                        style="width: 100%" @change="onRolesChange">
-                                        <el-option v-for="r in roleSelectOptions" :key="r.id" :value="r.id"
-                                            :label="`${r.roleName}（${r.roleCode}）`" />
+                                        style="width: 100%" @change="onRolesChange" collapse-tags collapse-tags-tooltip :max-collapse-tags="3">
+                                        <el-option v-for="r in roleSelectOptions" :key="r.id" :value="r.id" :label="`${r.roleName}（${r.roleCode}）`" />
                                     </el-select>
                                     <div class="picker-tip">选择角色后，将向该角色绑定的在职人员发送</div>
                                 </div>
@@ -171,7 +183,7 @@
                         <el-button :loading="previewing" :disabled="sendForm.targets.length === 0" @click="previewTargets">
                             预览接收人
                         </el-button>
-                        <div v-if="previewResult" style="margin-top: 8px; font-size: 13px;">
+                        <div v-if="previewResult" class="preview-result">
                             <div>去重后接收人数：<b>{{ previewResult.recipientCount }}</b></div>
                             <div v-for="(item, idx) in previewResult.targets" :key="idx"
                                 :style="{ color: item.valid ? '#67c23a' : '#f56c6c' }">
@@ -201,6 +213,7 @@
                     </div>
                 </el-form-item>
             </el-form>
+            </div>
             <template #footer>
                 <el-button @click="sendDialogVisible = false">取消</el-button>
                 <el-button v-if="auth.hasPermission(editingDraftId ? 'message:edit' : 'message:create')" :loading="savingDraft"
@@ -469,6 +482,18 @@ const deptNodeMap = computed<Record<string, any>>(() => {
     return map
 })
 
+const deptParentMap = computed<Record<string, string>>(() => {
+    const map: Record<string, string> = {}
+    const walk = (nodes: any[], parentId?: string) => {
+        for (const node of nodes || []) {
+            if (parentId !== undefined) map[String(node.id)] = parentId
+            if (node.children && node.children.length) walk(node.children, String(node.id))
+        }
+    }
+    walk(deptTree.value)
+    return map
+})
+
 const filteredDeptTree = computed(() => {
     const keyword = deptKeyword.value.trim().toLowerCase()
     const filter = (nodes: any[]): any[] => {
@@ -684,13 +709,23 @@ function syncDeptCheckedFromTargets() {
 function onDeptCheck() {
     const checkedIds = getCheckedDeptIds()
     const checkedSet = new Set(checkedIds)
+    // 级联勾选时仅保留最上层被完全选中的部门，避免父子部门重复添加
+    const targetIds = checkedIds.filter(id => {
+        let parentId = deptParentMap.value[id]
+        while (parentId) {
+            if (checkedSet.has(parentId)) return false
+            parentId = deptParentMap.value[parentId]
+        }
+        return true
+    })
+    const targetSet = new Set(targetIds)
     for (let i = sendForm.value.targets.length - 1; i >= 0; i--) {
         const t = sendForm.value.targets[i]
-        if (t.type === 'DEPT' && !checkedSet.has(t.id)) {
+        if (t.type === 'DEPT' && !targetSet.has(t.id)) {
             sendForm.value.targets.splice(i, 1)
         }
     }
-    for (const id of checkedIds) {
+    for (const id of targetIds) {
         if (!sendForm.value.targets.some(t => t.type === 'DEPT' && t.id === id)) {
             sendForm.value.targets.push({ type: 'DEPT', id, name: deptNodeMap.value[id]?.deptName || '' })
         }
@@ -1091,10 +1126,16 @@ function deleteDraft(row: MessageManageVO) {
 .html-content :deep(a) {
     color: #409eff;
 }
+.send-dialog-body {
+    max-height: 65vh;
+    overflow-y: auto;
+    padding-right: 8px;
+}
 .form-tip {
     margin-left: 10px;
     color: #909399;
     font-size: 12px;
+    line-height: 1.5;
 }
 .target-tabs :deep(.el-tabs__header) {
     margin-bottom: 8px;
@@ -1131,7 +1172,18 @@ function deleteDraft(row: MessageManageVO) {
 .selected-targets {
     margin-top: 10px;
     padding-top: 8px;
+    padding-right: 4px;
     border-top: 1px dashed #ebeef5;
+    max-height: 104px;
+    overflow-y: auto;
+}
+.preview-result {
+    margin-top: 8px;
+    padding-right: 4px;
+    font-size: 13px;
+    line-height: 1.6;
+    max-height: 200px;
+    overflow-y: auto;
 }
 .preview-channels {
     margin-top: 6px;

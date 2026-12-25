@@ -29,10 +29,10 @@
                 </div>
             </div>
             <div style="position: absolute;bottom: 20px;right: 30px;display: flex;align-items: center;gap: 20px;">
-                <span @click="loginType = 'domain'" v-if="loginType !== 'domain'" class="login_type_switch">
+                <span @click="loginType = 'domain'" v-if="loginType !== 'domain'" title="密码登录" class="login_type_switch">
                     <el-icon><Lock /></el-icon>
                 </span>
-                <span @click="loginType = 'bio'" v-if="loginType !== 'bio'" class="login_type_switch">
+                <span @click="loginType = 'bio'" v-if="loginType !== 'bio'" title="指纹登录" class="login_type_switch">
                     <el-icon><Fingerprint /></el-icon>
                 </span>
             </div>
@@ -303,8 +303,8 @@ function promptChangeInitialPassword() {
     position: absolute;
     top: 50%;
     left: 50%;
-    width: 350px;
-    height: 300px;
+    width: 360px;
+    height: 310px;
     margin-top: -185px;
     margin-left: -175px;
     background: hsla(0, 0%, 100%, .75);
