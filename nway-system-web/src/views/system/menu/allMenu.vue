@@ -789,6 +789,14 @@ function loadMenuForTop() {
     margin: 15px 5px 5px 5px;
 }
 
+/* 1级菜单（模块名）：比页面级标题（我的常用/系统应用）小一号并加粗，形成清晰的标题层级 */
+.first_menu > .title {
+    font-size: 18px;
+    font-weight: 600;
+    color: #303133;
+    letter-spacing: 0.5px;
+}
+
 .icon {
     width: 16px;
     height: 16px;
@@ -852,11 +860,11 @@ function loadMenuForTop() {
     margin: 10px 0px;
     padding-left: 25px;
     display: inline-block;
-    text-align: center;
+    /* 3级菜单换行时按左对齐排列；单行时分组宽度自适应内容，与居中效果一致 */
+    text-align: left;
 }
 
-/* 分组标题（wform 同步出的模块/目录名，如“QA模块114855”）：与下方 .third_menu 行居中，
-   使模块名显示在其菜单的正上方中央；此前强制左对齐会与居中的菜单行错位。 */
+/* 分组标题（wform 同步出的模块/目录名，如“QA模块114855”）：始终居中显示在分组上方 */
 .second_menu_group > .menu_name {
     padding-left: 0;
     display: flex;
@@ -866,7 +874,7 @@ function loadMenuForTop() {
     text-align: center;
     font-size: 14px;
     font-weight: 600;
-    color: #606266;
+    color: #2f2f30;
     margin-bottom: 6px;
 }
 
@@ -881,6 +889,17 @@ function loadMenuForTop() {
     cursor: pointer;
     display: inline-block;
     position: relative;
+}
+
+/* 3级菜单（页面名）：与搜索结果列表保持统一的字号、配色与主色悬浮反馈 */
+.third_menu .menu_name {
+    font-size: 14px;
+    color: #303133;
+    transition: color 0.15s ease;
+}
+
+.third_menu:hover .menu_name {
+    color: #409eff;
 }
 
 
