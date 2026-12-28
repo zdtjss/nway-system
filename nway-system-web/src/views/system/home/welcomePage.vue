@@ -25,7 +25,75 @@
 </template>
 
 <script setup>
+import { onMounted, onActivated, onDeactivated, onUnmounted } from 'vue'
+import { useCurrentPageStore } from '@/stores/menuStore'
+
 defineOptions({ name: 'welcomePage' })
+
+const currentPageStore = useCurrentPageStore()
+
+// 进入欢迎页后延时展开工具栏，提示用户侧边栏存在；保持一段时间后自动收起
+const HINT_SHOW_DELAY = 500
+const HINT_HOLD_DURATION = 2800
+
+let showTimer = null
+let hideTimer = null
+// 当前展开是否由本提示触发：用户接管（悬停工具栏/打开弹层）后置为 false，不再自动收起
+let hintExpanded = false
+
+function clearTimers() {
+  if (showTimer) { clearTimeout(showTimer); showTimer = null }
+  if (hideTimer) { clearTimeout(hideTimer); hideTimer = null }
+}
+
+function isPointerOnToolbar() {
+  return !!document.querySelector('.toolbar-panel:hover, .trigger-zone:hover')
+}
+
+function hasOpenPopper() {
+  return Array.from(document.querySelectorAll('.el-popper')).some((el) => {
+    const style = window.getComputedStyle(el)
+    return style.display !== 'none' && style.visibility !== 'hidden'
+  })
+}
+
+function collapseHintToolbar() {
+  if (!hintExpanded) return
+  hintExpanded = false
+  if (currentPageStore.toolbarDocked || !currentPageStore.toolbarExpanded) return
+  // 鼠标已在工具栏上（正在寻找菜单）或打开了弹层时不自动收起，交给 toolbar 自身的移出/关闭逻辑
+  if (isPointerOnToolbar() || hasOpenPopper()) return
+  currentPageStore.setToolbarExpanded(false)
+}
+
+function startHint() {
+  clearTimers()
+  hintExpanded = false
+  if (currentPageStore.toolbarDocked) return
+  showTimer = setTimeout(() => {
+    showTimer = null
+    if (currentPageStore.toolbarDocked || currentPageStore.toolbarExpanded) return
+    currentPageStore.setToolbarExpanded(true)
+    hintExpanded = true
+    hideTimer = setTimeout(() => {
+      hideTimer = null
+      collapseHintToolbar()
+    }, HINT_HOLD_DURATION)
+  }, HINT_SHOW_DELAY)
+}
+
+function stopHint() {
+  clearTimers()
+  if (hintExpanded && !currentPageStore.toolbarDocked && !isPointerOnToolbar() && !hasOpenPopper()) {
+    currentPageStore.setToolbarExpanded(false)
+  }
+  hintExpanded = false
+}
+
+onMounted(startHint)
+onActivated(startHint)
+onDeactivated(stopHint)
+onUnmounted(stopHint)
 </script>
 
 <style scoped>
