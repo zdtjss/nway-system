@@ -55,7 +55,7 @@
     <div class="input-row">
       <textarea ref="inputEl" v-model="input" class="chat-input" rows="2"
                 placeholder="输入消息，Enter 发送，Shift + Enter 换行"
-                @keydown="onKeydown" @paste="onPaste"></textarea>
+                @keydown="onKeydown" @paste="onAiPaste"></textarea>
       <div class="input-actions">
         <button v-if="auth.hasPermission('ai_chat:create') || auth.hasPermission('ai_chat:edit')" class="icon-btn" title="添加附件" @click="pickFiles">
           <el-icon><Paperclip /></el-icon>
@@ -204,7 +204,10 @@ function autoResize() {
 // 发送后清空、提示词填入、语音识别写入都会改变输入值，统一跟随高度
 watch(input, () => nextTick(autoResize))
 
-onMounted(autoResize)
+onMounted(() => {
+  autoResize()
+  inputEl.value?.focus()
+})
 
 function focus() {
   inputEl.value?.focus()
