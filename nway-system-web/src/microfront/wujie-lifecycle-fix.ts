@@ -1,52 +1,132 @@
 /**
- * wujie-vue3 收尾钩子补齐（三方缺陷兜底）。
+ * wujie-vue3 卸载收尾修正（三方缺陷兜底，适配 wujie-vue3@2.1.1）。
  *
- * 问题：wujie-vue3@2.1.0 用 Vue 2 的 beforeDestroy 做收尾，而 Vue 3 只认 beforeUnmount
- * （runtime-core 仅注入 bum/um），该钩子永不执行，导致：
- *   1. bus.$onAll(handleEmit) 每次挂载注册、永不注销（EventBus.$emit 会遍历全局
- *      _wujie_all_event 队列，切换次数越多扇出越大）；
- *   2. window.__WUJIE_QUEUE[name] 常驻，长期持有已卸载实例的组件引用。
+ * current.vue 为每个 wujie 应用分配独立承载容器（:key），切换页签会卸载旧 WujieVue
+ * 组件实例。wujie-vue3@2.1.1 的收尾逻辑在此场景下有两个问题：
+ *   1. beforeUnmount 立即从 window.__WUJIE_QUEUE 删除该应用名对应的启动队列。若应用
+ *      首次 startApp 尚未完成，切回同一应用时新实例找不到队列，会绕过原有串行等待，
+ *      与旧实例并发初始化同一个 sandbox；
+ *   2. startApp 完成时若实例已卸载（isUnmounted），会调用 rawStartApp 返回的 destroy()
+ *      销毁 sandbox。alive 模式下该 sandbox 已被同名新实例复用，销毁后页面白屏。
  *
- * 做法：wujie-vue3 导出的是 defineComponent(选项对象)，而 Vue 3 的 defineComponent 对
- * 对象入参原样返回同一个对象（runtime-core: `isFunction(options) ? ... : options`），
- * 且该对象未冻结。因此在首次渲染前补一个 beforeUnmount 即可被正常注入执行。
+ * 修正：
+ *   1. beforeUnmount 保留 isUnmounted 标记与总线监听清理，但队列延迟到本实例启动链
+ *      结束后、且仍未被新实例接管时才删除——启动中切回同名应用时新实例仍挂在同一队列
+ *      尾部串行启动；无新实例接管时启动完成即清理，不产生泄漏；
+ *   2. 重写 methods.startApp：alive 模式下启动完成不因卸载销毁 sandbox（切走只是隐藏，
+ *      sandbox 留给同名新实例复用，真正关闭页签仍由 menuStore 的 destroyApp 销毁）；
+ *      非 alive 模式保持上游“异步创建跨越卸载点则销毁孤儿 sandbox”的行为；
+ *   3. startApp 失败（含卸载后容器脱离文档导致 active 阶段报错）时，清理尚未进入
+ *      start（execFlag 未置位）的同名 sandbox，避免半初始化 sandbox 残留泄漏或污染下次打开。
  *
- * 只做两处"真实泄漏"的清理，不置 isUnmounted：上游那条 isUnmounted 会激活
- * "异步 startApp 续体在卸载后 destroy 沙箱"，而同名应用快速切回时该 destroy 可能
- * 作用在新实例刚复用的同一个 sandbox 上（偶发白屏），收益小于风险。
- *
- * 上游修复后（自带 beforeUnmount）本补丁由 if 守卫自动失效。
+ * 做法：wujie-vue3 导出的是 defineComponent(选项对象)，Vue 3 对对象入参原样返回同一
+ * 选项对象且未冻结，在首次渲染前替换 beforeUnmount 与 methods.startApp 即可生效。
+ * 依赖升级后若这些字段不存在则跳过补丁，不影响启动。
  */
 import WujieVue from 'wujie-vue3'
-import { bus } from 'wujie'
+import { bus, startApp as rawStartApp } from 'wujie'
+import type { startOptions } from 'wujie'
 
-const def = WujieVue as unknown as Record<string, any>
+interface WujieVm {
+    name?: string
+    handleEmit?: (...args: unknown[]) => void
+    startAppQueue?: Promise<unknown>
+    isUnmounted?: boolean
+    $props?: Record<string, unknown>
+    $refs?: { wujie?: HTMLElement }
+}
 
-if (typeof def.beforeUnmount !== 'function' && typeof def.beforeDestroy === 'function') {
-    def.beforeUnmount = function beforeUnmount(this: any) {
-        // 注销全局总线监听：handleEmit 是组件实例上的方法，与本组件注册的是同一引用
-        bus.$offAll(this.handleEmit)
-        // 清理该实例的串行队列：仅当全局队列仍指向本实例的链尾时删除，
-        // 避免误删被同名新实例接管的队列（与上游 clearStartAppQueue 同义）
-        const queueMap = (window as any).__WUJIE_QUEUE
-        if (this.name && queueMap && queueMap[this.name] === this.startAppQueue) {
-            delete queueMap[this.name]
-        }
+interface WujieVueOptions {
+    beforeUnmount?: (this: WujieVm) => void
+    methods?: {
+        startApp?: (this: WujieVm) => Promise<unknown>
+    }
+    __nwayLifecycleFix?: boolean
+}
+
+interface WujieSandbox {
+    execFlag?: boolean
+    destroy?: () => Promise<void>
+}
+
+// 只作用于组件容器，不传给 startApp（与 wujie-vue3 内部 getStartOptions 保持一致）
+const CONTAINER_PROPS = ['width', 'height', 'style']
+
+function buildStartOptions(props: Record<string, unknown>): Record<string, unknown> {
+    const options: Record<string, unknown> = {}
+    Object.keys(props).forEach((key) => {
+        if (!CONTAINER_PROPS.includes(key)) options[key] = props[key]
+    })
+    return options
+}
+
+/** 销毁指定应用名尚未完成启动（execFlag 未置位）的 sandbox；已开始执行脚本的 sandbox 不动 */
+function destroyUnfinishedSandbox(name?: string): Promise<unknown> {
+    try {
+        if (!name) return Promise.resolve()
+        const inject = (window as unknown as {
+            __WUJIE_INJECT?: { idToSandboxMap?: Map<string, { wujie?: WujieSandbox }> }
+        }).__WUJIE_INJECT
+        const sandbox = inject?.idToSandboxMap?.get(name)?.wujie
+        if (!sandbox || sandbox.execFlag || typeof sandbox.destroy !== 'function') return Promise.resolve()
+        return Promise.resolve(sandbox.destroy()).catch((e) => {
+            console.log(e)
+        })
+    } catch (e) {
+        console.log(e)
+        return Promise.resolve()
     }
 }
 
-// 开发环境探针：切换页签前后读取该值，恒定（≤2）说明收尾生效；线性增长说明钩子未执行。
-// 用法：在 wujie 菜单与本地页面之间来回切换 N 次，然后看 window.__NWAY_WUJIE_LISTENERS__
-if (import.meta.env.DEV) {
-    Object.defineProperty(window, '__NWAY_WUJIE_LISTENERS__', {
-        configurable: true,
-        get() {
-            const eventObjMap = (window as any).__WUJIE_INJECT?.appEventObjMap
-            let total = 0
-            eventObjMap?.forEach((eventObj: Record<string, any[]>) => {
-                total += (eventObj['_wujie_all_event'] || []).length
-            })
-            return total
+const options = WujieVue as unknown as WujieVueOptions
+
+if (!options.__nwayLifecycleFix && typeof options.beforeUnmount === 'function' && typeof options.methods?.startApp === 'function') {
+    options.__nwayLifecycleFix = true
+
+    options.beforeUnmount = function beforeUnmount(this: WujieVm) {
+        this.isUnmounted = true
+        // 注销全局总线监听：handleEmit 是组件实例上的方法，与本实例注册的是同一引用
+        if (this.handleEmit) bus.$offAll(this.handleEmit)
+        // 队列延迟清理：启动未结束时保留供同名新实例继续串行排队；
+        // 本链结束（或被新实例接管）后仅在仍指向本实例链尾时删除，避免泄漏
+        const name = this.name
+        const queue = this.startAppQueue
+        if (name && queue) {
+            const cleanup = () => {
+                const queueMap = (window as unknown as { __WUJIE_QUEUE?: Record<string, Promise<unknown>> }).__WUJIE_QUEUE
+                if (queueMap && queueMap[name] === queue) delete queueMap[name]
+            }
+            queue.then(cleanup, cleanup)
         }
-    })
+    }
+
+    options.methods.startApp = function startApp(this: WujieVm): Promise<unknown> {
+        if (this.isUnmounted) return Promise.resolve()
+        const props = this.$props || {}
+        const name = this.name
+        let task: Promise<unknown>
+        try {
+            task = rawStartApp({
+                ...buildStartOptions(props),
+                el: this.$refs?.wujie
+            } as unknown as startOptions)
+        } catch (e) {
+            console.log(e)
+            return destroyUnfinishedSandbox(name)
+        }
+        return task
+            .then((destroy) => {
+                // alive：卸载只是切走页签，sandbox 保留给同名新实例复用，不能销毁；
+                // 非 alive 保持上游的孤儿 sandbox 销毁行为
+                if (this.isUnmounted && !props.alive && typeof destroy === 'function') {
+                    destroy()
+                }
+            })
+            .catch((e) => {
+                console.log(e)
+                // 启动失败，或卸载后容器已脱离文档导致 active 阶段报错：清理未完成启动的
+                // 同名 sandbox，避免残留泄漏或污染下次打开（返回清理 Promise，启动队列会等待）
+                return destroyUnfinishedSandbox(name)
+            })
+    }
 }

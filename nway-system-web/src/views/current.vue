@@ -3,12 +3,13 @@
 
         <micro-app v-if="renderTypePrefix === 'microApp'" :iframe="currentApp.renderType.indexOf('-iframe') > 0"
             :name="currentApp.name" :url="currentApp.host" :default-page="currentApp.defaultPage" keep-alive keep-router-state
-            :data="microAppData"
             @error="onMicroAppError"
             @mounted="onMicroAppReady"
             @aftershow="onMicroAppReady"></micro-app>
 
-        <WujieVue v-if="renderTypePrefix === 'wujie'" :name="currentApp.name" :url="currentApp.host"
+        <!-- key：每个 wujie 实例独占承载容器。wujie destroy 会清空 sandbox.el（即组件根 div），
+             复用同一组件实例时关闭后台 wujie 页签会误清当前页签 DOM；即使 wujie 后续修复也无副作用 -->
+        <WujieVue v-if="renderTypePrefix === 'wujie'" :key="currentApp.name + '|' + currentApp.renderType" :name="currentApp.name" :url="currentApp.host"
             :degrade="currentApp.renderType.indexOf('-iframe') > 0" alive :sync="true"
             :props="wujieProps"
             :plugins="wujiePlugins"
@@ -91,8 +92,9 @@ function buildAuthData(app, withWorkTenant = true) {
     return data
 }
 
-// micro-app 初始数据：通过 :data 注入 token、用户信息与工作租户，运行时变更由 syncAuthToSubApps 同步
-const microAppData = computed(() => buildAuthData(currentApp.value))
+// micro-app 鉴权数据统一由 syncAuthToSubApps 显式 setData 推送，不再使用 :data 属性绑定：
+// 复用 <micro-app> 元素切换 A→B 时，Vue 先改 name/url（micro-app 延迟处理，appName 仍是 A），
+// 后写 data 属性会把 B 的租户/用户误推给 A；显式推送无此顺序依赖。
 
 // wujie 初始 props：仅注入一次（非响应式），运行时变更由 syncAuthToSubApps 按实例名定向推送。
 // appName 供子应用订阅"属于自己的"实例事件——alive 下多实例并存，全局广播会把租户串给其它存活实例。
@@ -369,42 +371,78 @@ function onWujieActivated(appWindow) {
     }
 }
 
-// 鉴权信息变更时，向当前子应用实时同步（token 滑动续期后子应用仍持有旧 token）
+// 鉴权信息变更时，向子应用实时同步（token 滑动续期后子应用仍持有旧 token）
 let stopAuthSync = null
 // 登出时通知子应用清空自己的登录态（与宿主同源共享存储的 wujie 实例由 clearUser 直接清理）
 let stopLogoutSync = null
+
+/**
+ * 向所有存活的 micro-app 实例投递数据（含 keep-alive 隐藏的后台页签）。
+ * 当前应用可能尚未完成注册（加载中），一并按 name 写入事件中心缓存。
+ */
+function syncAllMicroApps(data) {
+    const names = new Set(microApp.getAllApps())
+    const app = currentApp.value
+    if (app && app.name && app.renderType && app.renderType.startsWith('microApp')) {
+        names.add(app.name)
+    }
+    names.forEach((name) => microApp.setData(name, data))
+}
+
+/** 是否存在存活的 wujie 实例（含 alive 隐藏的后台页签），避免无实例时全局广播告警 */
+function hasAliveWujieApp() {
+    try {
+        const cache = window.__WUJIE_INJECT && window.__WUJIE_INJECT.idToSandboxMap
+        if (!cache || typeof cache.values !== 'function') return false
+        for (const entry of cache.values()) {
+            if (entry && entry.wujie) return true
+        }
+    } catch (e) {
+        // 忽略：wujie 内部结构变化时退化为不广播全局事件
+    }
+    return false
+}
+
 function syncAuthToSubApps(withWorkTenant = true) {
     const app = currentApp.value
-    if (!app || !app.host || !app.renderType) return
-    const data = buildAuthData(app, withWorkTenant)
-    const prefix = app.renderType.split('-')[0]
-    if (prefix === 'microApp') {
-        // micro-app 按 app.name 精确投递，天然不会串给其它应用
-        microApp.setData(app.name, data)
-    } else if (prefix === 'wujie') {
-        // 按实例名定向发送：携带工作租户的同步只影响当前实例
-        bus.$emit('nway:auth-change:' + app.name, data)
-        // 续期只推 token（不含工作租户），额外广播全局事件：
-        // 兼容按文档订阅 'nway:auth-change' 的子应用，且不会串改其它存活实例的租户
-        if (!withWorkTenant) bus.$emit('nway:auth-change', data)
+    const prefix = app && app.renderType ? app.renderType.split('-')[0] : ''
+    const hasCurrentSubApp = !!(app && app.host && app.renderType)
+
+    if (withWorkTenant) {
+        // 携带工作租户的同步只发给当前实例，避免串改其它存活实例的租户
+        if (!hasCurrentSubApp) return
+        const data = buildAuthData(app, true)
+        if (prefix === 'microApp') {
+            microApp.setData(app.name, data)
+        } else if (prefix === 'wujie') {
+            bus.$emit('nway:auth-change:' + app.name, data)
+        }
+        return
     }
+
+    // token 续期只推 token+user（不含工作租户）：覆盖所有存活实例（含后台保活页签）
+    const data = buildAuthData(app, false)
+    syncAllMicroApps(data)
+    if (prefix === 'wujie') {
+        bus.$emit('nway:auth-change:' + app.name, data)
+    }
+    // 兼容按文档订阅 'nway:auth-change' 的 wujie 子应用，且不会串改其它存活实例的租户
+    if (prefix === 'wujie' || hasAliveWujieApp()) bus.$emit('nway:auth-change', data)
 }
 
 /**
- * 登出广播：token 已清空，显式告知子应用移除自身登录态。
- * wujie 全局广播可覆盖所有存活实例；micro-app 按当前应用投递。
+ * 登出广播：token 已清空，显式告知所有存活子应用移除自身登录态。
+ * micro-app 逐个实例投递；wujie 定向 + 全局广播覆盖所有存活实例。
  */
 function broadcastLogout() {
-    const app = currentApp.value
-    if (!app || !app.host || !app.renderType) return
     const payload = { token: '', user: null, logout: true }
-    const prefix = app.renderType.split('-')[0]
-    if (prefix === 'microApp') {
-        microApp.setData(app.name, payload)
-    } else if (prefix === 'wujie') {
+    syncAllMicroApps(payload)
+    const app = currentApp.value
+    const isWujieCurrent = !!(app && app.host && app.renderType && app.renderType.split('-')[0] === 'wujie')
+    if (isWujieCurrent) {
         bus.$emit('nway:auth-change:' + app.name, payload)
-        bus.$emit('nway:auth-change', payload)
     }
+    if (isWujieCurrent || hasAliveWujieApp()) bus.$emit('nway:auth-change', payload)
 }
 
 onMounted(() => {
@@ -412,6 +450,8 @@ onMounted(() => {
     stopAuthSync = auth.onTokenChange(() => syncAuthToSubApps(false))
     // 登出/登录失效：告知子应用移除自身 token（同源实例的存储已由 auth.clearUser 清理）
     stopLogoutSync = auth.onLogout(() => broadcastLogout())
+    // 首屏/刷新恢复：显式推送一次鉴权数据（替代原 :data 属性绑定，早于子应用启动写入事件中心）
+    syncAuthToSubApps()
     // 子应用沙箱 window.print 接管（打印空白页修复）
     installSandboxPrintPatch()
     // 首屏已恢复页签时，同样需要计时（否则刷新后直接白屏不会提示）

@@ -54,6 +54,48 @@ function clearWujieSyncParam(name) {
   }
 }
 
+/**
+ * 销毁指定外部菜单对应的子应用运行时实例（wujie / micro-app / iFrame），
+ * 仅释放运行时资源，不改动 pageList 页签。
+ * @param {{ url?: string }} menu
+ * @param {{ deferMicroApp?: boolean }} options
+ */
+function destroySubAppRuntime(menu, { deferMicroApp = false } = {}) {
+  if (!menu) return
+  const app = buildApp(menu)
+  if (!app || !app.renderType) return
+
+  if (app.renderType.indexOf('wujie') !== -1) {
+    // wujie：destroyApp 彻底销毁 iframe + shadowRoot + wujie 实例 + 所有缓存
+    Promise.resolve(destroyAppWujie(app.name)).catch((e) => {
+      console.warn('wujie 销毁失败', e)
+    })
+    // 实例销毁后其路由同步参数立即失效，必须清掉，
+    // 否则重开同一菜单时会被旧路由覆盖（如提交成功后子应用内部跳转的页面）
+    clearWujieSyncParam(app.name)
+  } else if (app.renderType.indexOf('microApp') !== -1) {
+    const destroy = () => {
+      if (!microApp.getAllApps().includes(app.name)) return
+      microApp.unmountApp(app.name, { destroy: true }).catch((e) => {
+        console.warn('microApp 卸载失败，保持实例以避免渲染异常', e)
+      })
+    }
+    // 延迟到 Vue 完成 v-if 卸载后再销毁，避免与 Vue 对同一 DOM 节点的移除竞争。
+    // setTimeout(0) 为宏任务，晚于 Vue 的微任务刷新，此时 <micro-app> 已被移除并触发
+    // disconnectedCallback（keep-alive 应用进入 hidden 状态）；destroy:true 会同时
+    // 清除 keep-alive 缓存并从 appInstanceMap 移除该应用。
+    if (deferMicroApp) setTimeout(destroy, 0)
+    else destroy()
+  } else if (app.renderType === 'iFrame') {
+    const store = useIframeAppStore()
+    // 传 host 而非完整 url：open() 时 iframe.src 即为 buildApp 处理后的 host（已去除 query），
+    // 菜单 url 带 query 时按完整 url 前缀匹配将找不到 iframe，导致关闭不销毁、重开复用旧实例
+    if (store.iframeList.some((item) => item.dataset.host && item.dataset.host.startsWith(app.host))) {
+      store.destroyIframe(app.host)
+    }
+  }
+}
+
 export const useCurrentPageStore = defineStore('currentPage', {
   state: () => {
     const snap = readOpenTabs()
@@ -184,30 +226,7 @@ export const useCurrentPageStore = defineStore('currentPage', {
       }
 
       if (menu.url.startsWith("http://") || menu.url.startsWith("https://")) {
-        const app = buildApp(menu)
-        if (app && app.renderType) {
-          if (app.renderType.indexOf("wujie") !== -1) {
-            // wujie：destroyApp 彻底销毁 iframe + shadowRoot + wujie 实例 + 所有缓存
-            destroyAppWujie(app.name)
-            // 实例销毁后其路由同步参数立即失效，必须清掉，
-            // 否则重开同一菜单时会被旧路由覆盖（如提交成功后子应用内部跳转的页面）
-            clearWujieSyncParam(app.name)
-          } else if (app.renderType.indexOf("microApp") !== -1) {
-            // 延迟到 Vue 完成 v-if 卸载后再销毁，避免与 Vue 对同一 DOM 节点的移除竞争。
-            // setTimeout(0) 为宏任务，晚于 Vue 的微任务刷新，此时 <micro-app> 已被移除并触发
-            // disconnectedCallback（keep-alive 应用进入 hidden 状态）；destroy:true 会同时
-            // 清除 keep-alive 缓存并从 appInstanceMap 移除该应用。
-            setTimeout(() => {
-              microApp.unmountApp(app.name, { destroy: true }).catch((e) => {
-                console.warn('microApp 卸载失败，保持实例以避免渲染异常', e)
-              })
-            }, 0)
-          } else if (app.renderType === "iFrame") {
-            // 传 host 而非完整 url：open() 时 iframe.src 即为 buildApp 处理后的 host（已去除 query），
-            // 菜单 url 带 query 时按完整 url 前缀匹配将找不到 iframe，导致关闭不销毁、重开复用旧实例
-            useIframeAppStore().destroyIframe(app.host)
-          }
-        }
+        destroySubAppRuntime(menu, { deferMicroApp: true })
       }
 
       for (let i = 0; i < this.pageList.length; i++) {

@@ -3,9 +3,10 @@ import { createPinia } from 'pinia'
 import App from './App.vue'
 import router from './router'
 import WujieVue from "wujie-vue3";
-// 补齐 wujie-vue3 的卸载收尾（上游用 Vue 2 的 beforeDestroy，Vue 3 不会调用）——须早于首次渲染
+// 修正 wujie-vue3 卸载收尾（延迟清理启动队列、alive 卸载不销毁共享 sandbox）——须早于首次渲染
 import '@/microfront/wujie-lifecycle-fix'
 import microApp from '@micro-zoe/micro-app'
+import { installHistoryStateGuard } from '@/microfront/history-state-guard'
 import camelCase from 'camelcase';
 
 import ElementPlus from 'element-plus'
@@ -61,5 +62,9 @@ microApp.start({
     'router-mode': 'state',
     iframeSrc: new URL('empty.html', location.origin + import.meta.env.BASE_URL).href,
 })
+
+// 保留 history.state：wujie 路由同步以 replaceState(null, ...) 写地址栏，会清空
+// Vue Router 与 micro-app（router-mode=state）写入的状态；须在 microApp.start 之后安装
+installHistoryStateGuard()
 
 app.mount('#app')

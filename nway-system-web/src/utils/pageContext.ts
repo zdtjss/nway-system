@@ -279,24 +279,38 @@ export async function capturePageScreenshot(meta: PageMeta): Promise<File | null
     if (!node) return null
 
     const { domToCanvas } = await import('modern-screenshot')
-    const canvas = await domToCanvas(node, {
-        scale: captureScale(node),
-        backgroundColor: '#ffffff',
-        maximumCanvasSize: MAX_IMAGE_PIXELS,
-        // iframe 内节点与宿主不是同一 realm，不能用 instanceof Element 判断
-        filter: (target: Node) => {
-            const classList = (target as Element)?.classList
-            return !classList?.contains?.('gs-root')
-        },
-        features: { restoreScrollPosition: true }
-    })
+    let canvas: HTMLCanvasElement | null = null
+    let sized: HTMLCanvasElement | null = null
+    try {
+        canvas = await domToCanvas(node, {
+            scale: captureScale(node),
+            backgroundColor: '#ffffff',
+            maximumCanvasSize: MAX_IMAGE_PIXELS,
+            // iframe 内节点与宿主不是同一 realm，不能用 instanceof Element 判断
+            filter: (target: Node) => {
+                const classList = (target as Element)?.classList
+                return !classList?.contains?.('gs-root')
+            },
+            features: { restoreScrollPosition: true }
+        })
 
-    const sized = fitCanvas(canvas)
-    let blob = await canvasToBlob(sized, 0.92)
-    if (blob && blob.size > MAX_IMAGE_BYTES) {
-        blob = await canvasToBlob(sized, 0.78)
+        sized = fitCanvas(canvas)
+        let blob = await canvasToBlob(sized, 0.92)
+        if (blob && blob.size > MAX_IMAGE_BYTES) {
+            blob = await canvasToBlob(sized, 0.78)
+        }
+        if (!blob) throw new Error('页面截图生成失败')
+
+        return new File([blob], `页面截图-${timestamp()}.jpg`, { type: 'image/jpeg' })
+    } finally {
+        // 主动释放画布（6MP RGBA 约 24MB），避免多常驻子应用叠加时瞬时峰值残留
+        if (sized && sized !== canvas) {
+            sized.width = 0
+            sized.height = 0
+        }
+        if (canvas) {
+            canvas.width = 0
+            canvas.height = 0
+        }
     }
-    if (!blob) throw new Error('页面截图生成失败')
-
-    return new File([blob], `页面截图-${timestamp()}.jpg`, { type: 'image/jpeg' })
 }
