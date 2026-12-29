@@ -1,8 +1,13 @@
 package com.nway.system.identity.web.admin;
 
 import com.nway.system.identity.service.UserLoginKeyService;
+import com.nway.system.identity.service.WebAuthnService;
 import com.nway.system.openplatform.service.OpenSsoService;
 import com.nway.system.common.security.PublicApi;
+import com.nway.system.identity.web.model.BioChallengeDto;
+import com.nway.system.identity.web.model.BioLoginChallengeVo;
+import com.nway.system.identity.web.model.BioRegisterChallengeVo;
+import com.nway.system.identity.web.model.BioRegistrationDto;
 import com.nway.system.identity.web.model.ExternalChangePasswordDto;
 import com.nway.system.identity.web.model.LoginDto;
 import com.nway.system.common.security.LoginUser;
@@ -28,6 +33,8 @@ public class LoginController {
     private LoginService loginService;
     @Autowired
     private UserLoginKeyService loginKeyService;
+    @Autowired
+    private WebAuthnService webAuthnService;
     @Autowired
     private OpenSsoService openSsoService;
 
@@ -116,18 +123,48 @@ public class LoginController {
     }
 
     /**
-     * 绑定PC端指纹/面容标识
+     * 生物识别登录：签发一次性 challenge（匿名路径，见 url.anonymous）。
      */
-    @PostMapping("updateBioPc")
-    public Result<Void> updateBioPc(String bioKey) {
-        loginKeyService.updateBioPc(bioKey);
+    @PostMapping("bio/challenge")
+    public Result<BioLoginChallengeVo> bioChallenge(@Validated @RequestBody BioChallengeDto dto) {
+        return Result.ok(webAuthnService.createLoginChallenge(dto.getClientType(), dto.getCredentialId()));
+    }
+
+    /**
+     * 生物识别注册：签发一次性 challenge（需登录）。
+     */
+    @PostMapping("bio/register/challenge")
+    public Result<BioRegisterChallengeVo> bioRegisterChallenge(@Validated @RequestBody BioChallengeDto dto) {
+        LoginUser current = LoginUserContext.current();
+        return Result.ok(webAuthnService.createRegisterChallenge(
+                current.getEmployeeId(), current.getRealName(), dto.getClientType()));
+    }
+
+    /**
+     * 生物识别注册：校验注册响应并保存凭证（需登录）。
+     */
+    @PostMapping("bio/register")
+    public Result<Void> bioRegister(@Validated @RequestBody BioRegistrationDto dto) {
+        webAuthnService.register(LoginUserContext.current().getEmployeeId(), dto);
         return Result.ok();
     }
 
-    @PostMapping("updateBioMobile")
-    public Result<Void> updateBioMobile(String bioKey) {
-        loginKeyService.updateBioMobile(bioKey);
+    /**
+     * 解绑当前用户的生物识别凭证（需登录）。
+     */
+    @PostMapping("bio/unbind")
+    public Result<Void> bioUnbind(@RequestParam String clientType) {
+        webAuthnService.unbind(LoginUserContext.current().getEmployeeId(), clientType);
         return Result.ok();
+    }
+
+    /**
+     * 查询当前用户指定终端是否已绑定生物识别凭证（需登录）。
+     */
+    @GetMapping("bio/status")
+    public Result<Map<String, Boolean>> bioStatus(@RequestParam String clientType) {
+        boolean bound = webAuthnService.isBound(LoginUserContext.current().getEmployeeId(), clientType);
+        return Result.ok(Map.of("bound", bound));
     }
 
     /**

@@ -47,7 +47,7 @@
 
         <div class="table-wrap">
           <el-table v-loading="loading" :data="interfaces" stripe border height="100%" style="width: 100%">
-            <el-table-column prop="name" label="名称" min-width="150" />
+            <el-table-column prop="name" label="名称" min-width="130" />
             <el-table-column prop="interfaceCode" label="接口编码" min-width="150" show-overflow-tooltip />
             <el-table-column prop="description" label="描述" min-width="250" show-overflow-tooltip />
             <el-table-column label="应用" width="110">
@@ -58,7 +58,7 @@
                 <span v-else>-</span>
               </template>
             </el-table-column>
-            <el-table-column label="租户" width="120">
+            <el-table-column label="租户" width="100">
               <template #default="scope">
                 <el-tag v-if="scope.row.tenantCode === 'public'" size="small" type="warning">公共租户</el-tag>
                 <el-tooltip v-else-if="scope.row.tenantCode" :content="scope.row.tenantCode" placement="top">
@@ -67,18 +67,18 @@
                 <span v-else>-</span>
               </template>
             </el-table-column>
-            <el-table-column prop="httpMethod" label="方法" width="90" />
-            <el-table-column label="风险" width="120">
+            <el-table-column prop="httpMethod" label="方法" width="80" />
+            <el-table-column label="风险" width="90">
               <template #default="scope">
                 <el-tag size="small" :type="riskTag(scope.row.riskLevel)">{{ riskLabel(scope.row.riskLevel) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="状态" width="100">
+            <el-table-column label="状态" width="90">
               <template #default="scope">
                 <el-tag size="small" :type="statusTag(scope.row.status)">{{ statusLabel(scope.row.status) }}</el-tag>
               </template>
             </el-table-column>
-            <el-table-column label="访问权限" width="160">
+            <el-table-column label="访问权限" width="130">
               <template #default="scope">
                 <el-tag size="small" :type="scope.row.accessMode === 'PUBLIC' ? 'info' : 'warning'">
                   {{ scope.row.accessMode === 'PUBLIC' ? '公开' : '受控' }}
@@ -89,9 +89,9 @@
                 </span>
               </template>
             </el-table-column>
-            <el-table-column prop="version" label="版本" width="80" />
+            <el-table-column prop="version" label="版本" width="60" />
             <el-table-column prop="modifiedTime" label="更新时间" width="170" />
-            <el-table-column label="操作" width="390" fixed="right">
+            <el-table-column label="操作" width="300" fixed="right">
               <template #default="scope">
                 <el-button link type="primary" v-if="auth.hasPermission('ai_interface:grant')" @click="openPermissions(scope.row)">权限</el-button>
                 <el-button link type="primary" v-if="auth.hasPermission('ai_interface:edit')" @click="openEdit(scope.row)">编辑</el-button>
@@ -159,7 +159,13 @@
                 </div>
               </template>
             </el-table-column>
-            <el-table-column prop="status" label="状态" width="100" />
+            <el-table-column label="状态" width="100">
+              <template #default="scope">
+                <el-tag size="small" :type="scope.row.status === 'ACTIVE' ? 'success' : 'info'">
+                  {{ scope.row.status === 'ACTIVE' ? '激活' : '停用' }}
+                </el-tag>
+              </template>
+            </el-table-column>
             <el-table-column label="操作" width="160" fixed="right">
               <template #default="scope">
                 <el-button v-if="auth.hasPermission('ai_interface:create')" link type="primary" @click="openModelEdit(scope.row)">编辑</el-button>
@@ -2420,5 +2426,9 @@ function statusTag(status?: string) {
   font-size: 13px;
   font-weight: 600;
   color: #606266;
+}
+
+.el-button+.el-button {
+    margin-left: 3px;
 }
 </style>

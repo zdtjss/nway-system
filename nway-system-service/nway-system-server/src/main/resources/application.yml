@@ -35,6 +35,7 @@ spring:
 url:
   anonymous:
     - '/login'
+    - '/login/bio/challenge'
     - '/login/getLoginUser'
     - '/login/refresh'
     # 登录前密码已过期：凭旧密码自助改密
@@ -83,6 +84,13 @@ nway:
     external:
       # 内部调用凭据（敏感）：保留 ENV
       token: ${EXTERNAL_AUTH_TOKEN:X-Nway-Token}
+  webauthn:
+    # 指纹/面容登录（WebAuthn）RP ID，为空时按请求 Origin 主机名推导（适合同域部署）
+    rp-id: ${WEBAUTHN_RP_ID:}
+    # 允许的站点 Origin（英文逗号分隔），为空时按请求 Origin 头做同源校验
+    allowed-origins: ${WEBAUTHN_ALLOWED_ORIGINS:}
+    # challenge 有效期（秒）
+    challenge-ttl-seconds: ${WEBAUTHN_CHALLENGE_TTL_SECONDS:300}
   security:
     # 可信反向代理地址（精确 IP / CIDR / 前缀通配，逗号分隔）。
     # 仅填写真实入口代理/Ingress 的地址或精确网段，禁止填整个私网段；

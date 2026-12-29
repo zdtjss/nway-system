@@ -27,4 +27,14 @@ public class LoginDto {
      */
     @NotNull(message = "登录类型不能为空")
     private String loginType;
+
+    /**
+     * 生物识别登录：服务端签发的一次性 challengeId
+     */
+    private String challengeId;
+
+    /**
+     * 生物识别登录：WebAuthn 断言签名数据
+     */
+    private BioAssertionDto bioAssertion;
 }

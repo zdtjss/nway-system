@@ -412,7 +412,7 @@ async function handleDelete(row) {
 }
 
 .meta-remark {
-    max-width: 420px;
+    max-width: 600px;
     overflow: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;

@@ -30,20 +30,6 @@ public class UserLoginKeyDao {
         return sqlExecutor.queryFirst(queryBuilder);
     }
 
-    public UserLoginKey getByBioMobile(String bioMobile) {
-        QueryBuilder queryBuilder = SQL.query(UserLoginKey.class)
-                .eq(UserLoginKey::getBioMobile, bioMobile)
-                .eq(UserLoginKey::getIsValid, true);
-        return sqlExecutor.queryFirst(queryBuilder);
-    }
-
-    public UserLoginKey getByBioPc(String bioPc) {
-        QueryBuilder queryBuilder = SQL.query(UserLoginKey.class)
-                .eq(UserLoginKey::getBioPc, bioPc)
-                .eq(UserLoginKey::getIsValid, true);
-        return sqlExecutor.queryFirst(queryBuilder);
-    }
-
     /**
      * 按工号更新登录凭证的租户编码（用户跨租户迁移专用）。
      * <p>
@@ -60,8 +46,6 @@ public class UserLoginKeyDao {
     public int updateByEmployeeId(UserLoginKey loginKey) {
         UpdateBuilder updateBuilder = SQL.update(UserLoginKey.class).ignoreInvalid(true);
         updateBuilder.set(UserLoginKey::getPassword, loginKey.getPassword());
-        updateBuilder.set(UserLoginKey::getBioPc, loginKey.getBioPc());
-        updateBuilder.set(UserLoginKey::getBioMobile, loginKey.getBioMobile());
         updateBuilder.set(UserLoginKey::getPwdResetRequired, loginKey.getPwdResetRequired());
         updateBuilder.eq(UserLoginKey::getEmployeeId, loginKey.getEmployeeId());
         return sqlExecutor.update(updateBuilder);

@@ -11,7 +11,7 @@ db/
 ├── 02_permission_authz.sql            # 权限与导航：角色 / 菜单 / 资源 / 统一授权
 ├── 03_organization.sql                # 组织架构：部门 / 岗位 / 任职
 ├── 04_identity_user.sql               # 用户身份：用户 / 登录凭证 / 默认管理员
-├── 05_dict_config.sql                 # 字典与系统配置
+├── 05_dict_config.sql                 # 字典
 ├── 06_message_center.sql              # 消息中心
 ├── 07_file_center.sql                 # 文件中心
 ├── 08_open_platform.sql               # 开放平台
@@ -35,7 +35,7 @@ OA / BPM 集成演示脚本（OA 租户 + BPM 流程菜单）不属于本目录�
 | `02_permission_authz.sql` | 权限与导航 | `sys_role`、`sys_user_role`、`sys_menu`、`sys_favorite_menu`、`sys_admin_tenant`、`sys_resource`、`sys_resource_action`、`sys_grant`、`sys_grant_template`、`sys_grant_change`、`sys_authz_version`；管理员角色、平台导航菜单、管理员全量授权、全局授权版本 | 01 | 必需 |
 | `03_organization.sql` | 组织架构 | `sys_dept`、`sys_user_dept`、`sys_position`、`sys_user_position` | 01 | 必需 |
 | `04_identity_user.sql` | 用户身份 | `sys_user`、`sys_user_login_key`；默认管理员 `admin`（密码 `1`）及其角色绑定 | 01、02 | 必需 |
-| `05_dict_config.sql` | 字典与配置 | `sys_dict_type`、`sys_dict_item`、`sys_config` | 01 | 必需 |
+| `05_dict_config.sql` | 字典 | `sys_dict_type`、`sys_dict_item` | 01 | 必需 |
 | `06_message_center.sql` | 消息中心 | `message_info`、`message_target`、`message_receiver`、`message_send_log`（投递任务/Outbox）、`message_template`；消息模板、渠道归一（`inbox`+`popup`）与索引 | 01 | 必需 |
 | `07_file_center.sql` | 文件中心 | `sys_file` | 01 | 使用文件能力时必需 |
 | `08_open_platform.sql` | 开放平台 | `sys_open_app`、`sys_open_webhook`、`sys_open_api_log` | 01 | 使用开放平台时必需 |

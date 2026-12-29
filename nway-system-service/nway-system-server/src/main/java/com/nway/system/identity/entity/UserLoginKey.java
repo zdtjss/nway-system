@@ -23,14 +23,6 @@ public class UserLoginKey extends BaseEntity {
      */
     private String password;
     /**
-     * 移动端指纹/面容标识
-     */
-    private String bioMobile;
-    /**
-     * PC端指纹/面容标识
-     */
-    private String bioPc;
-    /**
      * 微信id
      */
     private String weixinId;

@@ -54,7 +54,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="名称" min-width="180">
+        <el-table-column label="名称" min-width="150">
           <template #default="{ row }">
             <div class="name-cell">
               <span class="name-text">{{ row.name }}</span>
@@ -62,7 +62,7 @@
             </div>
           </template>
         </el-table-column>
-        <el-table-column label="主目标接口" min-width="200">
+        <el-table-column label="主目标接口" min-width="150">
           <template #default="{ row }">
             <template v-if="row.primaryTarget">
               <span class="name-text">{{ row.primaryTarget.name || row.primaryTarget.interfaceCode }}</span>
@@ -76,18 +76,18 @@
             <span v-else>-</span>
           </template>
         </el-table-column>
-        <el-table-column label="步骤" min-width="240">
+        <el-table-column label="步骤" min-width="250">
           <template #default="{ row }">
             <span class="chain-text">{{ chainText(row) }}</span>
           </template>
         </el-table-column>
-        <el-table-column label="写操作" width="150">
+        <el-table-column label="写操作" width="90">
           <template #default="{ row }">
             <el-tag v-if="row.writeCount" size="small" type="warning">1 个写操作（提交时确认）</el-tag>
             <el-tag v-else size="small" type="info">只读</el-tag>
           </template>
         </el-table-column>
-        <el-table-column label="应用" width="110">
+        <el-table-column label="应用" width="130">
           <template #default="{ row }">
             <span>{{ appLabel(row.appCode) }}</span>
           </template>
@@ -98,14 +98,13 @@
           </template>
         </el-table-column>
         <el-table-column prop="version" label="版本" width="70" />
-        <el-table-column prop="modifiedTime" label="更新时间" width="165" />
-        <el-table-column label="操作" width="260" fixed="right">
+        <el-table-column prop="modifiedTime" label="更新时间" width="175" />
+        <el-table-column label="操作" width="230" fixed="right">
           <template #default="{ row }">
             <el-button link type="primary" @click="openEdit(row)">编排</el-button>
             <el-button link type="primary" @click="copyGroup(row)">复制</el-button>
             <el-button link type="primary" @click="openCoverage(row)">权限</el-button>
-            <el-button v-if="row.status !== 'PUBLISHED'" link type="success"
-                       @click="publish(row)">发布</el-button>
+            <el-button v-if="row.status !== 'PUBLISHED'" link type="success" @click="publish(row)">发布</el-button>
             <el-button v-else link type="warning" @click="offline(row)">下线</el-button>
             <el-button link type="danger" @click="remove(row)">删除</el-button>
           </template>
@@ -415,6 +414,10 @@ defineExpose({ openCreateFromInterface, loadGroups })
 }
 
 .ml6 {
+  margin-left: 6px;
+}
+
+.el-button+.el-button {
   margin-left: 6px;
 }
 </style>

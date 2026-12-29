@@ -1,7 +1,7 @@
 <template>
     <div class="login_bg">
         <div class="login_area">
-            <div style="margin-bottom: 20px;font-size: 30px;margin-top: -30px;">
+            <div style="margin-bottom: 10px;font-size: 30px;margin-top: -50px;">
                 统一工作台
             </div>
             <div v-if="loginType == 'domain'">
@@ -32,10 +32,11 @@
                 <span @click="loginType = 'domain'" v-if="loginType !== 'domain'" title="密码登录" class="login_type_switch">
                     <el-icon><Lock /></el-icon>
                 </span>
-                <span @click="loginType = 'bio'" v-if="loginType !== 'bio'" title="指纹登录" class="login_type_switch">
+                <span @click="switchToBio" v-if="loginType !== 'bio' && bioAvailable" title="指纹/面容登录" class="login_type_switch">
                     <el-icon><Fingerprint /></el-icon>
                 </span>
             </div>
+            <div v-if="errMsg" class="login_err">{{ errMsg }}</div>
         </div>
     </div>
 </template>
@@ -43,7 +44,7 @@
 <script setup>
 import { ref, onMounted, watch, nextTick } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
-import { client, parsers, server } from '@passwordless-id/webauthn'
+import { client } from '@passwordless-id/webauthn'
 import { Lock } from '@element-plus/icons-vue'
 import Fingerprint from '@/assets/icon/Fingerprint.vue'
 import http from '@/js/httpProxy.js'
@@ -52,43 +53,64 @@ import auth from '@/js/auth.js'
 const route = useRoute()
 const router = useRouter()
 
-const loginType = ref('bio')
+const loginType = ref('domain')
 const loginName = ref('')
 const password = ref('')
 const avatar = ref("")
 const errMsg = ref("")
 const loading = ref(false)
+const bioAvailable = ref(false)
 
 const bioLocalStorageKey = "nway_system_bio_credential_id"
+// 显式退出登录后写入 sessionStorage 的标记：回登录页时只展示 bio 界面、不自动唤起识别框
+const bioSkipAutoLoginKey = "nway_system_bio_skip_auto_login"
 
-onMounted(() => {
+onMounted(async () => {
     avatar.value = auth.getAvatar()
     const credentialId = window.localStorage.getItem(bioLocalStorageKey)
-    if (credentialId && client.isAvailable()) {
+    let platformAvailable = false
+    try {
+        // 仅检测平台认证器（Windows Hello / Touch ID / Face ID 等），避免无指纹设备的浏览器误显示生物识别入口
+        platformAvailable = await client.isLocalAuthenticator()
+    } catch (e) {
+        platformAvailable = false
+    }
+    bioAvailable.value = platformAvailable
+    if (credentialId && platformAvailable) {
         loginType.value = 'bio'
-        nextTick(async () => {
-            try {
-                await login('bio')
-            } catch (e) {
-                // 静默失败
-            }
-        })
+        if (sessionStorage.getItem(bioSkipAutoLoginKey)) {
+            // 显式退出登录后的首次进入：不自动唤起，避免"退出即重新登录"
+            sessionStorage.removeItem(bioSkipAutoLoginKey)
+        } else {
+            login('bio')
+        }
     } else {
         loginType.value = 'domain'
+        nextTick(() => {
+            document.getElementById("loginName")?.focus()
+        })
     }
 })
 
 watch(() => loginType.value, (newVal) => {
     if (newVal === 'domain') {
         nextTick(() => {
-            document.getElementById("loginName").focus()
+            document.getElementById("loginName")?.focus()
         })
     }
 })
 
+/** 密码界面点击指纹图标切换到生物识别时立即唤起系统验证框 */
+function switchToBio() {
+    if (loading.value) return
+    loginType.value = 'bio'
+    login('bio')
+}
+
 async function login(type) {
     if (loading.value) return
     loading.value = true
+    errMsg.value = ''
     try {
         if ("password" === type) {
             await loginPwd()
@@ -96,32 +118,46 @@ async function login(type) {
             await loginBio()
         }
     } catch (e) {
-        // 生物识别取消等异常保持静默，与自动登录逻辑一致
+        handleClientError(e)
     } finally {
         loading.value = false
     }
+}
+
+function handleClientError(e) {
+    if (e?.code && PASSWORD_CHANGE_CODES.includes(e.code)) {
+        promptExpiredPassword()
+        return
+    }
+    if (e?.message === '无法获取用户信息') {
+        // 服务端已不存在该凭证（如升级后需重新注册），清理失效的本地提示
+        window.localStorage.removeItem(bioLocalStorageKey)
+        errMsg.value = '本机指纹/面容凭证已失效，请使用密码登录后重新注册'
+        return
+    }
+    // 用户取消系统验证框时静默返回，不提示错误
+    if (e?.name === 'NotAllowedError' || e?.name === 'AbortError') {
+        return
+    }
+    errMsg.value = e?.response?.data?.msg || e?.message || '登录失败'
 }
 
 function handleForgotPassword() {
     ElMessage.info('请联系管理员重置密码')
 }
 
-function loginPwd() {
-    const params = {
+async function loginPwd() {
+    const { data } = await http.post("/login", {
         name: loginName.value,
         key: password.value,
         clientType: "pc",
         loginType: "password"
+    })
+    if (data.code === 200) {
+        afterLogin(data.data)
+    } else {
+        handleLoginError(data)
     }
-    return http.post("/login", params).then(({ data }) => {
-        if (data.code === 200) {
-            afterLogin(data.data)
-        } else {
-            handleLoginError(data)
-        }
-    }).catch((error) => {
-        errMsg.value = error.message || '登录失败';
-    });
 }
 
 /** 密码过期 / 首次登录需改密：直接引导自助改密，避免用户卡在登录页 */
@@ -170,6 +206,10 @@ function promptExpiredPassword() {
 }
 
 async function loginBio() {
+    if (!client.isAvailable()) {
+        errMsg.value = '当前浏览器不支持生物识别'
+        return
+    }
     const credential = window.localStorage.getItem(bioLocalStorageKey)
     // 兼容旧版直接存储的裸 credentialId（非 JSON），统一按 { id, transports } 处理
     let allowCredential = null
@@ -180,31 +220,58 @@ async function loginBio() {
             allowCredential = { id: credential, transports: [] }
         }
     }
-    // 第一个参数指定值，可以简化用户选择的操作
-    let authentication = await client.authenticate({
-        allowCredentials: allowCredential == null ? [] : [allowCredential],
-        challenge: server.randomChallenge()
+    const allowCredentials = allowCredential ? [allowCredential] : []
+
+    // challenge 必须由服务端签发并一次性校验
+    const challengeResp = await http.post('/login/bio/challenge', {
+        clientType: 'pc',
+        credentialId: allowCredential?.id
     })
+    const { challenge, challengeId, rpId } = challengeResp.data.data
 
-    const authenticationParsed = await parsers.parseAuthentication(authentication);
-
-    return http.post("/login", {
-        key: authenticationParsed.credentialId,
-        clientType: "pc",
-        loginType: "bio"
-    }).then(({ data }) => {
-        if (data.code === 200) {
-            if (authenticationParsed.credentialId) {
-                // 与注册时保持一致：以 JSON 形式存储，避免下次登录 JSON.parse 失败
-                window.localStorage.setItem(bioLocalStorageKey, JSON.stringify({ id: authenticationParsed.credentialId, transports: [] }))
-            }
-            afterLogin(data.data)
-        } else {
-            handleLoginError(data)
+    let authentication
+    try {
+        authentication = await client.authenticate({
+            challenge,
+            domain: rpId || undefined,
+            allowCredentials,
+            userVerification: 'required',
+            hints: ['client-device']
+        })
+    } catch (e) {
+        // 用户取消（NotAllowedError / AbortError）时静默返回，不提示错误
+        if (e?.name !== 'NotAllowedError' && e?.name !== 'AbortError') {
+            errMsg.value = '生物识别验证失败，请重试'
         }
-    }).catch((error) => {
-        errMsg.value = error.message || '登录失败'
-    });
+        return
+    }
+
+    const response = await http.post('/login', {
+        key: authentication.id,
+        clientType: 'pc',
+        loginType: 'bio',
+        challengeId,
+        bioAssertion: {
+            id: authentication.id,
+            rawId: authentication.rawId,
+            clientDataJSON: authentication.response.clientDataJSON,
+            authenticatorData: authentication.response.authenticatorData,
+            signature: authentication.response.signature,
+            userHandle: authentication.response.userHandle
+        }
+    })
+    const data = response.data
+    if (data.code === 200) {
+        if (authentication.id) {
+            const transports = allowCredential?.id === authentication.id
+                ? (allowCredential.transports || [])
+                : []
+            window.localStorage.setItem(bioLocalStorageKey, JSON.stringify({ id: authentication.id, transports }))
+        }
+        afterLogin(data.data)
+    } else {
+        handleLoginError(data)
+    }
 }
 
 /**
@@ -352,6 +419,18 @@ function promptChangeInitialPassword() {
     align-items: center;
     gap: 4px;
     cursor: pointer;
+}
+
+.login_err {
+    position: absolute;
+    left: 0;
+    right: 0;
+    bottom: 40px;
+    padding: 0 16px;
+    text-align: center;
+    font-size: 12px;
+    line-height: 1.4;
+    color: #f56c6c;
 }
 
 .login_btn.loading {

@@ -22,7 +22,8 @@
 
     <!-- Quick actions row: icons with tooltips -->
     <div class="dropdown-quick-actions">
-      <span v-if="bioAvailable" class="dropdown-action-icon" title="注册指纹/面容" @click.stop="emit('register')"><el-icon><Fingerprint /></el-icon></span>
+      <span v-if="bioAvailable" class="dropdown-action-icon" :title="bioBound ? '重新注册指纹/面容' : '注册指纹/面容'" @click.stop="emit('register')"><el-icon><Fingerprint /></el-icon></span>
+      <span v-if="bioAvailable && bioBound" class="dropdown-action-icon" title="解绑指纹/面容" @click.stop="emit('unbind')"><el-icon><CircleClose /></el-icon></span>
       <span class="dropdown-action-icon" :title="toolbarDocked ? '取消固定工具栏' : '固定工具栏'" @click.stop="emit('toggle-dock')"><el-icon><Lock v-if="toolbarDocked" /><Unlock v-else /></el-icon></span>
       <span class="dropdown-action-icon dropdown-action-logout" title="退出登录" @click.stop="emit('logout')"><el-icon><SwitchButton /></el-icon></span>
     </div>
@@ -49,7 +50,7 @@
 
 <script setup>
 import { ref } from 'vue'
-import { ArrowRight, Lock, Unlock, SwitchButton } from '@element-plus/icons-vue'
+import { ArrowRight, CircleClose, Lock, Unlock, SwitchButton } from '@element-plus/icons-vue'
 import Fingerprint from '@/assets/icon/Fingerprint.vue'
 
 defineProps({
@@ -60,9 +61,10 @@ defineProps({
   messageList: { type: Array, default: () => [] },
   toolbarDocked: { type: Boolean, default: false },
   layoutPosition: { type: String, default: 'top' },
-  bioAvailable: { type: Boolean, default: false }
+  bioAvailable: { type: Boolean, default: false },
+  bioBound: { type: Boolean, default: false }
 })
-const emit = defineEmits(['msg-read', 'register', 'toggle-dock', 'logout', 'switch-layout'])
+const emit = defineEmits(['msg-read', 'register', 'unbind', 'toggle-dock', 'logout', 'switch-layout'])
 
 const layoutSectionOpen = ref(false)
 const layoutPositions = [

@@ -57,7 +57,7 @@
         <el-dropdown placement="bottom-end" @command="userPreference" @visible-change="onDropdownToggle">
           <div class="h-avatar-wrap"><i class="avatar"></i><span class="msg_num" v-if="msgNum > 0">{{ msgNum }}</span></div>
           <template #dropdown>
-            <UserPanelContent ref="panelContentRef" show-user-info :user-name="userName" :tenant-name="tenantName" :msg-num="msgNum" :message-list="messageList" :toolbar-docked="toolbarDocked" :layout-position="layoutPosition" :bio-available="client.isAvailable()" @msg-read="msgRead" @register="register" @toggle-dock="toggleDock" @logout="userPreference('logout')" @switch-layout="switchLayout">
+            <UserPanelContent ref="panelContentRef" show-user-info :user-name="userName" :tenant-name="tenantName" :msg-num="msgNum" :message-list="messageList" :toolbar-docked="toolbarDocked" :layout-position="layoutPosition" :bio-available="bioAvailable" :bio-bound="bioBound" @msg-read="msgRead" @register="register" @unbind="unbindBio" @toggle-dock="toggleDock" @logout="userPreference('logout')" @switch-layout="switchLayout">
               <template #more-msg>
                 <el-dropdown-item @click="showAllMsg()" divided>更多消息</el-dropdown-item>
               </template>
@@ -127,7 +127,7 @@
               <span class="msg_num" v-if="msgNum > 0">{{ msgNum }}</span>
             </div>
           </template>
-          <UserPanelContent ref="panelContentRef" :user-name="userName" :tenant-name="tenantName" :msg-num="msgNum" :message-list="messageList" :toolbar-docked="toolbarDocked" :layout-position="layoutPosition" :bio-available="client.isAvailable()" @msg-read="msgRead" @register="register" @toggle-dock="toggleDock" @logout="userPreference('logout')" @switch-layout="switchLayout">
+          <UserPanelContent ref="panelContentRef" :user-name="userName" :tenant-name="tenantName" :msg-num="msgNum" :message-list="messageList" :toolbar-docked="toolbarDocked" :layout-position="layoutPosition" :bio-available="bioAvailable" :bio-bound="bioBound" @msg-read="msgRead" @register="register" @unbind="unbindBio" @toggle-dock="toggleDock" @logout="userPreference('logout')" @switch-layout="switchLayout">
             <template #more-msg>
               <div class="v-popover-link" @click="showAllMsg(); userPopoverVisible = false">更多消息</div>
             </template>
@@ -157,7 +157,7 @@ import auth from '@/js/auth.js'
 import { storeToRefs } from 'pinia'
 import { useCurrentPageStore } from '@/stores/menuStore'
 import { notifyPageActivated } from '@/js/subAppBridge'
-import { client, parsers, server } from '@passwordless-id/webauthn'
+import { client } from '@passwordless-id/webauthn'
 import { SwitchButton } from '@element-plus/icons-vue'
 import UserPanelContent from './UserPanelContent.vue'
 
@@ -177,6 +177,9 @@ const panelContentRef = ref(null)
 const dropdownOpen = ref(false)
 const userPopoverVisible = ref(false)
 const bioLocalStorageKey = "nway_system_bio_credential_id"
+const bioSkipAutoLoginKey = "nway_system_bio_skip_auto_login"
+const bioAvailable = ref(false)
+const bioBound = ref(false)
 let pollingTimer = null
 let hideTimer = null
 
@@ -269,6 +272,7 @@ onMounted(() => {
     userName.value = user.realName || user.userName || ''
     tenantName.value = user.tenantName || ''
   }
+  initBioState()
   // 始终加载：首次进入由 loadMenu 内部跳转首页；刷新后恢复页签时也要刷新常用菜单与按钮权限
   loadMenu()
   // 恢复页签后 showIndex 已有值，loadMenu 不会跳首页，此处兜底把内容区挂到 /main（如刷新时地址停在 /）
@@ -375,16 +379,98 @@ function close(menu) {
   if (currentPageStore.pageList.length === 0) { showHome() }
 }
 
-async function register() {
-  if (!client.isAvailable()) { ElMessage({ showClose: true, message: '您的设备不支持生物识别', type: 'error' }); return }
+function showBioError(error, fallback) {
+  // http 拦截器已对业务/HTTP 错误弹过提示，仅客户端本地异常需要兜底展示
+  if (!error?.code && !error?.response) {
+    ElMessage(error?.message || fallback)
+  }
+}
+
+async function initBioState() {
   try {
-    let registration = await client.register({ challenge: server.randomChallenge(), user: { id: auth.getUser().employeeId, name: auth.getUser().realName } })
-    const parsed = parsers.parseRegistration(registration)
-    window.localStorage.setItem(bioLocalStorageKey, JSON.stringify({ id: parsed.credential.id, transports: parsed.credential.transports }))
-    const params = new URLSearchParams(); params.append("bioKey", parsed.credential.id)
-    const resp = await http.post("/login/updateBioPc", params, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
-    if (resp.data.code == 200) { ElMessage("注册成功") } else { ElMessage(resp.data.msg || "注册失败") }
-  } catch (error) { ElMessage(error.message || "注册过程中发生错误") }
+    bioAvailable.value = await client.isLocalAuthenticator()
+  } catch (e) {
+    bioAvailable.value = false
+  }
+  try {
+    const resp = await http.get('/login/bio/status', { params: { clientType: 'pc' } })
+    bioBound.value = resp.data?.data?.bound === true
+  } catch (e) {
+    bioBound.value = false
+  }
+}
+
+async function register() {
+  if (!bioAvailable.value) {
+    ElMessage({ showClose: true, message: '您的设备不支持指纹/面容识别', type: 'error' })
+    return
+  }
+  try {
+    const challengeResp = await http.post('/login/bio/register/challenge', { clientType: 'pc' })
+    const { challenge, challengeId, rpId, userId, userName, displayName } = challengeResp.data.data
+    let registration
+    try {
+      registration = await client.register({
+        challenge,
+        domain: rpId || undefined,
+        user: { id: userId, name: userName, displayName: displayName || userName },
+        userVerification: 'required',
+        hints: ['client-device'],
+        attestation: false,
+        discoverable: 'preferred',
+        customProperties: {
+          authenticatorSelection: {
+            authenticatorAttachment: 'platform',
+            userVerification: 'required',
+            residentKey: 'preferred'
+          }
+        }
+      })
+    } catch (e) {
+      if (e?.name === 'NotAllowedError') {
+        ElMessage('已取消生物识别注册')
+        return
+      }
+      throw new Error('生物识别注册失败，请重试')
+    }
+    const resp = await http.post('/login/bio/register', {
+      clientType: 'pc',
+      challengeId,
+      credentialId: registration.id,
+      rawId: registration.rawId,
+      clientDataJSON: registration.response.clientDataJSON,
+      authenticatorData: registration.response.authenticatorData,
+      publicKey: registration.response.publicKey,
+      publicKeyAlgorithm: registration.response.publicKeyAlgorithm,
+      transports: registration.response.transports || []
+    })
+    if (resp.data.code === 200) {
+      // 仅在服务端校验并保存成功后才写入本地凭证提示
+      window.localStorage.setItem(bioLocalStorageKey, JSON.stringify({
+        id: registration.id,
+        transports: registration.response.transports || []
+      }))
+      bioBound.value = true
+      ElMessage('注册成功')
+    } else {
+      ElMessage(resp.data.msg || '注册失败')
+    }
+  } catch (error) {
+    showBioError(error, '注册过程中发生错误')
+  }
+}
+
+async function unbindBio() {
+  try {
+    const params = new URLSearchParams()
+    params.append('clientType', 'pc')
+    await http.post('/login/bio/unbind', params, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } })
+    window.localStorage.removeItem(bioLocalStorageKey)
+    bioBound.value = false
+    ElMessage('已解绑指纹/面容')
+  } catch (error) {
+    showBioError(error, '解绑失败，请重试')
+  }
 }
 
 function userPreference(command) {
@@ -394,7 +480,11 @@ function userPreference(command) {
     const params = new URLSearchParams(); params.append("clientType", "pc")
     http.post("/login/logout", params, { headers: { 'Content-Type': 'application/x-www-form-urlencoded' } }).then((resp) => {
       auth.clearUser()
-      if (resp.data.code == 200) { location.href = '/login' } else { ElMessage(resp.data.msg) }
+      if (resp.data.code == 200) {
+        // 标记显式退出登录：登录页默认展示 bio 界面但不自动唤起识别框
+        sessionStorage.setItem(bioSkipAutoLoginKey, '1')
+        location.href = '/login'
+      } else { ElMessage(resp.data.msg) }
     }).catch((error) => { ElMessage(error) })
   }
 }

@@ -283,7 +283,6 @@ INSERT INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, t
 ('m_sys_msg',          'm_sys_grp_config', '消息列表',   '/views/system/message/messageList',                     'message',     'nway-system', 'message',    'PAGE', NULL, 4, 1, 'default', '001', '系统', NOW(), 0),
 ('m_sys_msg_manage',   'm_sys_grp_config', '消息发送管理', '/views/system/message/messageManage',                 'message',     'nway-system', 'message',    'PAGE', NULL, 7, 1, 'default', '001', '系统', NOW(), 0),
 ('m_sys_msg_template', 'm_sys_grp_config', '消息模板管理', '/views/system/message/messageTemplate',               'message',     'nway-system', 'message',    'PAGE', NULL, 8, 1, 'default', '001', '系统', NOW(), 0),
-('m_sys_sys_config', 'm_sys_grp_config', '系统配置',   '/views/system/sysConfig/sysConfigList',    'setting',     'nway-system', 'sys_config', 'PAGE', NULL, 5, 1, 'default', '001', '系统', NOW(), 0),
 ('m_sys_file',       'm_sys_grp_config', '文件管理',   '/views/system/file/fileList',              'folder',      'nway-system', 'file',       'PAGE', NULL, 6, 1, 'default', '001', '系统', NOW(), 0);
 
 -- 平台导航 —— 系统监控

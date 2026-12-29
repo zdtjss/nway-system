@@ -3,14 +3,12 @@ package com.nway.system.identity.service;
 import com.nway.system.identity.support.TokenInvalidator;
 import com.nway.system.common.enums.ErrorCodeEnum;
 import com.nway.system.common.exception.NwaySystemException;
-import com.nway.system.common.security.LoginUserContext;
 import com.nway.system.identity.dao.UserLoginKeyDao;
 import com.nway.system.identity.entity.User;
 import com.nway.system.identity.entity.UserLoginKey;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
 
@@ -69,14 +67,6 @@ public class UserLoginKeyService {
 
     public UserLoginKey getByLoginName(String loginName) {
         return loginKeyDao.getByLoginName(loginName);
-    }
-
-    public UserLoginKey getByBioMobile(String bioMobile) {
-        return loginKeyDao.getByBioMobile(hashBio(bioMobile));
-    }
-
-    public UserLoginKey getByBioPc(String bioPc) {
-        return loginKeyDao.getByBioPc(hashBio(bioPc));
     }
 
     /**
@@ -163,36 +153,6 @@ public class UserLoginKeyService {
     }
 
     /**
-     * 绑定PC端指纹/面容标识
-     */
-    @Transactional(rollbackFor = Exception.class)
-    public void updateBioPc(String bioPc) {
-        String employeeId = LoginUserContext.current().getEmployeeId();
-        UserLoginKey loginKey = new UserLoginKey();
-        loginKey.setEmployeeId(employeeId);
-        loginKey.setBioPc(hashBio(bioPc));
-        int effect = loginKeyDao.updateByEmployeeId(loginKey);
-        if (effect != 1) {
-            throw new NwaySystemException("登录信息修改失败");
-        }
-    }
-
-    /**
-     * 绑定移动端指纹/面容标识
-     */
-    @Transactional(rollbackFor = Exception.class)
-    public void updateBioMobile(String bioMobile) {
-        String employeeId = LoginUserContext.current().getEmployeeId();
-        UserLoginKey loginKey = new UserLoginKey();
-        loginKey.setEmployeeId(employeeId);
-        loginKey.setBioMobile(hashBio(bioMobile));
-        int effect = loginKeyDao.updateByEmployeeId(loginKey);
-        if (effect != 1) {
-            throw new NwaySystemException("登录信息修改失败");
-        }
-    }
-
-    /**
      * 验证密码是否匹配（BCrypt）
      *
      * @param rawPassword    原始密码
@@ -203,21 +163,4 @@ public class UserLoginKeyService {
         return PASSWORD_ENCODER.matches(rawPassword, encodedPassword);
     }
 
-    /**
-     * 生物识别标识哈希（SHA-256，用于精确匹配查找）。
-     * 生物识别场景不需要慢哈希（非密码），用 SHA-256 足够。
-     */
-    private String hashBio(String key) {
-        try {
-            java.security.MessageDigest md = java.security.MessageDigest.getInstance("SHA-256");
-            byte[] hash = md.digest(key.getBytes(java.nio.charset.StandardCharsets.UTF_8));
-            StringBuilder sb = new StringBuilder();
-            for (byte b : hash) {
-                sb.append(String.format("%02x", b));
-            }
-            return sb.toString();
-        } catch (java.security.NoSuchAlgorithmException e) {
-            throw new RuntimeException("SHA-256 not available", e);
-        }
-    }
 }

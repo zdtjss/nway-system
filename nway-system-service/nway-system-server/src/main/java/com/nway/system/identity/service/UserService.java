@@ -57,6 +57,8 @@ public class UserService {
     @Autowired
     private UserLoginKeyService loginKeyService;
     @Autowired
+    private com.nway.system.identity.dao.UserBioCredentialDao userBioCredentialDao;
+    @Autowired
     private TokenInvalidator tokenInvalidator;
     @Autowired
     private SysDeptDao sysDeptDao;
@@ -348,8 +350,9 @@ public class UserService {
         userDeptDao.deleteByEmployee(employeeId);
         // 2. 清空岗位任职（岗位归属旧租户）
         userPositionDao.deleteByEmployee(employeeId);
-        // 3. 登录凭证随用户迁移租户，否则用户改密等按当前租户过滤的更新会命中 0 行
+        // 3. 登录凭证与生物识别凭证随用户迁移租户，否则按当前租户过滤的更新会命中 0 行
         loginKeyDao.updateTenantCodeByEmployeeId(employeeId, newTenant);
+        userBioCredentialDao.updateTenantCodeByEmployeeId(employeeId, newTenant);
         // 4. 解绑与用户新租户不一致的角色（public 共享角色保留）
         List<UserRole> userRoles = userRoleDao.queryByUser(List.of(employeeId));
         if (!CollectionUtils.isEmpty(userRoles)) {

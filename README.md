@@ -60,7 +60,7 @@
 
 **nway-system 是一个面向企业内部信息管理系统、支持多团队协作的一体化操作平台**：一个门户整合所有系统，一套中台提供全部公共能力；各团队独立开发、独立部署，通过统一契约接入平台；一个悬浮球将「菜单检索、AI 问答、业务办理」集中在手边；一个办公智能体将「查系统、填表单、走流程」简化为一句自然语言指令。
 
-平台的价值不在于再造一个后台，而在于把 **1 到 N 个系统** 收敛为 **1 个门户 + 1 套中台**：
+平台的价值不在于再造一个后台，而在于把 **N 个系统** 收敛为 **1 个门户 + 1 套中台**：
 
 - **对员工**：一个入口、一次登录、一句话办事——高频功能固定在「我的常用」，长尾菜单交给悬浮球：悬停、输入两个字符（汉字 / 全拼 / 首字母均可）、回车即达；想问 AI 时同一个悬浮球一键开启对话，当前页面就是上下文，全程不离开正在处理的工作。
 - **对团队**：不绑技术栈、不做重复建设——三套微前端内核按菜单选择，登录、权限、组织、消息、文件等能力由中台统一提供。
@@ -430,18 +430,18 @@ Token 滑动续期、登出、切换工作租户均由宿主统一广播，子�
 
 ```text
 登录页
-  └─ client.authenticate({ challenge })
-       └─ 操作系统平台认证器（指纹 / 面容）
-            └─ 返回 credentialId（生物特征与私钥不出本机）
-                 └─ POST /login { loginType: "bio", clientType: "pc", key: credentialId }
-                      └─ BioAuthorization：按 PC / 移动端凭证映射用户
-                           └─ 签发平台 JWT
+  └─ POST /login/bio/challenge（服务端签发一次性 challenge）
+       └─ client.authenticate({ challenge, userVerification: "required" })
+            └─ 操作系统平台认证器（指纹 / 面容）签名 challenge
+                 └─ POST /login { loginType: "bio", challengeId, bioAssertion: {...} }
+                      └─ 服务端校验 challenge/origin/rpIdHash/UV，并用已保存公钥验签
+                           └─ 绑定凭证归属用户 → 签发平台 JWT
 ```
 
 #### 选择指纹 / 面容登录的原因
 
 - **标准化**：底层遵循 W3C WebAuthn（FIDO2）标准，由浏览器与操作系统共同实现，不依赖特定硬件厂商。
-- **本机验证**：指纹 / 面容数据与私钥通常由 TPM、Secure Enclave 等安全硬件保管，平台只接收凭证 ID。
+- **本机验证**：指纹 / 面容数据与私钥通常由 TPM、Secure Enclave 等安全硬件保管，平台只保存公钥并在登录时验证认证器签名。
 - **抗钓鱼攻击**：凭证与站点来源（RP ID）绑定，仿冒域名无法复用。
 - **系统级体验**：直接复用 Windows Hello、Touch ID、Face ID 等系统能力，无需安装额外应用。
 - **可降级**：设备不支持或验证失败时，可随时切换账号密码，不阻断登录。
@@ -449,9 +449,11 @@ Token 滑动续期、登出、切换工作租户均由宿主统一广播，子�
 
 设计要点：
 
-- **与身份源解耦**：即使账号密码走外部统一身份认证，指纹 / 面容登录仍校验平台本地凭证（`sys_user_login_key.bio_pc` / `bio_mobile`），互不影响。
+- **与身份源解耦**：即使账号密码走外部统一身份认证，指纹 / 面容登录仍校验平台本地的 WebAuthn 凭证（`sys_user_bio_credential`），互不影响；改密/重置密码不会清空生物凭证，需要撤销时使用用户面板的“解绑指纹/面容”。
+- **服务端验签**：服务端签发一次性 challenge 并保存公钥；登录时校验 challenge、origin、rpIdHash、UP/UV 标记、BE/BS 标记一致性与签名计数器，credentialId 本身不能作为登录凭据。
+- **隐私**：WebAuthn `user.id` 使用随机不透明 `userHandle`（同一用户同一终端稳定复用），不暴露工号等个人信息；登录断言会校验 `userHandle` 与注册值一致。
 - **PC / 移动端分离**：同一用户可为不同终端绑定不同凭证。
-- **体验优先**：检测到本地已绑定凭证且设备支持时，登录页自动进入指纹 / 面容登录模式并尝试登录；失败静默处理，用户可随时切换到账号密码。
+- **体验优先**：检测到本地已绑定凭证且设备支持时，登录页进入指纹 / 面容登录模式；不会自动拉起认证，失败会展示原因并提示重试，用户可随时切换到账号密码。
 - **安全上下文**：浏览器仅在 HTTPS 或 `localhost` 下允许调用指纹 / 面容认证器，生产环境需启用 HTTPS。
 
 #### JWT 会话与权限模型
@@ -692,7 +694,7 @@ flowchart TB
 | UI | Element Plus 2.14、Sass、Element Plus Icons |
 | 微前端 | [`@micro-zoe/micro-app`](https://jd-opensource.github.io/micro-app/docs.html) 1.0.0-rc.32、[`wujie-vue3`](https://wujie-micro.github.io/doc/) 2.1、原生 `iframe` |
 | 全局搜索与页面理解 | [`pinyin-pro`](https://github.com/zh-lx/pinyin-pro) 3.29（拼音检索）、[`modern-screenshot`](https://github.com/qq15725/modern-screenshot) 4.7（DOM 截图）、Web Speech API（语音输入 / 播报） |
-| 指纹 / 面容登录 | [`@passwordless-id/webauthn`](https://github.com/passwordless-id/webauthn) 2.4（WebAuthn / FIDO2） |
+| 指纹 / 面容登录 | [`@passwordless-id/webauthn`](https://github.com/passwordless-id/webauthn) 2.5（WebAuthn / FIDO2）+ 服务端验签 |
 | 后端 | Spring Boot 4.1、Java 21、Maven 多模块、Druid、Spring Data Redis、Caffeine、jjwt 0.12、BCrypt |
 | 数据访问 | [nway-jdbc](https://github.com/zdtjss/nway-jdbc) 1.7（自研单表 ORM） |
 | AI 运行时 | AgentScope HarnessAgent 2.1.0-BETA1、OpenAI 兼容模型扩展、Redis / JDBC 状态存储 |
@@ -703,12 +705,13 @@ flowchart TB
 
 | 指标 | 数量 |
 | --- | --- |
-| 后端控制器 | 41 |
-| HTTP 映射注解 | 265 |
-| 核心数据表 | 36 |
-| 后端测试文件 | 57 |
+| 后端主代码 Java 文件 | 526 |
+| 后端控制器 | 45 |
+| HTTP 映射注解 | 270 |
+| 核心数据表 | 42 |
+| 后端测试文件 | 84 |
 
-> 静态统计截至 2026-12-03：映射注解为 `nway-system-server` 主代码（剔除注释）中的 `@GetMapping` / `@PostMapping` 等注解数量；数据表为 `db/` 脚本中 `CREATE TABLE` 去重统计。仅用于说明工程规模，不代表运行时性能。
+> 静态统计截至 2026-12-29：控制器为标注 `@RestController` / `@Controller` 的类数量；映射注解为 `nway-system-server` 主代码（剔除注释）中的 `@GetMapping` / `@PostMapping` 等注解数量；数据表为 `db/` 脚本中 `CREATE TABLE` 去重统计。仅用于说明工程规模，不代表运行时性能。
 
 ### 关键设计决策
 
@@ -724,6 +727,55 @@ flowchart TB
 | 写操作强制人工确认 | AI 可以准备和发起，但关键动作必须由人确认 |
 | 权限 fail-closed | 无租户上下文、无授权、无内部服务令牌时一律拒绝，而非放行 |
 | 前后端分离 + 多阶段镜像 | 前端由 Nginx 托管并反向代理后端，后端以 JRE 镜像独立部署 |
+
+### 代码视角：定位、作用、价值与亮点
+
+以下结论均以源码为依据，便于对照代码核验。
+
+#### 定位
+
+| 组成 | 代码位置 | 代码证据 |
+| --- | --- | --- |
+| 统一门户 | `nway-system-web/` | 静态路由仅 4 条，页面全部由后端菜单动态渲染，按渲染类型分发到三种微前端内核（[router/index.ts](nway-system-web/src/router/index.ts)、[current.vue](nway-system-web/src/views/current.vue)） |
+| 能力中台 | `nway-system-service/nway-system-server/` | 526 个主代码 Java 文件，14 个业务域：`ai` 100、`message` 81、`identity` 78、`authorization` 44、`openplatform` 35、`common` 31、`configcenter` 30、`jwt` 26、`portal` 25、`file` 18、`tenant` 18、`metadata` 17、`config` 16、`audit` 6 |
+| 对外契约 | `nway-system-message-api`、`nway-system-authz-sdk` | 消息统一契约与外部系统可独立依赖的鉴权 SDK（功能权限 + 数据权限） |
+
+#### 作用与代码落地
+
+| 作用 | 代码落地 |
+| --- | --- |
+| 统一入口 | 三内核六渲染；统一页签保活（`KeepAlive` / `keep-alive` / `alive`）；宿主统一注入 Token；子应用页签桥四条通道统一收口（[subAppBridge.js](nway-system-web/src/js/subAppBridge.js)） |
+| 统一授权 | `@RequiresPermission` 注解为唯一事实源，注解解析器在请求期、启动清单与接口扫描三处共用；`AuthzDecisionService` 为唯一决策内核，DENY 优先、ALLOW 并集，每次决策产出 `decisionId` 供 403 诊断与审计关联 |
+| 租户隔离 | `TenantPermissionStrategy` 基于 nway-jdbc 的 `PermissionStrategy`，在 SELECT / UPDATE / DELETE 自动追加租户条件；无登录上下文返回恒假条件；读写边界分离（读共享 ≠ 写授权） |
+| 办公智能体 | 接口元数据驱动；两级检索（规则召回 + 大模型语义重排，模型只排序不执行）；写操作 HITL 确认；Shell / Web / 子代理 / 文件系统等工具禁用 |
+| 全局悬浮球 | `pinyin-pro` 三拼音匹配（汉字 / 全拼 / 首字母，2 字符起）；页面上下文跨 native / open shadowRoot / 同源 iframe 采集，密码框脱敏与限额收敛（[pageContext.ts](nway-system-web/src/utils/pageContext.ts)） |
+
+#### 价值
+
+- **接入成本**：新增系统 = 创建应用 + 配置菜单，运行期生效、无需发布门户；遗留系统 `iFrame` 零改造接入。
+- **复用资产**：登录、权限、组织、字典、消息、文件、审计、开放平台由中台统一提供；独立鉴权 SDK 可被外部系统复用。
+- **安全默认值**：权限与租户 fail-closed；Token 仅 `Authorization: Bearer`；Redis Lua 限流异常时拒绝请求（[RateLimiter.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/common/web/interceptor/RateLimiter.java)）；JWT 密钥支持 `PREPARED → ACTIVE → PREVIOUS → RETIRED` 状态机与应急轮换（[JwtKeyService.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/jwt/JwtKeyService.java)）。
+- **AI 可落地**：透传用户 JWT 调用真实业务接口，写操作强制确认、全程审计。
+
+#### 代码级亮点
+
+| 亮点 | 源码 | 要点 |
+| --- | --- | --- |
+| 渲染器能力显式声明 | [capabilities.ts](nway-system-web/src/microfront/capabilities.ts) | 声明各渲染器是否受 `X-Frame-Options` 限制、鉴权通道、保活语义、无 Proxy 行为；加载失败时给出可操作提示而非「稍后重试」 |
+| 微前端白屏根治 | [main.ts](nway-system-web/src/main.ts)、[router/index.ts](nway-system-web/src/router/index.ts) | `router-mode='state'`、沙箱 `iframeSrc` 指向 `empty.html`、路由守卫清理 `app_*` 脏参数、`history-state-guard` 防 wujie 清空 `history.state` |
+| 权限唯一事实源 + 可诊断决策 | [RequiresPermission.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/authorization/annotation/RequiresPermission.java)、[PermissionRequirementResolver.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/authorization/service/resource/PermissionRequirementResolver.java)、[AuthzDecisionService.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/authorization/service/decision/AuthzDecisionService.java) | 注解解析器三处共用；未声明注解直接 403；403 携带 `X-Decision-Id` 关联授权版本与命中授权 |
+| 登录方式策略化 | [AuthorizationServiceRegistry.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/identity/domain/auth/AuthorizationServiceRegistry.java) | 启动时按 `LoginTypeEnum` 注册并 fail-fast 校验重复；扩展新认证源无需改登录主流程 |
+| 租户隔离落到 ORM 层 | [TenantPermissionStrategy.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/common/persistence/TenantPermissionStrategy.java) | 自动追加租户条件；无上下文恒假；读写边界分离，由数据层强制「读共享 ≠ 写授权」 |
+| 消息可靠投递 | [DeliveryDispatcher.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/message/application/dispatch/DeliveryDispatcher.java) | 事务 `afterCommit` 派发 + 调度器补偿 pending / 到期 failed / 租约过期 sending；渠道发送器通过 SPI 扩展 |
+| AI 安全与成本边界 | [AiAgentFactory.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/ai/service/AiAgentFactory.java)、[InvokeInterfaceTool.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/ai/tool/InvokeInterfaceTool.java)、[AiChatService.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/ai/service/AiChatService.java) | 禁用危险工具 + 最大迭代 12；`AiArgumentValidator` / `AiTurnBudget` / `AiDataSize` / `AiHandoff` 控制参数与上下文体量；页面上下文防注入包装；模型 Key AES-GCM 加密 |
+| Agent 缓存键 | [AiAgentFactory.java](nway-system-service/nway-system-server/src/main/java/com/nway/system/ai/service/AiAgentFactory.java) | 模型 + 修改时间 + 提示词哈希 + 工具开关；配置变更事件清缓存；Agent 无会话状态，可跨用户复用 |
+| 契约测试 | [HostUserTokenContractTest.java](nway-system-service/nway-system-server/src/test/java/com/nway/system/common/security/HostUserTokenContractTest.java) | 跨项目身份契约测试，三项目共用 `contracts/host-user-token.json` 作为单一事实源 |
+
+#### 边界
+
+- 单体 + MariaDB + Redis 架构，无 MQ / 注册中心，适合中等规模企业内网场景；
+- AI 能力依赖 OpenAI 兼容模型，检索质量取决于接口元数据描述与关键词；
+- 面向企业内部信息管理，不适合面向公众的互联网业务。
 
 ---
 
@@ -784,7 +836,7 @@ CREATE DATABASE nway_system
 | `02_permission_authz.sql` | 权限与导航 | 角色、用户角色、菜单、收藏、管理员授权、资源、统一授权、视图；管理员角色与平台导航基线 | 必需 |
 | `03_organization.sql` | 组织架构 | 部门、跨部门任职、岗位、用户岗位 | 必需 |
 | `04_identity_user.sql` | 用户身份 | 用户、登录校验；默认管理员账号 | 必需 |
-| `05_dict_config.sql` | 字典与配置 | 字典类别 / 字典项、系统配置 | 必需 |
+| `05_dict_config.sql` | 字典 | 字典类别 / 字典项 | 必需 |
 | `06_message_center.sql` | 消息中心 | 消息主表 / 目标 / 接收人 / 投递任务（`message_send_log`）/ 消息模板 | 必需 |
 | `07_file_center.sql` | 文件中心 | 文件元数据 | 使用文件能力时必需 |
 | `08_open_platform.sql` | 开放平台 | 开放应用 / Webhook / 调用日志 | 使用开放平台时必需 |

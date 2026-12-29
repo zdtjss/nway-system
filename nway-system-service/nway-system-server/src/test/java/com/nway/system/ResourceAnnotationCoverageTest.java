@@ -138,7 +138,6 @@ class ResourceAnnotationCoverageTest {
                 "MessageAdminController#targetDepts",
                 "MessageAdminController#targetRoles",
                 "MessageAdminController#targetUsers",
-                "SysConfigController#save",
                 "ConfigCenterController#save",
                 "ConfigCenterController#importEnv",
                 "AuthzController#preview",
