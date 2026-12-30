@@ -41,7 +41,7 @@ public class ConfigChangeAudit {
     /**
      * 记录一次配置变更。
      *
-     * @param action    动作：save / reset / importEnv / switchSource
+     * @param action    动作：save / reset / reload
      * @param configKey 配置键（导入等批量操作用描述性 key）
      * @param oldValue  旧值
      * @param newValue  新值

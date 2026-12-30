@@ -41,16 +41,15 @@ public class InternalServiceProperties {
     private NwayConfigService configService;
 
     public List<String> getAllowedIssuers() {
-        return configService == null ? allowedIssuers
-                : configService.getList(KEY_ALLOWED_ISSUERS, allowedIssuers);
+        return configService == null ? allowedIssuers : configService.getList(KEY_ALLOWED_ISSUERS);
     }
 
     public String getAudience() {
-        return configService == null ? audience : configService.getString(KEY_AUDIENCE, audience);
+        return configService == null ? audience : configService.getString(KEY_AUDIENCE);
     }
 
     public String getRequiredScope() {
         return configService == null ? requiredScope
-                : configService.getString(KEY_REQUIRED_SCOPE, requiredScope);
+                : configService.getString(KEY_REQUIRED_SCOPE);
     }
 }

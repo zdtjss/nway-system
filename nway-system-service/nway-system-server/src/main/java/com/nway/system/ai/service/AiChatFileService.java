@@ -321,7 +321,7 @@ public class AiChatFileService {
      * 管理员跨用户读取附件开关：每次读取配置，支持运行期热更。
      */
     private boolean adminCrossUserRead() {
-        return configService.getBoolean("nway.ai.file.admin-cross-user-read", false);
+        return configService.getBoolean("nway.ai.file.admin-cross-user-read");
     }
 
     private FileText readTextScoped(String fileId, AiUserContext user, int maxChars) {

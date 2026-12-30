@@ -45,6 +45,5 @@ public final class MessageConfigKeys {
     // ==================== 内部服务 ====================
     public static final String INTERNAL_ALLOWED_CHANNELS = "nway.internal.service.allowed-channels";
 
-    public static final String DEFAULT_SMS_PROVIDER = "generic-http";
     public static final String DEFAULT_PHONE_PATTERN = "^(?:1[3-9]\\d{9}|\\+?[1-9]\\d{6,14})$";
 }

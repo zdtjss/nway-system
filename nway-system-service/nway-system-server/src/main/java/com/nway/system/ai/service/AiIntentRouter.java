@@ -74,14 +74,14 @@ public class AiIntentRouter {
      */
     public List<String> route(AiUserContext user, String query,
                               List<AiInterfaceConfig> configs, int maxResults) {
-        boolean enabled = configService.getBoolean("nway.ai.search.llm-routing-enabled", true);
+        boolean enabled = configService.getBoolean("nway.ai.search.llm-routing-enabled");
         if (!enabled || user == null || configs == null || configs.isEmpty()
                 || StringUtils.isBlank(query)) {
             return List.of();
         }
         long timeoutMs = Math.max(MIN_TIMEOUT_MS,
-                configService.getLong("nway.ai.search.llm-routing-timeout-ms", 3000));
-        String routingModelName = configService.getString("nway.ai.search.routing-model", "");
+                configService.getLong("nway.ai.search.llm-routing-timeout-ms"));
+        String routingModelName = configService.getString("nway.ai.search.routing-model");
         long start = System.currentTimeMillis();
         if (configs.size() > MAX_CATALOG_SIZE) {
             log.warn("LLM 意图路由候选超过上限，仅使用前 {} 个 candidates={}",

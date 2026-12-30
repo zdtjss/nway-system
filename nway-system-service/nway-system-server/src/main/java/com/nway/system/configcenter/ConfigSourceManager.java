@@ -1,6 +1,5 @@
 package com.nway.system.configcenter;
 
-import com.nway.system.common.exception.NwaySystemException;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.core.env.Environment;
@@ -10,6 +9,7 @@ import org.springframework.stereotype.Component;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
 import java.util.LinkedHashSet;
@@ -22,9 +22,9 @@ import java.util.Set;
 /**
  * 配置源管理器。
  * <p>
- * 负责启动引导、配置源切换、快照重载与一致性：
+ * 配置源在启动时由配置文件中的 {@code nway.config.source} 固定为 db / apollo / nacos 之一，运行期不再切换：
  * <ul>
- *   <li>默认使用 DB 配置源，加载失败时标记未加载并由轮询重试，不回退其它配置源；</li>
+ *   <li>启动加载失败时标记未加载并写入告警，由轮询继续重试；</li>
  *   <li>DB 保存后由保存方 afterCommit 调用 {@link #reloadAndPublish()} 广播 hash；</li>
  *   <li>其它实例收到广播后比对 hash 重载，60 秒轮询兜底。</li>
  * </ul>
@@ -41,17 +41,14 @@ public class ConfigSourceManager {
     private final Environment environment;
     private final ApplicationEventPublisher eventPublisher;
     private final ConfigChangePublisher changePublisher;
-    private final ConfigBootstrapDao bootstrapDao;
 
     private volatile ConfigSnapshot snapshot = new ConfigSnapshot(Map.of(), "", SOURCE_DB, Instant.now());
     private volatile String activeType = SOURCE_DB;
-    private volatile Boolean dbAvailable;
+    private volatile Boolean available;
     private volatile String warning;
     private volatile boolean initialized;
     /** 是否成功加载过快照；false 表示初始化仅完成尝试，后续轮询继续重试 */
     private volatile boolean loaded;
-    /** 运行期加载失败标记，恢复后清除对应告警 */
-    private volatile boolean runtimeFailure;
 
     /**
      * 按 {@link ConfigSource} SPI 自动收集 db/apollo/nacos。
@@ -59,13 +56,11 @@ public class ConfigSourceManager {
     public ConfigSourceManager(List<ConfigSource> sourceList,
                                Environment environment,
                                ApplicationEventPublisher eventPublisher,
-                               ConfigChangePublisher changePublisher,
-                               ConfigBootstrapDao bootstrapDao) {
-        this.sources = java.util.Collections.unmodifiableMap(new LinkedHashMap<>(sourceMap(sourceList)));
+                               ConfigChangePublisher changePublisher) {
+        this.sources = Collections.unmodifiableMap(sourceMap(sourceList));
         this.environment = environment;
         this.eventPublisher = eventPublisher;
         this.changePublisher = changePublisher;
-        this.bootstrapDao = bootstrapDao;
     }
 
     /**
@@ -99,12 +94,10 @@ public class ConfigSourceManager {
     }
 
     /**
-     * 启动加载：失败时标记未加载并写入告警，由轮询继续重试；不回退其它配置源。
+     * 启动加载：配置源由 nway.config.source 固定；失败时标记未加载并写入告警，由轮询继续重试。
      */
     private void loadInitial() {
-        String persisted = persistedSource();
-        String configured = persisted != null ? normalize(persisted)
-                : normalize(environment.getProperty("nway.config.source", SOURCE_DB));
+        String configured = normalize(environment.getProperty("nway.config.source", SOURCE_DB));
         if (configured == null) {
             log.warn("配置项 nway.config.source 值非法，回退使用 db");
             configured = SOURCE_DB;
@@ -112,17 +105,11 @@ public class ConfigSourceManager {
         activeType = configured;
         try {
             apply(load(currentSource()), false);
-            dbAvailable = SOURCE_DB.equals(configured) ? true : null;
-            warning = null;
-            runtimeFailure = false;
+            markLoadSuccess();
             loaded = true;
         } catch (Exception e) {
-            if (SOURCE_DB.equals(configured)) {
-                dbAvailable = false;
-            }
-            warning = "配置源 " + configured + " 加载失败，等待轮询重试：" + e.getMessage();
             loaded = false;
-            log.warn(warning);
+            markLoadFailure(e, true);
         }
         log.info("配置中心初始化完成 source={} hash={} loaded={}", activeType, snapshot.hash(), loaded);
     }
@@ -138,17 +125,21 @@ public class ConfigSourceManager {
         return initialized;
     }
 
+    /** 当前固定配置源类型（db / apollo / nacos），不触发远程可用性探测。 */
+    public String activeType() {
+        if (!initialized) {
+            initialize();
+        }
+        return activeType;
+    }
+
     public ConfigSourceStatus status() {
         if (!initialized) {
             initialize();
         }
         ConfigSource active = currentSource();
-        List<ConfigSourceStatus.SourceInfo> infos = sources.values().stream()
-                .map(source -> new ConfigSourceStatus.SourceInfo(
-                        source.type(), source.displayName(), available(source), source.writable()))
-                .toList();
         return new ConfigSourceStatus(activeType, active.displayName(), snapshot.hash(),
-                snapshot.loadedAt(), dbAvailable, warning, loaded, infos);
+                snapshot.loadedAt(), currentAvailable(), warning, loaded);
     }
 
     /**
@@ -159,8 +150,9 @@ public class ConfigSourceManager {
         try {
             apply(load(currentSource()), false);
             markLoadSuccess();
+            loaded = true;
         } catch (Exception e) {
-            markLoadFailure(e);
+            markLoadFailure(e, false);
             throw e;
         }
         return status();
@@ -175,10 +167,11 @@ public class ConfigSourceManager {
         try {
             next = load(currentSource());
         } catch (Exception e) {
-            markLoadFailure(e);
+            markLoadFailure(e, false);
             throw e;
         }
         markLoadSuccess();
+        loaded = true;
         apply(next, false);
         changePublisher.publish(next.source(), next.hash());
         return status();
@@ -199,7 +192,7 @@ public class ConfigSourceManager {
         try {
             reloadIfChanged();
         } catch (Exception e) {
-            markLoadFailure(e);
+            markLoadFailure(e, false);
         }
     }
 
@@ -214,117 +207,31 @@ public class ConfigSourceManager {
         try {
             next = load(currentSource());
         } catch (Exception e) {
-            markLoadFailure(e);
+            markLoadFailure(e, false);
             return;
         }
         markLoadSuccess();
+        loaded = true;
         if (!Objects.equals(next.hash(), snapshot.hash()) || !Objects.equals(next.source(), snapshot.source())) {
             apply(next, false);
         }
     }
 
     /**
-     * 运行期加载失败：保留最后快照，DB 源标记不可用并写入告警。
-     */
-    private void markLoadFailure(Exception e) {
-        runtimeFailure = true;
-        if (SOURCE_DB.equals(activeType)) {
-            dbAvailable = false;
-        }
-        warning = "配置源 " + activeType + " 运行期加载失败，已保留最后快照：" + e.getMessage();
-        log.warn(warning);
-    }
-
-    /**
-     * 运行期加载恢复：清除故障告警并恢复 DB 可用标记。
-     */
-    private void markLoadSuccess() {
-        if (runtimeFailure) {
-            runtimeFailure = false;
-            warning = null;
-        }
-        if (SOURCE_DB.equals(activeType)) {
-            dbAvailable = true;
-        }
-    }
-
-    /**
-     * 收到其它实例广播：先跟随源切换（目标源可用时），再按 hash 重载。
+     * 收到其它实例广播：配置源已固定，仅当 hash 变化时重载本地快照。
      */
     public synchronized void onBroadcast(String source, String hash) {
+        if (!initialized) {
+            return;
+        }
         if (source != null && !source.equals(activeType)) {
-            ConfigSource target = sources.get(source);
-            if (target == null) {
-                log.warn("收到未知配置源广播 source={}，保持当前源 {}", source, activeType);
-            } else {
-                try {
-                    ConfigSnapshot next = load(target);
-                    activeType = source;
-                    if (SOURCE_DB.equals(source)) {
-                        dbAvailable = true;
-                    }
-                    warning = null;
-                    runtimeFailure = false;
-                    loaded = true;
-                    apply(next, false);
-                    log.info("跟随其它实例切换配置源 source={} hash={}", source, next.hash());
-                } catch (Exception e) {
-                    if (SOURCE_DB.equals(source)) {
-                        dbAvailable = false;
-                        runtimeFailure = true;
-                        warning = "跟随配置源切换失败 source=" + source + "：" + e.getMessage();
-                    }
-                    log.warn("跟随配置源切换失败 source={}，保持当前源 {}：{}", source, activeType, e.getMessage());
-                }
-            }
+            log.warn("收到其它实例配置源广播 source={}，本实例启动固定为 {}，忽略该广播", source, activeType);
+            return;
         }
         if (hash != null && hash.equals(snapshot.hash())) {
             return;
         }
         reloadIfChanged();
-    }
-
-    /**
-     * 切换配置源。
-     * <p>
-     * db/apollo/nacos 可即时切换；apollo/nacos 需在启动时已完成连接参数绑定，
-     * 未配置或不可达时返回 409 并提示补齐参数后重启。
-     */
-    public synchronized ConfigSourceStatus switchSource(String type) {
-        initialize();
-        if (type == null || type.isBlank()) {
-            throw new NwaySystemException("配置源不能为空（已注册：" + sources.keySet() + "）");
-        }
-        String target = normalize(type);
-        ConfigSource source = target == null ? null : sources.get(target);
-        if (source == null) {
-            throw new NwaySystemException("不支持的配置源：" + type + "（已注册：" + sources.keySet() + "）");
-        }
-        ConfigSnapshot next;
-        try {
-            next = load(source);
-        } catch (Exception e) {
-            if (SOURCE_DB.equals(target)) {
-                dbAvailable = false;
-            }
-            if (SOURCE_DB.equals(target)) {
-                throw new NwaySystemException("切换配置源失败：" + e.getMessage());
-            }
-            throw new NwaySystemException(409,
-                    "配置源 " + target + " 未就绪，需补齐连接参数并重启：" + e.getMessage());
-        }
-        activeType = target;
-        if (SOURCE_DB.equals(target)) {
-            dbAvailable = true;
-        }
-        warning = null;
-        runtimeFailure = false;
-        loaded = true;
-        apply(next, false);
-        persistSource(target);
-        changePublisher.publish(target, next.hash());
-        log.info("配置源已切换为 {} hash={}，已广播", target, next.hash());
-        return status();
     }
 
     /**
@@ -334,38 +241,28 @@ public class ConfigSourceManager {
         return snapshot();
     }
 
-    /**
-     * 读取持久化的配置源选择；表不存在时回退 yml 默认值。
-     */
-    private String persistedSource() {
-        try {
-            return bootstrapDao.get(ConfigBootstrapDao.KEY_ACTIVE_SOURCE);
-        } catch (Exception e) {
-            log.warn("读取配置源引导配置失败，使用 nway.config.source：{}", e.getMessage());
-            return null;
-        }
+    private void markLoadFailure(Exception e, boolean initial) {
+        available = false;
+        warning = "配置源 " + activeType + (initial ? " 加载失败，等待轮询重试：" : " 运行期加载失败，已保留最后快照：")
+                + e.getMessage();
+        log.warn(warning);
     }
 
-    /**
-     * 持久化配置源选择；失败只告警，不阻断切换（内存与广播仍然生效）。
-     */
-    private void persistSource(String source) {
-        try {
-            bootstrapDao.save(ConfigBootstrapDao.KEY_ACTIVE_SOURCE, source);
-        } catch (Exception e) {
-            log.warn("持久化配置源失败 source={}：{}", source, e.getMessage());
+    private void markLoadSuccess() {
+        available = true;
+        warning = null;
+    }
+
+    private boolean currentAvailable() {
+        if (!Boolean.TRUE.equals(available)) {
+            return false;
         }
+        ConfigSource source = currentSource();
+        return SOURCE_DB.equals(source.type()) || source.available();
     }
 
     private ConfigSource currentSource() {
         return sources.getOrDefault(activeType, sources.get(SOURCE_DB));
-    }
-
-    private boolean available(ConfigSource source) {
-        if (SOURCE_DB.equals(source.type())) {
-            return Boolean.TRUE.equals(dbAvailable);
-        }
-        return source.available();
     }
 
     private ConfigSnapshot load(ConfigSource source) {

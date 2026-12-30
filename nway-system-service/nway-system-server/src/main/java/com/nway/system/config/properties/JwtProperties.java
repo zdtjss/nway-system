@@ -13,8 +13,8 @@ import java.util.Locale;
  * <p>
  * 用户 Token 与开放平台 Token 统一使用非对称密钥（RS256/ES256）签发；
  * {@code expire-millis/refresh-threshold-millis/max-refresh-count}、签名算法与
- * 轮换/JWKS 参数为运行期可热更配置，getter 委托 {@link NwayConfigService}；
- * 字段值仅作为启动默认值。
+ * 轮换/JWKS 参数为运行期配置，getter 委托 {@link NwayConfigService}；
+ * 字段值仅作为单测未注入配置服务时的兜底。
  *
  * @author nway
  */
@@ -62,25 +62,24 @@ public class JwtProperties {
     private NwayConfigService configService;
 
     public long getExpireMillis() {
-        return configService == null ? expireMillis : configService.getLong(KEY_EXPIRE_MILLIS, expireMillis);
+        return configService == null ? expireMillis : configService.getLong(KEY_EXPIRE_MILLIS);
     }
 
     public long getRefreshThresholdMillis() {
         return configService == null ? refreshThresholdMillis
-                : configService.getLong(KEY_REFRESH_THRESHOLD_MILLIS, refreshThresholdMillis);
+                : configService.getLong(KEY_REFRESH_THRESHOLD_MILLIS);
     }
 
     public int getMaxRefreshCount() {
         return configService == null ? maxRefreshCount
-                : configService.getInt(KEY_MAX_REFRESH_COUNT, maxRefreshCount);
+                : configService.getInt(KEY_MAX_REFRESH_COUNT);
     }
 
     /**
      * 签发算法：仅允许 RS256 / ES256；配置为其它值（如历史 HS256）时拒绝启动。
      */
     public String getSigningAlg() {
-        String value = configService == null ? signingAlg
-                : configService.getString(KEY_SIGNING_ALG, signingAlg);
+        String value = configService == null ? signingAlg : configService.getString(KEY_SIGNING_ALG);
         String alg = value == null || value.isBlank() ? "RS256" : value.trim().toUpperCase(Locale.ROOT);
         if (!"RS256".equals(alg) && !"ES256".equals(alg)) {
             throw new IllegalStateException("nway.jwt.signing-alg 仅支持 RS256/ES256，当前值：" + value);
@@ -91,37 +90,37 @@ public class JwtProperties {
     /** 宽限期（小时） */
     public int getGraceHours() {
         return configService == null ? rotation.getGraceHours()
-                : configService.getInt(KEY_GRACE_HOURS, rotation.getGraceHours());
+                : configService.getInt(KEY_GRACE_HOURS);
     }
 
     /** 传播等待时间（秒） */
     public int getPropagationWaitSeconds() {
         return configService == null ? rotation.getPropagationWaitSeconds()
-                : configService.getInt(KEY_PROPAGATION_WAIT, rotation.getPropagationWaitSeconds());
+                : configService.getInt(KEY_PROPAGATION_WAIT);
     }
 
     /** 是否允许定时任务自动 retire */
     public boolean isAutoRetire() {
         return configService == null ? rotation.isAutoRetire()
-                : configService.getBoolean(KEY_AUTO_RETIRE, rotation.isAutoRetire());
+                : configService.getBoolean(KEY_AUTO_RETIRE);
     }
 
     /** 退役密钥在密钥状态列表中保留展示的天数 */
     public int getRetiredDisplayDays() {
         return configService == null ? rotation.getRetiredDisplayDays()
-                : configService.getInt(KEY_RETIRED_DISPLAY_DAYS, rotation.getRetiredDisplayDays());
+                : configService.getInt(KEY_RETIRED_DISPLAY_DAYS);
     }
 
     /** JWKS Cache-Control max-age（秒） */
     public int getJwksCacheSeconds() {
         return configService == null ? jwks.getCacheSeconds()
-                : configService.getInt(KEY_JWKS_CACHE_SECONDS, jwks.getCacheSeconds());
+                : configService.getInt(KEY_JWKS_CACHE_SECONDS);
     }
 
     /** JWKS 应用内按 IP 分钟窗口限流（多实例按实例分别计数） */
     public int getJwksRateLimitPerMinute() {
         return configService == null ? jwks.getRateLimitPerMinute()
-                : configService.getInt(KEY_JWKS_RATE_LIMIT, jwks.getRateLimitPerMinute());
+                : configService.getInt(KEY_JWKS_RATE_LIMIT);
     }
 
     /**

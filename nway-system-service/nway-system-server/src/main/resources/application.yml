@@ -74,16 +74,10 @@ nway:
     key-source: ${JWT_KEY_SOURCE:db}
     # env 密钥源的非对称密钥集（JSON，含私钥，可省略；格式见 EnvJwtKeySource）
     key-set: ${JWT_KEY_SET:}
-    # 签发算法：RS256 / ES256（运行期可热更，切换前需先准备对应算法密钥）
-    signing-alg: ${JWT_SIGNING_ALG:RS256}
     # 启动时密钥源不可用是否允许本地缓存
     allow-local-cache: ${JWT_ALLOW_LOCAL_CACHE:false}
     # 本地缓存快照文件（仅 allow-local-cache=true 且配置 JWT_CRYPTO_KEY 时写入）
     local-cache-file: ${JWT_LOCAL_CACHE_FILE:./data/jwt-key-cache.json}
-  login:
-    external:
-      # 内部调用凭据（敏感）：保留 ENV
-      token: ${EXTERNAL_AUTH_TOKEN:X-Nway-Token}
   webauthn:
     # 指纹/面容登录（WebAuthn）RP ID，为空时按请求 Origin 主机名推导（适合同域部署）
     rp-id: ${WEBAUTHN_RP_ID:}
@@ -124,13 +118,6 @@ nway:
     workspace: ${AI_WORKSPACE:./data/ai-workspace}
     # AgentScope 会话状态在 Redis 中的键前缀
     redis-key-prefix: ${AI_REDIS_KEY_PREFIX:nway:ai:}
-  message:
-    wxwork:
-      # 企业微信敏感凭据：保留 ENV
-      corpsecret: ${WXWORK_CORPSECRET:}
-    dingtalk:
-      # 钉钉敏感凭据：保留 ENV
-      app-secret: ${DINGTALK_APPSECRET:}
   web:
     request-log:
       # 参数调试日志中隐藏参数的接口（Ant 风格，逗号分隔）；其余接口在 DEBUG 日志中打印真实参数

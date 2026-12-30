@@ -6,6 +6,7 @@ import com.nway.system.tenant.support.AdminGrantCacheManager;
 import com.nway.system.tenant.web.model.AdminGrantDto;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
+import com.nway.system.common.datapermission.DataScopeContext;
 import com.nway.system.common.web.SecurityResponses;
 import jakarta.annotation.PostConstruct;
 import jakarta.servlet.http.HttpServletRequest;
@@ -101,6 +102,7 @@ public class LoginInterceptor implements HandlerInterceptor {
         if (config.anonymous.stream().anyMatch(url -> pathMatcher.match(url, request.getRequestURI()))) {
             // 匿名路径可能复用上一请求的工作线程，先清除残留上下文，避免身份串号
             LoginUserContext.clean();
+            DataScopeContext.clear();
             return true;
         }
 
@@ -170,6 +172,7 @@ public class LoginInterceptor implements HandlerInterceptor {
             // 鉴权失败或异常退出时立即清理上下文，避免污染线程池中的后续请求
             if (!authenticated) {
                 LoginUserContext.clean();
+                DataScopeContext.clear();
                 MDC.remove(TRACE_ID);
             }
         }
@@ -191,6 +194,7 @@ public class LoginInterceptor implements HandlerInterceptor {
     @Override
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler, Exception ex) throws Exception {
         LoginUserContext.clean();
+        DataScopeContext.clear();
         MDC.remove(TRACE_ID);
     }
 }

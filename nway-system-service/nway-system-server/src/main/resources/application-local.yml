@@ -33,7 +33,4 @@ nway:
     # 本地后端可能从 service 根目录或 nway-system-server 目录启动，必须固定为绝对路径，
     # 否则换个启动目录就会读不到历史会话的消息。
     workspace: ${AI_WORKSPACE:${user.home}/.nway/ai-workspace}
-    tools:
-      # 本地联调启用两个可选工具
-      lookup-options-enabled: ${AI_LOOKUP_OPTIONS_ENABLED:true}
-      read-file-enabled: ${AI_READ_FILE_ENABLED:true}
+    # 运行期配置（如 nway.ai.tools.*、nway.login.external.*）统一由配置中心（DB/Nacos/Apollo）维护，不在配置文件配置

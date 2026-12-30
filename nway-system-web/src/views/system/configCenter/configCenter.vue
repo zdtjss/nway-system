@@ -7,24 +7,11 @@
                     <el-tag :type="status.source === 'db' ? 'success' : 'warning'" size="small">
                         {{ status.sourceName || '-' }}（{{ status.source || '-' }}）
                     </el-tag>
-                    <el-tag v-if="status.dbAvailable === false" type="danger" size="small">DB 不可用</el-tag>
+                    <el-tag v-if="status.available === false" type="danger" size="small">配置源不可用</el-tag>
                     <el-tag v-if="status.loaded === false" type="danger" size="small">配置未加载</el-tag>
                 </div>
                 <div class="status-actions">
-                    <el-select v-model="targetSource" size="small" style="width: 130px">
-                        <el-option
-                            v-for="item in status.sources"
-                            :key="item.type"
-                            :label="item.name"
-                            :value="item.type"
-                        />
-                    </el-select>
-                    <el-button v-if="auth.hasPermission('config_center:edit')" size="small" :disabled="targetSource === status.source" @click="handleSwitchSource">切换</el-button>
                     <el-button v-if="auth.hasPermission('config_center:edit')" size="small" :icon="Refresh" @click="handleReload">重新加载</el-button>
-                    <el-checkbox v-model="forceImport" size="small" :disabled="!canWrite">覆盖已有值</el-checkbox>
-                    <el-button v-if="auth.hasPermission('config_center:create')" size="small" type="primary" :icon="Upload" :disabled="!canWrite" @click="handleImportEnv">
-                        从环境导入
-                    </el-button>
                 </div>
             </div>
             <div class="status-meta">
@@ -164,9 +151,9 @@
 
 <script setup>
 import { computed, onActivated, onMounted, ref } from 'vue'
-import { Refresh, Upload } from '@element-plus/icons-vue'
+import { Refresh } from '@element-plus/icons-vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { importEnv, list, reload, reset, save, sourceStatus, switchSource } from '@/api/configCenter'
+import { list, reload, reset, save, sourceStatus } from '@/api/configCenter'
 import { activateKey, emergencyRotate, jwtKeyStatus, prepareKey, retireKey, rollbackKey } from '@/api/jwtKey'
 import auth from '@/js/auth.js'
 
@@ -175,14 +162,12 @@ const status = ref({
     sourceName: '',
     hash: '',
     loadedAt: '',
-    dbAvailable: null,
+    available: null,
     warning: null,
-    loaded: false,
-    sources: []
+    loaded: false
 })
 const items = ref([])
 const activeGroup = ref('jwt')
-const targetSource = ref('db')
 
 const groupTabs = [
     { value: 'startup', label: '启动配置' },
@@ -195,7 +180,6 @@ const groupTabs = [
 ]
 
 const canWrite = computed(() => status.value.source === 'db' && auth.isSuperAdmin())
-const forceImport = ref(false)
 
 const jwtScope = ref('USER')
 const jwtAlg = ref('RS256')
@@ -238,7 +222,6 @@ function loadAll() {
     sourceStatus().then((res) => {
         if (res.code === 200 && res.data) {
             status.value = res.data
-            targetSource.value = res.data.source || 'db'
         }
     })
     loadJwtStatus()
@@ -463,50 +446,12 @@ function handleReload() {
     })
 }
 
-function handleImportEnv() {
-    const force = forceImport.value
-    const message = force
-        ? '将覆盖已有 DB 覆盖值（JWT 密钥始终跳过），是否继续？'
-        : '将只导入缺失的非敏感配置（已有覆盖与 JWT 密钥跳过），是否继续？'
-    ElMessageBox.confirm(message, '从环境导入', { type: force ? 'warning' : 'info' })
-        .then(() => importEnv(force))
-        .then((res) => {
-            if (res && res.code === 200) {
-                const data = res.data || { inserted: 0, updated: 0, skipped: 0, skippedKeys: [] }
-                ElMessage.success(`新增 ${data.inserted} 项，更新 ${data.updated} 项，跳过 ${data.skipped} 项`)
-                loadAll()
-            } else if (res) {
-                ElMessage.error(res.msg || '导入失败')
-            }
-        })
-        .catch(() => {})
-}
-
-function handleSwitchSource() {
-    const target = targetSource.value
-    if (target === status.value.source) {
-        return
-    }
-    const targetName = (status.value.sources || []).find((item) => item.type === target)?.name || target
-    ElMessageBox.confirm(`确定将配置源切换为「${targetName}」？`, '切换配置源', { type: 'warning' })
-        .then(() => switchSource(target))
-        .then((res) => {
-            if (res && res.code === 200) {
-                ElMessage.success('配置源已切换')
-                loadAll()
-            } else if (res) {
-                ElMessage.error(res.msg || '切换失败')
-            }
-        })
-        .catch(() => {})
-}
-
 function sourceLabel(source) {
     return {
         db: '数据库',
-        env: '环境变量',
         apollo: 'Apollo',
         nacos: 'Nacos',
+        config: '配置文件',
         default: '默认值'
     }[source] || source || '-'
 }
@@ -522,7 +467,7 @@ function valueTypeLabel(valueType) {
 }
 
 function sourceTagType(source) {
-    return { db: 'success', env: 'warning', default: 'info' }[source] || 'info'
+    return { db: 'success', apollo: 'success', nacos: 'success', config: 'warning', default: 'info' }[source] || 'info'
 }
 
 function formatTime(value) {

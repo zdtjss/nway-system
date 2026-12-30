@@ -3,18 +3,14 @@ package com.nway.system.configcenter;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
-import com.nway.system.configcenter.web.model.ConfigImportResult;
 import com.nway.system.configcenter.web.model.ConfigSaveRequest;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
 
-import java.util.List;
-
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
-import static org.mockito.Mockito.when;
 
 /**
  * 配置中心控制器：写操作仅超级管理员。
@@ -39,16 +35,15 @@ class ConfigCenterControllerTest {
     }
 
     @Test
-    @DisplayName("超管写入正常放行")
-    void allowsSuperAdminWrite() {
+    @DisplayName("超管重载正常放行")
+    void allowsSuperAdminReload() {
         ConfigCenterService service = mock(ConfigCenterService.class);
-        when(service.importEnv(false)).thenReturn(new ConfigImportResult(1, 0, 0, List.of()));
         ConfigCenterController controller = new ConfigCenterController(service);
         LoginUserContext.set(loginUser(true));
 
-        controller.importEnv(null);
+        controller.reload();
 
-        verify(service).importEnv(false);
+        verify(service).reload();
     }
 
     private static LoginUser loginUser(boolean superAdmin) {

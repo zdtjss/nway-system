@@ -430,7 +430,7 @@ public class OpenAppService {
             }
             boolean loopback = "localhost".equalsIgnoreCase(parsed.getHost())
                     || "127.0.0.1".equals(parsed.getHost()) || "::1".equals(parsed.getHost());
-            boolean allowHttpRedirect = configService.getBoolean("nway.open.sso.allow-http-redirect", false);
+            boolean allowHttpRedirect = configService.getBoolean("nway.open.sso.allow-http-redirect");
             if ("http".equals(scheme) && !allowHttpRedirect && !loopback) {
                 throw new NwaySystemException("生产环境禁止 http 回调地址（仅本地联调可开启 allow-http-redirect）：" + uri);
             }

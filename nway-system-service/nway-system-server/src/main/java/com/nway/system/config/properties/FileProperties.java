@@ -45,21 +45,21 @@ public class FileProperties {
     private NwayConfigService configService;
 
     public String getStorageType() {
-        return configService == null ? storageType : configService.getString(KEY_STORAGE_TYPE, storageType);
+        return configService == null ? storageType : configService.getString(KEY_STORAGE_TYPE);
     }
 
     public long getMaxSize() {
-        return configService == null ? maxSize : configService.getLong(KEY_MAX_SIZE, maxSize);
+        return configService == null ? maxSize : configService.getLong(KEY_MAX_SIZE);
     }
 
     public String getAllowedExtensions() {
         return configService == null ? allowedExtensions
-                : configService.getString(KEY_ALLOWED_EXTENSIONS, allowedExtensions);
+                : configService.getString(KEY_ALLOWED_EXTENSIONS);
     }
 
     public long getTicketTtlSeconds() {
         return configService == null ? ticketTtlSeconds
-                : configService.getLong(KEY_TICKET_TTL_SECONDS, ticketTtlSeconds);
+                : configService.getLong(KEY_TICKET_TTL_SECONDS);
     }
 
     @Data

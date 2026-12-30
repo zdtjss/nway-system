@@ -12,10 +12,8 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.util.CollectionUtils;
 
-import com.nway.system.authorization.service.decision.AuthzDecisionService;
-import com.nway.system.authorization.service.decision.DataScopeRule;
-import com.nway.system.authorization.service.decision.SubjectContext;
-import com.nway.system.authorization.service.decision.SubjectContextResolver;
+import com.nway.system.authorization.datapermission.DataPermissions;
+import com.nway.system.common.datapermission.ResolvedDataScope;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
@@ -75,9 +73,7 @@ public class UserService {
     @Autowired
     private SysUserPositionDao userPositionDao;
     @Autowired
-    private AuthzDecisionService authzDecisionService;
-    @Autowired
-    private SubjectContextResolver subjectContextResolver;
+    private DataPermissions dataPermissions;
     @Autowired
     private LoginUserAssembler loginUserAssembler;
     @Autowired
@@ -86,12 +82,10 @@ public class UserService {
     private com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard;
     @Autowired
     private UserScopeGuard userScopeGuard;
-    @Autowired
-    private DataScopeRule dataScopeRule;
 
     public PageVo<UserDto> queryPage(UserQuery query) {
-        applyUserDataPermission(query);
-        com.nway.spring.jdbc.pagination.Page<User> userPage = userDao.queryPage(query);
+        ResolvedDataScope scope = dataPermissions.resolve("user", "view");
+        com.nway.spring.jdbc.pagination.Page<User> userPage = userDao.queryPage(query, scope);
         PageVo<UserDto> pageVo = ConverterUtil.convert(userPage, UserDto.class);
         // 填充租户名称与部门名称
         fillTenantNames(pageVo.getData());
@@ -115,54 +109,6 @@ public class UserService {
         dto.setIdNumber(SensitiveDataUtil.maskIdCard(dto.getIdNumber()));
         dto.setEmail(SensitiveDataUtil.maskEmail(dto.getEmail()));
         dto.setRealName(SensitiveDataUtil.maskName(dto.getRealName()));
-    }
-
-    /**
-     * 平台用户列表数据权限接入（bizCode=nway-system, resourceCode=user）。
-     * <p>
-     * S2 起直接消费决策内核下发的数据谓词（{@code DataPredicate}），解释规则统一见 {@link DataScopeRule}：
-     * 超管不限制；无权限或谓词为空 → 不可命中（fail-closed）；多谓词取最宽一类。
-     */
-    private void applyUserDataPermission(UserQuery query) {
-        LoginUser user = LoginUserContext.current();
-        if (user == null || user.isSuperAdmin()) {
-            return;
-        }
-        SubjectContext subject = subjectContextResolver.from(user);
-        AuthzDecisionService.Decision decision = authzDecisionService.decide(
-                subject, "nway-system", "user", "view");
-        if (!decision.allow()) {
-            query.setEmployeeId("__NONE__");
-            return;
-        }
-        DataScopeRule.Scope scope = dataScopeRule.resolve(decision.dataPredicates());
-        switch (scope.kind()) {
-            case ALL -> {
-                // 不限制
-            }
-            case DEPT_TREE -> applyDeptIds(query, expandDeptTree(scope.deptCodes()));
-            case DEPT -> applyDeptIds(query, sysDeptDao.queryByCodes(scope.deptCodes()));
-            // SELF 必须按工号收敛；creator_id 是创建人而非本人，会把范围错误放大
-            case SELF -> query.setEmployeeId(user.getEmployeeId());
-            // 无任何可用谓词（NONE）：设置不可命中值，绝不得退化为不过滤
-            case NONE -> query.setEmployeeId("__NONE__");
-        }
-    }
-
-    private List<SysDept> expandDeptTree(List<String> deptCodes) {
-        return deptCodes.stream()
-                .flatMap(code -> sysDeptDao.querySubTree(code).stream())
-                .toList();
-    }
-
-    private static void applyDeptIds(UserQuery query, List<SysDept> depts) {
-        List<String> ids = depts.stream().map(SysDept::getId).filter(java.util.Objects::nonNull).toList();
-        if (ids.isEmpty()) {
-            // 范围解析不出部门：绝不得退化为“不过滤”
-            query.setEmployeeId("__NONE__");
-            return;
-        }
-        query.setDeptIdIn(ids);
     }
 
     public UserDto getById(String id) {
@@ -594,8 +540,8 @@ public class UserService {
         query.setCurrent(1);
         query.setSize(100);
         // 角色绑定候选同样受调用方数据范围约束（SELF/DEPT 管理员不能列出范围外用户）
-        applyUserDataPermission(query);
-        com.nway.spring.jdbc.pagination.Page<User> userPage = userDao.queryPage(query);
+        ResolvedDataScope scope = dataPermissions.resolve("user", "view");
+        com.nway.spring.jdbc.pagination.Page<User> userPage = userDao.queryPage(query, scope);
         PageVo<UserDto> pageVo = ConverterUtil.convert(userPage, UserDto.class);
         fillDeptNames(pageVo.getData());
         if (!TenantUtil.isSuperAdmin()) {

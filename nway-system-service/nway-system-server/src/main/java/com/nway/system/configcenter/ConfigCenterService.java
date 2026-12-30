@@ -3,7 +3,6 @@ package com.nway.system.configcenter;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
-import com.nway.system.configcenter.web.model.ConfigImportResult;
 import com.nway.system.configcenter.web.model.ConfigItemVo;
 import com.nway.system.configcenter.web.model.ConfigSaveRequest;
 import com.nway.system.jwt.JwtKeyMaterial;
@@ -22,7 +21,9 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 配置中心管理服务：列表、保存、恢复默认、从环境导入与重载。
+ * 配置中心管理服务：列表、保存、恢复默认与重载。
+ * <p>
+ * 启动配置只读展示；运行期配置由 DB / Nacos / Apollo 提供，仅 DB 源允许在管理页写入。
  *
  * @author nway
  */
@@ -64,19 +65,24 @@ public class ConfigCenterService {
     public List<ConfigItemVo> list(String group) {
         boolean filterGroup = group != null && !group.isBlank();
         Map<String, SysConfigItem> overrides = new HashMap<>();
-        try {
-            List<SysConfigItem> overrideItems = filterGroup ? configItemDao.listUsingByGroup(group) : configItemDao.listUsing();
-            for (SysConfigItem item : overrideItems) {
-                overrides.put(item.getConfigKey(), item);
+        if (SOURCE_DB.equals(sourceManager.activeType())) {
+            try {
+                List<SysConfigItem> overrideItems = filterGroup ? configItemDao.listUsingByGroup(group) : configItemDao.listUsing();
+                for (SysConfigItem item : overrideItems) {
+                    ConfigKeyDefinition definition = ConfigKeyRegistry.get(item.getConfigKey());
+                    if (definition != null && definition.runtime()) {
+                        overrides.put(item.getConfigKey(), item);
+                    }
+                }
+            } catch (Exception e) {
+                // 表未初始化时仍可查看启动配置/默认值，由状态卡提示 DB 不可用
+                log.warn("读取配置覆盖表失败，仅展示配置文件/默认值：{}", e.getMessage());
             }
-        } catch (Exception e) {
-            // 表未初始化时仍可查看 ENV/默认值，由状态卡提示 DB 不可用
-            log.warn("读取配置覆盖表失败，仅展示环境/默认值：{}", e.getMessage());
         }
         List<ConfigItemVo> result = new ArrayList<>();
         List<ConfigKeyDefinition> definitions = filterGroup ? ConfigKeyRegistry.byGroup(group) : ConfigKeyRegistry.all();
         for (ConfigKeyDefinition definition : definitions) {
-            SysConfigItem override = overrides.get(definition.key());
+            SysConfigItem override = definition.runtime() ? overrides.get(definition.key()) : null;
             String value = effectiveValue(definition);
             String source = configService.effectiveSource(definition.key());
             result.add(new ConfigItemVo(
@@ -108,7 +114,7 @@ public class ConfigCenterService {
         if (request == null || request.configKey() == null || request.configKey().isBlank()) {
             throw new NwaySystemException("配置键不能为空");
         }
-        ConfigKeyDefinition definition = requireEditable(request.configKey());
+        ConfigKeyDefinition definition = requireRuntime(request.configKey());
         assertDbWritable();
 
         SysConfigItem existing = configItemDao.getByKey(definition.key());
@@ -162,11 +168,11 @@ public class ConfigCenterService {
     }
 
     /**
-     * 恢复默认值：删除 DB 覆盖，回退 Environment / 注册表默认值。
+     * 恢复默认值：删除 DB 覆盖，回退注册表默认值。
      */
     @Transactional(rollbackFor = Exception.class)
     public void reset(String configKey) {
-        ConfigKeyDefinition definition = requireEditable(configKey);
+        ConfigKeyDefinition definition = requireRuntime(configKey);
         assertDbWritable();
         if (configItemDao.getByKey(definition.key()) == null) {
             return;
@@ -175,85 +181,6 @@ public class ConfigCenterService {
         configItemDao.deleteByKey(definition.key());
         configChangeAudit.record("reset", definition.key(), oldValue, "(默认值)", definition.sensitive());
         reloadAfterCommit();
-    }
-
-    /**
-     * 将当前 Environment 中的值导入 DB，作为后续热更的基线。
-     * <p>
-     * 默认只插入缺失的非敏感 key；{@code force=true} 时才覆盖已有值并包含非 JWT 敏感项。
-     * JWT 环境密钥集（key-set，含私钥）始终跳过。
-     */
-    @Transactional(rollbackFor = Exception.class)
-    public ConfigImportResult importEnv(boolean force) {
-        assertDbWritable();
-        int inserted = 0;
-        int updated = 0;
-        int skipped = 0;
-        List<String> skippedKeys = new ArrayList<>();
-        LocalDateTime now = LocalDateTime.now();
-        for (ConfigKeyDefinition definition : ConfigKeyRegistry.all()) {
-            if (isJwtKeySet(definition.key())) {
-                skipped++;
-                skippedKeys.add(definition.key());
-                continue;
-            }
-            if (!definition.editable()) {
-                continue;
-            }
-            if (!force && definition.sensitive()) {
-                skipped++;
-                skippedKeys.add(definition.key());
-                continue;
-            }
-            String value = configService.environmentValue(definition.key());
-            if (value == null) {
-                skipped++;
-                skippedKeys.add(definition.key());
-                continue;
-            }
-            configValueValidator.validate(definition, value);
-            SysConfigItem existing = configItemDao.getByKey(definition.key());
-            if (existing != null && !force) {
-                skipped++;
-                skippedKeys.add(definition.key());
-                continue;
-            }
-            String stored = definition.sensitive() ? configCipher.encrypt(value) : value;
-            if (existing == null) {
-                SysConfigItem item = new SysConfigItem();
-                fillDefinition(item, definition);
-                item.setConfigValue(stored);
-                item.setVersion(0L);
-                item.setCreatorId(currentEmployeeId());
-                item.setCreatorName(currentRealName());
-                item.setCreateTime(now);
-                item.setModifiedTime(now);
-                configItemDao.insert(item);
-                inserted++;
-            } else {
-                long expected = existing.getVersion() == null ? 0L : existing.getVersion();
-                SysConfigItem item = new SysConfigItem();
-                item.setId(existing.getId());
-                fillDefinition(item, definition);
-                item.setConfigValue(stored);
-                item.setVersion(expected + 1);
-                item.setModifierId(currentEmployeeId());
-                item.setModifierName(currentRealName());
-                item.setModifiedTime(now);
-                if (configItemDao.updateWithVersion(item, expected) > 0) {
-                    updated++;
-                } else {
-                    skipped++;
-                    skippedKeys.add(definition.key());
-                }
-            }
-        }
-        if (inserted + updated > 0) {
-            reloadAfterCommit();
-        }
-        configChangeAudit.record("importEnv", "(importEnv)", "force=" + force,
-                "inserted=" + inserted + ";updated=" + updated + ";skipped=" + skipped, false);
-        return new ConfigImportResult(inserted, updated, skipped, List.copyOf(skippedKeys));
     }
 
     /**
@@ -271,13 +198,6 @@ public class ConfigCenterService {
         return sourceManager.status();
     }
 
-    public ConfigSourceStatus switchSource(String source) {
-        String oldSource = sourceManager.status().source();
-        ConfigSourceStatus status = sourceManager.switchSource(source);
-        configChangeAudit.record("switchSource", "nway.config.source", oldSource, status.source(), false);
-        return status;
-    }
-
     private String effectiveValue(ConfigKeyDefinition definition) {
         if (definition.type() == ConfigValueType.LIST) {
             return String.join(ConfigKeyRegistry.LIST_SEPARATOR, configService.getList(definition.key()));
@@ -285,21 +205,21 @@ public class ConfigCenterService {
         return configService.getString(definition.key());
     }
 
-    private ConfigKeyDefinition requireEditable(String configKey) {
+    private ConfigKeyDefinition requireRuntime(String configKey) {
         ConfigKeyDefinition definition = ConfigKeyRegistry.get(configKey);
         if (definition == null) {
             throw new NwaySystemException("配置键未注册，禁止修改：" + configKey);
         }
-        if (!definition.editable()) {
+        if (!definition.runtime()) {
             throw new NwaySystemException("启动配置只读，修改需重启：" + configKey);
         }
         return definition;
     }
 
     private void assertDbWritable() {
-        ConfigSourceStatus status = sourceManager.status();
-        if (!SOURCE_DB.equals(status.source())) {
-            throw new NwaySystemException("当前配置源为 " + status.source() + "，请先切换到 db 再修改");
+        String source = sourceManager.activeType();
+        if (!SOURCE_DB.equals(source)) {
+            throw new NwaySystemException("当前配置源为 " + source + "，仅 db 源支持页面修改");
         }
     }
 
@@ -329,10 +249,6 @@ public class ConfigCenterService {
 
     private boolean openPlatformEnabled() {
         return !jwtKeyProvider.keySet(JwtKeyScope.OPEN).keys().isEmpty();
-    }
-
-    private static boolean isJwtKeySet(String configKey) {
-        return "nway.jwt.key-set".equals(configKey);
     }
 
     private static void fillDefinition(SysConfigItem item, ConfigKeyDefinition definition) {

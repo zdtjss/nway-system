@@ -30,8 +30,6 @@ public class TenantQuotaGuard {
 
     private static final String KEY_INTERNAL_QPS = "nway.tenant.quota.internal-qps";
 
-    private static final int DEFAULT_QPS = 1000;
-
     /** 一分钟窗口的秒数 */
     private static final long WINDOW_MILLIS = 1000L;
 
@@ -78,7 +76,7 @@ public class TenantQuotaGuard {
         if (fixedLimit != null) {
             return fixedLimit;
         }
-        return configService.getInt(KEY_INTERNAL_QPS, DEFAULT_QPS);
+        return configService.getInt(KEY_INTERNAL_QPS);
     }
 
     /**

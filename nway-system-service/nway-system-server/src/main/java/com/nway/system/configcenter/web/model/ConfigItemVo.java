@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
  * @param configGroup     分组
  * @param valueType       值类型
  * @param effectiveValue  生效值（敏感项掩码）
- * @param effectiveSource 生效来源：db / env / default
+ * @param effectiveSource 生效来源：启动配置为 config / default；运行期配置为 db / apollo / nacos / default
  * @param valueConfigured 是否已配置生效值（敏感项用于展示“已配置/未配置”）
  * @param sensitive       是否敏感
  * @param editable        是否允许运行期修改

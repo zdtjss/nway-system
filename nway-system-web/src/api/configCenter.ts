@@ -9,7 +9,7 @@ export interface ConfigItem {
   configGroup: string
   valueType: 'STRING' | 'INT' | 'LONG' | 'BOOLEAN' | 'LIST'
   effectiveValue: string | null
-  effectiveSource: 'db' | 'env' | 'default'
+  effectiveSource: 'db' | 'apollo' | 'nacos' | 'config' | 'default'
   valueConfigured: boolean
   sensitive: boolean
   editable: boolean
@@ -20,35 +20,20 @@ export interface ConfigItem {
   modifiedTime?: string | null
 }
 
-export interface ConfigSourceInfo {
-  type: string
-  name: string
-  available: boolean
-  writable: boolean
-}
-
 export interface ConfigSourceStatus {
   source: string
   sourceName: string
   hash: string
   loadedAt: string
-  dbAvailable: boolean | null
+  available: boolean | null
   warning?: string | null
   loaded: boolean
-  sources: ConfigSourceInfo[]
 }
 
 export interface ConfigSaveRequest {
   configKey: string
   configValue: string
   version?: number | null
-}
-
-export interface ConfigImportResult {
-  inserted: number
-  updated: number
-  skipped: number
-  skippedKeys: string[]
 }
 
 /** 按分组查询配置项；不传 group 时返回全部配置 */
@@ -64,18 +49,10 @@ export function reset(configKey: string): Promise<Result<void>> {
   return post('/configCenter/reset', { configKey })
 }
 
-export function importEnv(force = false): Promise<Result<ConfigImportResult>> {
-  return post('/configCenter/importEnv', { force })
-}
-
 export function reload(): Promise<Result<ConfigSourceStatus>> {
   return post('/configCenter/reload')
 }
 
 export function sourceStatus(): Promise<Result<ConfigSourceStatus>> {
   return get('/configCenter/source/status')
-}
-
-export function switchSource(source: string): Promise<Result<ConfigSourceStatus>> {
-  return post('/configCenter/source/switch', { source })
 }

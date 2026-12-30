@@ -126,8 +126,8 @@ public class AiAgentFactory {
      */
     public HarnessAgent getAgent(AiUserContext user, String systemPrompt, String modelId) {
         AiModel modelEntity = modelService.getChatModel(user.effectiveTenantCode(), modelId);
-        boolean lookupOptionsEnabled = configService.getBoolean("nway.ai.tools.lookup-options-enabled", false);
-        boolean readFileEnabled = configService.getBoolean("nway.ai.tools.read-file-enabled", true);
+        boolean lookupOptionsEnabled = configService.getBoolean("nway.ai.tools.lookup-options-enabled");
+        boolean readFileEnabled = configService.getBoolean("nway.ai.tools.read-file-enabled");
         String prompt = systemPrompt + optionalToolHint(lookupOptionsEnabled, readFileEnabled);
         String promptHash = sha256(prompt);
         // 工具开关纳入缓存键：开关变更后必须重建 Toolkit，不能复用旧 Agent

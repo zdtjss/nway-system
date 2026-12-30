@@ -1,11 +1,11 @@
 -- ========================================
 -- 12. 配置中心（DDL + 菜单 + 运行期配置基线）
 --   覆盖：
---     - sys_config_item：运行期配置覆盖项（B/C 类配置热更）
---     - sys_config_bootstrap：配置源引导配置
---     - 运行期配置基线：由 application.yml 迁移的 B 类配置（敏感凭据除外）
+--     - sys_config_item：运行期配置覆盖项（DB 源热更）
+--     - 运行期配置基线：由 application.yml 迁移的运行期配置（敏感凭据除外）
 --   前置：01_platform_tenant_app.sql、02_permission_authz.sql
---   说明：可重复执行；A 类启动配置不落此表，仍由 application.yml / ENV 提供。
+--   说明：可重复执行；启动配置不落此表，由配置文件 / 环境变量提供；
+--         运行期配置只来自 DB / Nacos / Apollo，未配置时使用注册表默认值。
 -- ========================================
 
 CREATE TABLE IF NOT EXISTS sys_config_item (
@@ -32,13 +32,6 @@ CREATE TABLE IF NOT EXISTS sys_config_item (
   KEY idx_config_item_status (status)
 ) COMMENT='运行期配置覆盖项';
 
--- 配置中心引导配置（当前配置源选择，多实例共享、重启保留）
-CREATE TABLE IF NOT EXISTS sys_config_bootstrap (
-  config_key VARCHAR(100) PRIMARY KEY,
-  config_value VARCHAR(500) NOT NULL,
-  updated_time DATETIME
-) COMMENT='配置中心引导配置';
-
 -- 平台配置 → 配置中心（可重复执行）
 INSERT IGNORE INTO sys_menu (id, parent_id, name, url, icon, app_code, resource_code, type, action, sequence, is_enabled, tenant_code, creator_id, creator_name, create_time, is_deleted)
 VALUES ('m_sys_config_center', 'm_sys_grp_config', '配置中心', '/views/system/configCenter/configCenter', 'operation', 'nway-system', 'config_center', 'PAGE', NULL, 7, 1, 'default', '001', '系统', NOW(), 0);
@@ -58,16 +51,18 @@ VALUES ('ra_cfg_view', 'r_config_center', 'view', '查看', 'LOW', 0, 'ddl', '�
 
 -- ========================================
 -- 运行期配置基线（由 application.yml 迁移；INSERT IGNORE 不覆盖页面已修改值）
---   1. 敏感项（nway.login.external.token、nway.message.wxwork.corpsecret、nway.message.dingtalk.app-secret）不写入：
---      仍由 ENV 提供，或由配置中心页面保存（AES-GCM 加密落库）。
+--   1. 敏感项默认值：
+--      - nway.login.external.token 写入占位值 X-Nway-Token（与旧 application.yml 默认值、mock-business-api 默认一致），
+--        避免新环境开启外部认证后因空值报 1016；生产环境请通过配置中心替换为随机强密钥，并与 portal2 的 nway.auth.token 对齐；
+--      - nway.message.wxwork.corpsecret、nway.message.dingtalk.app-secret 不写入：
+--        由配置中心页面保存（AES-GCM 加密落库），或由 Nacos / Apollo 提供。
 --   2. 默认值为空的配置项（nway.ai.search.routing-model、nway.message.mail.from、
 --      nway.message.wxwork.corpid、nway.message.dingtalk.app-key）不写入，未配置时使用注册表默认空值。
 --   3. nway.ai.tools.lookup-options-enabled / read-file-enabled 不写入：
---      保留 application-local.yml 等 profile 级 ENV 覆盖；未配置时使用调用点默认值。
---   4. 部署顺序：先执行本脚本（或通过配置中心“从环境导入”写入实际值），再发布新版
---      application.yml；配置表值优先于 ENV。若各环境原先通过 JWT_SIGNING_ALG、
---      FILE_STORAGE_TYPE、TENANT_INTERNAL_QPS 等 ENV 覆盖默认值，请先把下方对应值
---      改为该环境实际值再执行。
+--      未配置时使用注册表默认值。
+--   4. 运行期配置不再读取配置文件 / 环境变量；若各环境原先通过 JWT_SIGNING_ALG、
+--      FILE_STORAGE_TYPE、TENANT_INTERNAL_QPS、EXTERNAL_AUTH_* 等 ENV 覆盖默认值，
+--      请先把下方对应值改为该环境实际值再执行，或通过 Nacos / Apollo 下发。
 -- ========================================
 
 INSERT IGNORE INTO sys_config_item
@@ -103,6 +98,9 @@ VALUES
    '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
   ('cfg_login_pwd_path', 'nway.login.external.change-password-path', '/portal/user/nwayChangePassword', 'STRING', 'login',
    '外部改密路径', '需旧密码校验', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_login_token', 'nway.login.external.token', 'X-Nway-Token', 'STRING', 'login', '外部认证内部凭据',
+   '请求头 X-Nway-Token 的内部调用凭据；默认占位值，生产请替换为随机强密钥并与外部认证服务的 nway.auth.token 一致',
+   1, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
   ('cfg_login_tenant', 'nway.login.external.tenant-code', 'OA', 'STRING', 'login', '外部用户归属租户',
    '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
   ('cfg_login_provision', 'nway.login.external.auto-provision', 'true', 'BOOLEAN', 'login', '自动补建影子账号',
@@ -162,6 +160,8 @@ VALUES
    '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
   ('cfg_ai_conv_chars', 'nway.ai.export.conversation-max-chars', '500000', 'INT', 'ai', '会话导出最大字符数',
    '', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
+  ('cfg_ai_group_max_user_fields', 'nway.ai.group.max-user-fields', '10', 'INT', 'ai', '接口组用户填写字段阈值',
+   '目标接口完全由用户填写时，超过该字段数给出提示', 0, 1, 'using', 'db', 0, 'ddl', '系统', NOW(), NOW()),
 
   -- ==================== 消息渠道（运行期，敏感凭据除外） ====================
   ('cfg_msg_wx_agent', 'nway.message.wxwork.agentid', '0', 'INT', 'message', '企业微信 AgentId',

@@ -1192,21 +1192,16 @@ nway-system/
 | --- | --- |
 | `JWT_CRYPTO_KEY` | JWT 签名私钥的 AES-GCM 主密钥，非开发环境必填，多实例必须一致 |
 | `JWT_KEY_SOURCE` | 密钥源：`db`（默认）/ `env` / `apollo` / `nacos` |
-| `JWT_SIGNING_ALG` | 签发算法：`RS256`（默认）/ `ES256` |
-| `JWT_EXPIRE_MILLIS` | Token 有效期，默认 `86400000`（24 小时） |
-| `JWT_REFRESH_THRESHOLD_MILLIS` | 续期阈值，默认 `300000`（5 分钟） |
-| `JWT_MAX_REFRESH_COUNT` | 单 Token 最大续期次数，默认 `30` |
 | `SPRING_DATASOURCE_URL` / `SPRING_DATASOURCE_USERNAME` / `SPRING_DATASOURCE_PASSWORD` | 容器部署数据源 |
 | `SPRING_DATA_REDIS_HOST` / `SPRING_DATA_REDIS_PASSWORD` | Redis 连接 |
-| `EXTERNAL_AUTH_ENABLED` / `EXTERNAL_AUTH_BASE_URL` | 外部统一身份认证开关与地址 |
-| `EXTERNAL_AUTH_TENANT_CODE` | 外部用户落地租户 |
-| `FILE_STORAGE_TYPE` / `FILE_STORAGE_ROOT` | 文件存储类型与本地根目录 |
+| `FILE_STORAGE_ROOT` | 文件本地存储根目录 |
 | `AI_CRYPTO_KEY` | AI 模型 API Key 的 AES-GCM 主密钥，生产必须配置 |
 | `AI_WORKSPACE` | Agent 工作目录，多实例部署时需挂共享卷或独立目录 |
-| `AI_SEARCH_LLM_ROUTING_ENABLED` | 是否启用大模型语义路由，默认 `true` |
-| `AI_READ_FILE_ENABLED` | 是否允许智能体读取对话附件，默认 `true` |
 | `NWAY_CONFIG_CRYPTO_KEY` | 配置中心敏感配置值的 AES-GCM 主密钥；非开发环境未配置时拒绝保存敏感配置，已有密文也无法解密；多实例必须一致 |
 | `TRUSTED_PROXIES` | 可信反向代理地址，命中才采信 `X-Forwarded-For` |
+| `NWAY_CONFIG_SOURCE` | 运行期配置源：`db`（默认）/ `apollo` / `nacos`，启动时固定，修改需重启 |
+
+> **配置分两类**：启动配置（端口、数据源、Redis、JWT 密钥源/加密主密钥、文件根目录、AI 工作目录等）只从配置文件 / 环境变量读取，管理页只读；运行期配置（JWT 策略、外部认证、文件业务参数、消息渠道、AI 限额等）只从配置中心当前配置源（DB / Nacos / Apollo）读取，未配置时使用注册表默认值，不再回退配置文件 / 环境变量。敏感运行期配置请通过配置中心页面加密保存，或由 Nacos / Apollo 下发。
 
 ### 关键配置项
 
@@ -1226,7 +1221,7 @@ nway-system/
 | `ACTUATOR_TOKEN` | 空 | Actuator 访问令牌；配置后 `/actuator/**` 必须携带 `X-Actuator-Token` |
 | `TRUSTED_PROXIES` | `127.0.0.0/8,::1` | 可信反向代理地址；必须按真实入口代理/Ingress 配置，禁止填整个私网段 |
 
-> **生产部署必改**：`admin` 初始密码、`JWT_CRYPTO_KEY`、`AI_CRYPTO_KEY`、数据库与 Redis 密码。JWT 签名密钥在首次启动时自动生成并加密入库，也可先 `prepare/activate` 后再发布。生产环境建议设置 `EXTERNAL_AUTH_LOCAL_FALLBACK=false`，关闭外部认证失败后的本地密码回退。
+> **生产部署必改**：`admin` 初始密码、`JWT_CRYPTO_KEY`、`AI_CRYPTO_KEY`、数据库与 Redis 密码。JWT 签名密钥在首次启动时自动生成并加密入库，也可先 `prepare/activate` 后再发布。生产环境建议在配置中心将 `nway.login.external.local-fallback` 设为 `false`，关闭外部认证失败后的本地密码回退。
 >
 > **配置中心敏感配置**：使用配置中心保存敏感配置（如 `nway.login.external.token`、`nway.message.wxwork.corpsecret`）时，必须配置 `NWAY_CONFIG_CRYPTO_KEY`；否则非开发环境保存会被拒绝，已有密文也无法解密。
 >

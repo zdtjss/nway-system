@@ -212,7 +212,7 @@ public class NacosConfigSource implements ConfigSource {
     private static Map<String, String> filter(Map<String, String> values) {
         Map<String, String> result = new LinkedHashMap<>();
         values.forEach((key, value) -> {
-            if (value != null && ConfigKeyRegistry.contains(key)) {
+            if (value != null && ConfigKeyRegistry.isRuntime(key)) {
                 result.put(key, value);
             }
         });

@@ -3,10 +3,10 @@
         <div>
             <el-form :model="queryParam" label-width="100px" width="80%" :inline="true">
                 <el-form-item label="工号">
-                    <el-input v-model="queryParam.employeeId" />
+                    <el-input v-model="queryParam.employeeId" clearable />
                 </el-form-item>
                 <el-form-item label="姓名">
-                    <el-input v-model="queryParam.realName" />
+                    <el-input v-model="queryParam.realName" clearable />
                 </el-form-item>
                 <el-form-item label="状态">
                     <el-select v-model="queryParam.status" clearable style="width: 140px">

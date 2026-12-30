@@ -6,6 +6,9 @@ import com.nway.spring.jdbc.pagination.Page;
 import com.nway.spring.jdbc.sql.SQL;
 import com.nway.spring.jdbc.sql.builder.QueryBuilder;
 import com.nway.spring.jdbc.sql.builder.UpdateBuilder;
+import com.nway.system.common.datapermission.DataPermission;
+import com.nway.system.common.datapermission.DataScopeSql;
+import com.nway.system.common.datapermission.ResolvedDataScope;
 import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.identity.entity.User;
 import com.nway.system.identity.web.model.UserQuery;
@@ -26,6 +29,22 @@ public class UserDao {
     private SqlExecutor sqlExecutor;
 
     public Page<User> queryPage(UserQuery query) {
+        return sqlExecutor.queryPage(buildQuery(query), query.getCurrent(), query.getSize());
+    }
+
+    /**
+     * 带数据范围的分页查询：业务筛选条件与权限条件 AND 叠加。
+     */
+    public Page<User> queryPage(UserQuery query, ResolvedDataScope scope) {
+        QueryBuilder queryBuilder = buildQuery(query);
+        DataScopeSql.apply(queryBuilder, scope,
+                DataPermission.of(User.class)
+                        .dept(User::getDeptId)
+                        .owner(User::getEmployeeId));
+        return sqlExecutor.queryPage(queryBuilder, query.getCurrent(), query.getSize());
+    }
+
+    private QueryBuilder buildQuery(UserQuery query) {
         QueryBuilder queryBuilder = SQL.query(User.class).ignoreInvalidDeep(true)
                 .eq(User::getEmployeeId, query.getEmployeeId())
                 .like(User::getRealName, query.getRealName())
@@ -43,7 +62,7 @@ public class UserDao {
                 queryBuilder.and(e -> e.like(User::getEmployeeId, like).or().like(User::getRealName, like));
             }
         }
-        return sqlExecutor.queryPage(queryBuilder, query.getCurrent(), query.getSize());
+        return queryBuilder;
     }
 
     public void insert(User user) {

@@ -92,6 +92,13 @@
             <artifactId>pdfbox</artifactId>
             <version>3.0.8</version>
         </dependency>
+        <!-- 契约测试：校验服务端数据范围翻译与 SDK 谓词翻译的 kind 级语义一致（仅 test scope） -->
+        <dependency>
+            <groupId>com.nway.system</groupId>
+            <artifactId>nway-system-authz-sdk</artifactId>
+            <version>1.0.0</version>
+            <scope>test</scope>
+        </dependency>
     </dependencies>
 
     <build>

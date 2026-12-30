@@ -1,11 +1,9 @@
 package com.nway.system.openplatform.service;
 
-import com.nway.system.identity.service.UserService;
-import com.nway.system.authorization.service.decision.AuthzDecisionService;
-import com.nway.system.authorization.service.decision.DataScopeRule;
-import com.nway.system.authorization.service.decision.SubjectContext;
-import com.nway.system.authorization.service.decision.SubjectContextResolver;
+import com.nway.system.authorization.datapermission.DataScopeResolver;
+import com.nway.system.common.datapermission.ResolvedDataScope;
 import com.nway.system.common.security.LoginUser;
+import com.nway.system.identity.service.UserService;
 import com.nway.system.openplatform.web.context.OpenAppContext;
 import com.nway.system.identity.dao.SysDeptDao;
 import com.nway.system.identity.entity.SysDept;
@@ -39,13 +37,7 @@ public class OpenDataScopeService {
     private static final String PLATFORM_RESOURCE_CODE = "user";
 
     @Autowired
-    private AuthzDecisionService decisionService;
-
-    @Autowired
-    private DataScopeRule dataScopeRule;
-
-    @Autowired
-    private SubjectContextResolver subjectContextResolver;
+    private DataScopeResolver dataScopeResolver;
 
     @Autowired
     private UserService userService;
@@ -126,8 +118,8 @@ public class OpenDataScopeService {
     // ==================== 代理用户数据权限（统一权限策略） ====================
 
     /**
-     * 代理用户数据权限：消费决策内核在 {@code nway-system:user:view} 上合并后的数据谓词，
-     * 解释规则统一见 {@link DataScopeRule}（ALL &gt; DEPT_TREE &gt; DEPT/DEPT_LIST &gt; SELF &gt; NONE）。
+     * 代理用户数据权限：复用 {@link DataScopeResolver} 解析 nway-system:user:view 的范围
+     * （决策内核 + DataScopeRule + 部门展开），再输出为 {@link OpenDataScope}。
      */
     private OpenDataScope resolveDelegateUserScope() {
         OpenAppContext.OpenAppInfo appInfo = OpenAppContext.get();
@@ -149,34 +141,15 @@ public class OpenDataScopeService {
             return OpenDataScope.ALL;
         }
 
-        // 与平台接口判定同源：消费决策内核在 nway-system:user:view 上下发的数据谓词
-        SubjectContext subject = subjectContextResolver.from(user);
-        AuthzDecisionService.Decision decision =
-                decisionService.decide(subject, PLATFORM_APP_CODE, PLATFORM_RESOURCE_CODE, "view");
-        if (!decision.allow()) {
-            return OpenDataScope.denyAll();
-        }
-        // 解释规则统一见 DataScopeRule：取最宽一类（ALL > 部门及下级 > 指定部门 > 仅本人 > 无数据）
-        DataScopeRule.Scope scope = dataScopeRule.resolve(decision.dataPredicates());
+        // 与平台接口判定同源：DataScopeResolver 内部消费 nway-system:user:view 的决策结果
+        ResolvedDataScope scope = dataScopeResolver.resolve(PLATFORM_APP_CODE, PLATFORM_RESOURCE_CODE, "view");
         return switch (scope.kind()) {
             case ALL -> OpenDataScope.ALL;
-            case DEPT_TREE -> expandWithSubTree(deptIdsOf(scope.deptCodes()));
-            case DEPT -> OpenDataScope.ofDeptIds(deptIdsOf(scope.deptCodes()));
+            case DEPT -> OpenDataScope.ofDeptIds(scope.deptIds());
             case SELF -> new OpenDataScope(false,
                     user.getMainDeptId() != null ? Set.of(user.getMainDeptId()) : Set.of(), employeeId);
-            case NONE -> OpenDataScope.denyAll();
+            case NONE, IGNORE -> OpenDataScope.denyAll();
         };
-    }
-
-    /** 谓词值是部门编码，开放范围按部门 id 表达。 */
-    private List<String> deptIdsOf(List<String> deptCodes) {
-        if (CollectionUtils.isEmpty(deptCodes)) {
-            return List.of();
-        }
-        return sysDeptDao.queryByCodes(deptCodes).stream()
-                .map(SysDept::getId)
-                .filter(StringUtils::isNotBlank)
-                .toList();
     }
 
     // ==================== 内部方法 ====================

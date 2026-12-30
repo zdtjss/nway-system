@@ -16,7 +16,7 @@ import java.util.List;
  * @param tenantCode 所属租户
  * @param workTenant 工作租户（X-Work-Tenant，空=未指定）
  * @param superAdmin 是否超级管理员
- * @param deptCodes  主部门编码（单元素；无部门时为空）
+ * @param deptCodes  主部门 + 兼职部门编码并集（主部门在前；无部门时为空）
  */
 public record SubjectContext(String employeeId, String tenantCode, String workTenant, boolean superAdmin,
                              List<String> deptCodes) {

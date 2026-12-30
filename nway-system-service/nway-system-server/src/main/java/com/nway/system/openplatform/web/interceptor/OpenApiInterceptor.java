@@ -9,6 +9,7 @@ import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.util.ClientIpResolver;
 import com.nway.system.common.security.JwtUtil;
 import com.nway.system.common.security.LoginUserContext;
+import com.nway.system.common.datapermission.DataScopeContext;
 import com.nway.system.openplatform.web.context.OpenAppContext;
 import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.openplatform.entity.SysOpenApp;
@@ -65,6 +66,7 @@ public class OpenApiInterceptor implements HandlerInterceptor {
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) throws Exception {
         // 清理可能残留的上下文，避免线程复用导致身份/租户串号
         LoginUserContext.clean();
+        DataScopeContext.clear();
         OpenAppContext.clear();
         request.setAttribute(START_TIME_ATTR, System.currentTimeMillis());
         String requestUri = request.getRequestURI();
@@ -224,6 +226,7 @@ public class OpenApiInterceptor implements HandlerInterceptor {
         } finally {
             OpenAppContext.clear();
             LoginUserContext.clean();
+            DataScopeContext.clear();
         }
     }
 

@@ -4,6 +4,7 @@ import com.nway.system.config.properties.InternalServiceProperties;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.JwtUtil;
 import com.nway.system.common.security.LoginUserContext;
+import com.nway.system.common.datapermission.DataScopeContext;
 import io.jsonwebtoken.Claims;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -89,6 +90,7 @@ public class InternalServiceInterceptor implements HandlerInterceptor {
     public void afterCompletion(HttpServletRequest request, HttpServletResponse response, Object handler,
                                 Exception ex) {
         LoginUserContext.clean();
+        DataScopeContext.clear();
     }
 
     private boolean issuerAllowed(Claims claims) {

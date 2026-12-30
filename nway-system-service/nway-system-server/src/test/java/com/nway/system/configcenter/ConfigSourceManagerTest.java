@@ -1,6 +1,5 @@
 package com.nway.system.configcenter;
 
-import com.nway.system.common.exception.NwaySystemException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.DisplayName;
 import org.junit.jupiter.api.Test;
@@ -11,7 +10,6 @@ import java.util.List;
 import java.util.Map;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
@@ -20,7 +18,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 配置源切换、广播跟随、持久化与 DB 故障恢复。
+ * 配置源固定、广播重载、持久化与 DB 故障恢复。
  */
 class ConfigSourceManagerTest {
 
@@ -31,7 +29,6 @@ class ConfigSourceManagerTest {
     private Environment environment;
     private ApplicationEventPublisher eventPublisher;
     private ConfigChangePublisher changePublisher;
-    private ConfigBootstrapDao bootstrapDao;
     private ConfigSourceManager manager;
 
     @BeforeEach
@@ -41,7 +38,6 @@ class ConfigSourceManagerTest {
         environment = mock(Environment.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
         changePublisher = mock(ConfigChangePublisher.class);
-        bootstrapDao = mock(ConfigBootstrapDao.class);
 
         when(dbSource.type()).thenReturn(ConfigSourceManager.SOURCE_DB);
         when(dbSource.displayName()).thenReturn("数据库");
@@ -57,53 +53,66 @@ class ConfigSourceManagerTest {
 
     private ConfigSourceManager newManager() {
         return new ConfigSourceManager(List.of(dbSource, apolloSource), environment, eventPublisher,
-                changePublisher, bootstrapDao);
+                changePublisher);
     }
 
     @Test
-    @DisplayName("切换源后持久化并广播 source/hash")
-    void switchSourcePersistsAndBroadcasts() {
-        manager.initialize();
-
-        ConfigSourceStatus status = manager.switchSource(SOURCE_APOLLO);
-
-        assertThat(status.source()).isEqualTo(SOURCE_APOLLO);
-        verify(bootstrapDao).save(ConfigBootstrapDao.KEY_ACTIVE_SOURCE, SOURCE_APOLLO);
-        verify(changePublisher).publish(eq(SOURCE_APOLLO), anyString());
-    }
-
-    @Test
-    @DisplayName("收到广播后跟随切换配置源")
-    void broadcastFollowsSource() {
-        manager.initialize();
-
-        manager.onBroadcast(SOURCE_APOLLO, "some-hash");
-
-        assertThat(manager.status().source()).isEqualTo(SOURCE_APOLLO);
-    }
-
-    @Test
-    @DisplayName("目标源不可用时保持当前源")
-    void broadcastKeepsSourceWhenTargetUnavailable() {
+    @DisplayName("配置源在启动时由 nway.config.source 固定")
+    void usesConfiguredSourceAtStartup() {
         when(environment.getProperty("nway.config.source", ConfigSourceManager.SOURCE_DB))
                 .thenReturn(SOURCE_APOLLO);
-        when(dbSource.load()).thenThrow(new IllegalStateException("db down"));
         manager = newManager();
+
         manager.initialize();
 
-        manager.onBroadcast(ConfigSourceManager.SOURCE_DB, "some-hash");
-
         assertThat(manager.status().source()).isEqualTo(SOURCE_APOLLO);
+        assertThat(manager.snapshot().get("nway.jwt.expire-millis")).isEqualTo("2000");
+        verify(dbSource, never()).load();
     }
 
     @Test
-    @DisplayName("未注册的配置源不可切换")
-    void rejectsUnknownSource() {
+    @DisplayName("配置源非法时回退 db")
+    void invalidSourceFallsBackToDb() {
+        when(environment.getProperty("nway.config.source", ConfigSourceManager.SOURCE_DB))
+                .thenReturn("unknown");
+
         manager.initialize();
 
-        assertThatThrownBy(() -> manager.switchSource("env"))
-                .isInstanceOf(NwaySystemException.class)
-                .hasMessageContaining("不支持的配置源");
+        assertThat(manager.status().source()).isEqualTo(ConfigSourceManager.SOURCE_DB);
+        assertThat(manager.status().loaded()).isTrue();
+    }
+
+    @Test
+    @DisplayName("广播仅在同源且 hash 变化时重载")
+    void broadcastReloadsWhenHashDiffers() {
+        manager.initialize();
+        when(dbSource.load()).thenReturn(Map.of("nway.jwt.expire-millis", "3000"));
+
+        manager.onBroadcast(ConfigSourceManager.SOURCE_DB, "other-hash");
+
+        assertThat(manager.snapshot().get("nway.jwt.expire-millis")).isEqualTo("3000");
+    }
+
+    @Test
+    @DisplayName("广播配置源与本地固定源不一致时忽略")
+    void broadcastIgnoresDifferentSource() {
+        manager.initialize();
+
+        manager.onBroadcast(SOURCE_APOLLO, "other-hash");
+
+        assertThat(manager.status().source()).isEqualTo(ConfigSourceManager.SOURCE_DB);
+        verify(apolloSource, never()).load();
+    }
+
+    @Test
+    @DisplayName("DB 保存后重载并广播 source/hash")
+    void reloadAndPublishBroadcasts() {
+        manager.initialize();
+
+        ConfigSourceStatus status = manager.reloadAndPublish();
+
+        assertThat(status.source()).isEqualTo(ConfigSourceManager.SOURCE_DB);
+        verify(changePublisher).publish(eq(ConfigSourceManager.SOURCE_DB), anyString());
     }
 
     @Test
@@ -117,13 +126,14 @@ class ConfigSourceManagerTest {
 
         ConfigSourceStatus failed = manager.status();
         assertThat(failed.loaded()).isFalse();
-        assertThat(failed.dbAvailable()).isFalse();
+        assertThat(failed.available()).isFalse();
         assertThat(failed.warning()).contains("加载失败");
 
         manager.poll();
 
         ConfigSourceStatus recovered = manager.status();
         assertThat(recovered.loaded()).isTrue();
+        assertThat(recovered.available()).isTrue();
         assertThat(recovered.source()).isEqualTo(ConfigSourceManager.SOURCE_DB);
     }
 
@@ -138,26 +148,14 @@ class ConfigSourceManagerTest {
         manager.poll();
 
         ConfigSourceStatus failed = manager.status();
-        assertThat(failed.dbAvailable()).isFalse();
+        assertThat(failed.available()).isFalse();
         assertThat(failed.warning()).contains("运行期加载失败");
         assertThat(failed.hash()).isNotBlank();
 
         manager.poll();
 
         ConfigSourceStatus recovered = manager.status();
-        assertThat(recovered.dbAvailable()).isTrue();
+        assertThat(recovered.available()).isTrue();
         assertThat(recovered.warning()).isNull();
-    }
-
-    @Test
-    @DisplayName("持久化的源优先于 yml 默认值")
-    void persistedSourceWins() {
-        when(bootstrapDao.get(ConfigBootstrapDao.KEY_ACTIVE_SOURCE)).thenReturn(SOURCE_APOLLO);
-        manager = newManager();
-
-        manager.initialize();
-
-        assertThat(manager.status().source()).isEqualTo(SOURCE_APOLLO);
-        verify(dbSource, never()).load();
     }
 }

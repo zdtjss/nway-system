@@ -65,7 +65,7 @@ public class AuthzDecisionService {
      * <ul>
      *   <li>{@code ALL}：不限制；</li>
      *   <li>{@code SELF}：仅本人（值=工号）；</li>
-     *   <li>{@code DEPT}/{@code DEPT_TREE}：值=主体部门编码（子树由消费方按组织路径展开）；</li>
+     *   <li>{@code DEPT}/{@code DEPT_TREE}：值=主体主部门 + 兼职部门编码集合（子树由消费方按组织路径展开）；</li>
      *   <li>{@code DEPT_LIST}：值=显式部门编码列表；</li>
      *   <li>{@code NONE}：无数据。</li>
      * </ul>

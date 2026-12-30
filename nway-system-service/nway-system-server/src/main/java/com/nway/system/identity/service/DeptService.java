@@ -1,10 +1,8 @@
 package com.nway.system.identity.service;
 
 import com.nway.system.identity.web.model.DeptDto;
-import com.nway.system.authorization.service.decision.AuthzDecisionService;
-import com.nway.system.authorization.service.decision.DataScopeRule;
-import com.nway.system.authorization.service.decision.SubjectContext;
-import com.nway.system.authorization.service.decision.SubjectContextResolver;
+import com.nway.system.authorization.datapermission.DataScopeResolver;
+import com.nway.system.common.datapermission.ResolvedDataScope;
 import com.nway.system.identity.event.DeptChangedEvent;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.exception.NwaySystemException;
@@ -45,9 +43,7 @@ public class DeptService {
     private final TenantDao tenantDao;
     private final SysUserPositionDao userPositionDao;
     private final SysPositionDao positionDao;
-    private final AuthzDecisionService authzDecisionService;
-    private final SubjectContextResolver subjectContextResolver;
-    private final DataScopeRule dataScopeRule;
+    private final DataScopeResolver dataScopeResolver;
     private final ApplicationEventPublisher eventPublisher;
     private final com.nway.system.authorization.service.grant.AuthorizationGuard authorizationGuard;
 
@@ -135,11 +131,8 @@ public class DeptService {
             // 超管：返回全部
             scopedDepts = sysDeptDao.queryAll();
         } else {
-            // S2：数据范围一律由决策内核下发（谓词），不再自行读策略字段
-            SubjectContext subject = subjectContextResolver.from(loginUser);
-            AuthzDecisionService.Decision decision = authzDecisionService.decide(
-                    subject, "nway-system", "user", "view");
-            scopedDepts = scopedDepts(loginUser, decision);
+            // 数据范围统一由 DataScopeResolver 解析（决策内核 + DataScopeRule + 部门展开）
+            scopedDepts = scopedDepts(loginUser, dataScopeResolver.resolve("user", "view"));
         }
 
         if (CollectionUtils.isEmpty(scopedDepts)) {
@@ -155,22 +148,18 @@ public class DeptService {
     }
 
     /**
-     * 按决策谓词解析可见部门，解释规则统一见 {@link DataScopeRule}（取最宽一类）。
+     * 按解析后的数据范围返回可见部门：DEPT/DEPT_TREE 已统一为部门 id 集合，
+     * SELF 仍按主部门解析（ResolvedDataScope 只带工号，不带主部门 id）。
      */
-    private List<SysDept> scopedDepts(LoginUser loginUser, AuthzDecisionService.Decision decision) {
-        if (!decision.allow()) {
+    private List<SysDept> scopedDepts(LoginUser loginUser, ResolvedDataScope scope) {
+        if (scope == null || scope.kind() == null) {
             return List.of();
         }
-        DataScopeRule.Scope scope = dataScopeRule.resolve(decision.dataPredicates());
         return switch (scope.kind()) {
             case ALL -> sysDeptDao.queryAll();
-            case DEPT_TREE -> scope.deptCodes().stream()
-                    .flatMap(code -> sysDeptDao.querySubTree(code).stream())
-                    .distinct()
-                    .toList();
-            case DEPT -> sysDeptDao.queryByCodes(scope.deptCodes());
+            case DEPT -> sysDeptDao.queryByIds(scope.deptIds());
             case SELF -> resolveSelfDepts(loginUser);
-            case NONE -> List.of();
+            case NONE, IGNORE -> List.of();
         };
     }
 
@@ -186,7 +175,7 @@ public class DeptService {
     }
 
     /**
-     * 仅主部门（SELF/DEPT 范围 或 无规则时）
+     * SELF 范围（或无规则）仅返回主部门；DEPT/DEPT_TREE 已由并集谓词覆盖主部门与兼职部门
      */
     private List<SysDept> resolveSelfDepts(LoginUser loginUser) {
         if (StringUtils.isBlank(loginUser.getMainDeptId())) {

@@ -4,12 +4,9 @@ import com.nway.system.authorization.annotation.RequiresPermission;
 import com.nway.system.common.exception.NwaySystemException;
 import com.nway.system.common.tenant.TenantUtil;
 import com.nway.system.common.web.Result;
-import com.nway.system.configcenter.web.model.ConfigImportRequest;
-import com.nway.system.configcenter.web.model.ConfigImportResult;
 import com.nway.system.configcenter.web.model.ConfigItemVo;
 import com.nway.system.configcenter.web.model.ConfigResetRequest;
 import com.nway.system.configcenter.web.model.ConfigSaveRequest;
-import com.nway.system.configcenter.web.model.ConfigSourceSwitchRequest;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -59,13 +56,6 @@ public class ConfigCenterController {
         return Result.ok();
     }
 
-    @RequiresPermission(action = {"create", "edit"})
-    @PostMapping("importEnv")
-    public Result<ConfigImportResult> importEnv(@RequestBody(required = false) ConfigImportRequest request) {
-        assertSuperAdmin();
-        return Result.ok(configCenterService.importEnv(request != null && request.force()));
-    }
-
     @RequiresPermission(action = "edit")
     @PostMapping("reload")
     public Result<ConfigSourceStatus> reload() {
@@ -77,13 +67,6 @@ public class ConfigCenterController {
     @GetMapping("source/status")
     public Result<ConfigSourceStatus> status() {
         return Result.ok(configCenterService.status());
-    }
-
-    @RequiresPermission(action = "edit")
-    @PostMapping("source/switch")
-    public Result<ConfigSourceStatus> switchSource(@RequestBody ConfigSourceSwitchRequest request) {
-        assertSuperAdmin();
-        return Result.ok(configCenterService.switchSource(request == null ? null : request.source()));
     }
 
     /**

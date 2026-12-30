@@ -139,7 +139,6 @@ class ResourceAnnotationCoverageTest {
                 "MessageAdminController#targetRoles",
                 "MessageAdminController#targetUsers",
                 "ConfigCenterController#save",
-                "ConfigCenterController#importEnv",
                 "AuthzController#preview",
                 "AiChatController#createConversation",
                 "AiChatController#upload",

@@ -29,7 +29,6 @@ public class AuditProperties {
     private NwayConfigService configService;
 
     public Set<String> getExcludePaths() {
-        return configService == null ? excludePaths
-                : configService.getSet(KEY_EXCLUDE_PATHS, excludePaths);
+        return configService == null ? excludePaths : configService.getSet(KEY_EXCLUDE_PATHS);
     }
 }

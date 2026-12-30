@@ -1,5 +1,7 @@
 package com.nway.system.config;
 
+import com.nway.system.common.datapermission.DataScopeContext;
+import com.nway.system.common.datapermission.ResolvedDataScope;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
 import lombok.extern.slf4j.Slf4j;
@@ -47,11 +49,15 @@ public class AsyncConfig implements AsyncConfigurer {
         return () -> {
             LoginUser previous = LoginUserContext.current();
             Map<String, String> previousMdc = MDC.getCopyOfContextMap();
+            ResolvedDataScope previousScope = DataScopeContext.current();
             try {
                 LoginUserContext.set(submitter);
                 if (mdc != null) {
                     MDC.setContextMap(mdc);
                 }
+                // 不自动传播数据范围上下文：异步任务需要时显式 withPermissions，
+                // 避免提交线程的业务范围误伤执行线程内的内部查询
+                DataScopeContext.clear();
                 runnable.run();
             } finally {
                 if (previous != null) {
@@ -63,6 +69,11 @@ public class AsyncConfig implements AsyncConfigurer {
                     MDC.setContextMap(previousMdc);
                 } else {
                     MDC.clear();
+                }
+                // 恢复/清理数据范围上下文，避免线程复用时串号
+                DataScopeContext.clear();
+                if (previousScope != null) {
+                    DataScopeContext.push(previousScope);
                 }
             }
         };

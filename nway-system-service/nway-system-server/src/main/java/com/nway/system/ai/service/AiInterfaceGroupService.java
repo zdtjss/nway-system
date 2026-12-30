@@ -72,7 +72,6 @@ public class AiInterfaceGroupService {
      * <p>仅用于提示管理员与模型：超过阈值仍允许建组/发布，由模型在对话中引导用户到业务页面办理。
      */
     public static final String MAX_USER_FIELDS_KEY = "nway.ai.group.max-user-fields";
-    public static final int DEFAULT_MAX_USER_FIELDS = 10;
 
     /** 权限覆盖诊断最多展示的角色数，避免矩阵过大 */
     public static final int MAX_COVERAGE_ROLES = 30;
@@ -743,7 +742,7 @@ public class AiInterfaceGroupService {
     }
 
     public int maxUserFields() {
-        return configService.getInt(MAX_USER_FIELDS_KEY, DEFAULT_MAX_USER_FIELDS);
+        return configService.getInt(MAX_USER_FIELDS_KEY);
     }
 
     // ==================== 转换 ====================

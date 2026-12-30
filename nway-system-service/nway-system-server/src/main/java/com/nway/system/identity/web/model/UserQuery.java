@@ -31,11 +31,11 @@ public class UserQuery extends PageParam {
      */
     private String status;
     /**
-     * 数据权限：部门id集合（DEPT/DEPT_WITH_SUB/CUSTOM 注入），由 UserService 自动填充
+     * 部门 id 集合筛选（业务筛选条件；数据权限条件由 DataScopeSql 显式注入，不写入该字段）
      */
     private List<String> deptIdIn;
     /**
-     * 数据权限：仅看本人创建（SELF 注入），由 UserService 自动填充
+     * 创建人工号筛选（业务筛选条件）
      */
     private String creatorId;
     /**

@@ -4,6 +4,8 @@ import com.nway.system.identity.service.LoginService;
 import com.nway.system.tenant.support.TenantStatusCache;
 import com.nway.system.tenant.support.AdminGrantCacheManager;
 import com.nway.system.tenant.web.model.AdminGrantDto;
+import com.nway.system.common.datapermission.DataScopeContext;
+import com.nway.system.common.datapermission.ResolvedDataScope;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
 import com.nway.system.common.web.SecurityResponses;
@@ -63,6 +65,7 @@ class LoginInterceptorAuthorizationTest {
     @AfterEach
     void tearDown() {
         LoginUserContext.clean();
+        DataScopeContext.clear();
     }
 
     @Test
@@ -94,10 +97,24 @@ class LoginInterceptorAuthorizationTest {
         when(loginService.parseLoginUserFromJwt("t")).thenReturn(loginUser(true));
         when(adminGrantCacheManager.get("E1")).thenReturn(grant(false, false));
         when(tenantStatusCache.isUsable("t1")).thenReturn(false);
+        DataScopeContext.push(ResolvedDataScope.self("E1"));
 
         assertThat(interceptor.preHandle(request, response, new Object())).isFalse();
         verify(securityResponses).forbidden(response, "租户已禁用或已到期");
         assertThat(LoginUserContext.current()).isNull();
+        assertThat(DataScopeContext.current()).isNull();
+    }
+
+    @Test
+    @DisplayName("afterCompletion 清理登录与数据权限上下文，避免线程复用串号")
+    void afterCompletionClearsContexts() throws Exception {
+        LoginUserContext.set(loginUser(false));
+        DataScopeContext.push(ResolvedDataScope.self("E1"));
+
+        interceptor.afterCompletion(request, response, new Object(), null);
+
+        assertThat(LoginUserContext.current()).isNull();
+        assertThat(DataScopeContext.current()).isNull();
     }
 
     @Test

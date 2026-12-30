@@ -12,7 +12,7 @@ import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
- * 配置广播订阅：解析 source|hash 并驱动源切换。
+ * 配置广播订阅：解析 source|hash 并驱动同源重载。
  */
 class ConfigChangeSubscriberTest {
 

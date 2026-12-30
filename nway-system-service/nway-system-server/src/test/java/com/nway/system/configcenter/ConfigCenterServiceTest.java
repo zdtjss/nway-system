@@ -1,7 +1,6 @@
 package com.nway.system.configcenter;
 
 import com.nway.system.common.exception.NwaySystemException;
-import com.nway.system.configcenter.web.model.ConfigImportResult;
 import com.nway.system.configcenter.web.model.ConfigItemVo;
 import com.nway.system.configcenter.web.model.ConfigSaveRequest;
 import com.nway.system.jwt.JwtKeyMaterial;
@@ -53,6 +52,7 @@ class ConfigCenterServiceTest {
         audit = mock(ConfigChangeAudit.class);
         jwtKeyProvider = mock(JwtKeyProvider.class);
         when(sourceManager.status()).thenReturn(dbStatus());
+        when(sourceManager.activeType()).thenReturn("db");
         when(configService.getString(anyString())).thenReturn(null);
         when(configService.getList(anyString())).thenReturn(List.of());
         when(configService.effectiveSource(anyString())).thenReturn("default");
@@ -132,47 +132,11 @@ class ConfigCenterServiceTest {
     }
 
     @Test
-    @DisplayName("默认导入只插入缺失的非敏感项，跳过 JWT 密钥")
-    void importEnvSkipsJwtAndExisting() {
-        String key = "nway.tenant.quota.internal-qps";
-        when(configService.environmentValue(anyString())).thenReturn(null);
-        when(configService.environmentValue(key)).thenReturn("100");
-        when(configItemDao.getByKey(anyString())).thenReturn(null);
-
-        ConfigImportResult result = service.importEnv(false);
-
-        assertThat(result.inserted()).isEqualTo(1);
-        assertThat(result.updated()).isZero();
-        assertThat(result.skippedKeys()).contains("nway.jwt.key-set");
-        ArgumentCaptor<SysConfigItem> captor = ArgumentCaptor.forClass(SysConfigItem.class);
-        verify(configItemDao).insert(captor.capture());
-        assertThat(captor.getValue().getConfigKey()).isEqualTo(key);
-    }
-
-    @Test
-    @DisplayName("默认导入不覆盖已有 DB 覆盖值")
-    void importEnvDoesNotOverwriteWithoutForce() {
-        String key = "nway.tenant.quota.internal-qps";
-        SysConfigItem existing = new SysConfigItem();
-        existing.setId("1");
-        existing.setVersion(2L);
-        when(configService.environmentValue(key)).thenReturn("100");
-        when(configItemDao.getByKey(key)).thenReturn(existing);
-
-        ConfigImportResult result = service.importEnv(false);
-
-        assertThat(result.inserted()).isZero();
-        verify(configItemDao, never()).updateWithVersion(any(), anyLong());
-    }
-
-    @Test
-    @DisplayName("force=true 仍跳过全部 JWT 密钥类配置")
-    void importEnvForceSkipsAllJwtSecrets() {
-        when(configService.environmentValue(anyString())).thenReturn(null);
-
-        ConfigImportResult result = service.importEnv(true);
-
-        assertThat(result.skippedKeys()).contains("nway.jwt.key-set");
+    @DisplayName("启动配置只读，禁止保存")
+    void rejectsReadOnlyStartupKey() {
+        assertThatThrownBy(() -> service.save(new ConfigSaveRequest("server.port", "9090", null)))
+                .isInstanceOf(NwaySystemException.class)
+                .hasMessageContaining("启动配置只读");
     }
 
     @Test
@@ -213,6 +177,6 @@ class ConfigCenterServiceTest {
     }
 
     private static ConfigSourceStatus dbStatus() {
-        return new ConfigSourceStatus("db", "数据库", "hash", Instant.now(), true, null, true, List.of());
+        return new ConfigSourceStatus("db", "数据库", "hash", Instant.now(), true, null, true);
     }
 }

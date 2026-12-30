@@ -1,5 +1,7 @@
 package com.nway.system.config;
 
+import com.nway.system.common.datapermission.DataScopeContext;
+import com.nway.system.common.datapermission.ResolvedDataScope;
 import com.nway.system.common.security.LoginUser;
 import com.nway.system.common.security.LoginUserContext;
 import org.junit.jupiter.api.AfterEach;
@@ -21,6 +23,7 @@ class AsyncConfigTest {
     @AfterEach
     void cleanup() {
         LoginUserContext.clean();
+        DataScopeContext.clear();
         MDC.clear();
     }
 
@@ -42,5 +45,20 @@ class AsyncConfigTest {
 
         assertEquals("OA|trace-xyz", seen.get(5, TimeUnit.SECONDS),
                 "异步线程应继承提交线程的租户上下文与 traceId");
+    }
+
+    @Test
+    void asyncExecutorDoesNotPropagateDataScopeContext() throws Exception {
+        AsyncTaskExecutor executor = new AsyncConfig().getAsyncExecutor();
+        CompletableFuture<String> seen = new CompletableFuture<>();
+
+        DataScopeContext.run(ResolvedDataScope.self("emp-1"), () -> executor.execute(() -> {
+            ResolvedDataScope inWorker = DataScopeContext.current();
+            seen.complete(inWorker == null ? "null" : inWorker.kind().name());
+        }));
+
+        assertEquals("null", seen.get(5, TimeUnit.SECONDS),
+                "异步线程不应自动继承提交线程的数据范围上下文");
+        assertEquals(null, DataScopeContext.current());
     }
 }

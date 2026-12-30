@@ -43,8 +43,8 @@ public class DbConfigSource implements ConfigSource {
         Map<String, String> values = new LinkedHashMap<>();
         for (SysConfigItem item : items) {
             ConfigKeyDefinition definition = ConfigKeyRegistry.get(item.getConfigKey());
-            // A 类启动配置不允许被 DB 覆盖；未注册 key 一律忽略，避免绕过白名单
-            if (definition == null || !definition.editable()) {
+            // 启动配置不允许被 DB 覆盖；未注册 key 一律忽略，避免绕过白名单
+            if (definition == null || !definition.runtime()) {
                 continue;
             }
             String value = item.getConfigValue();

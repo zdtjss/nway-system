@@ -24,16 +24,30 @@ class ConfigKeyRegistryTest {
     }
 
     @Test
-    @DisplayName("A 类启动配置与 JWT 密钥为只读")
-    void readOnlyKeys() {
+    @DisplayName("启动配置只读，运行期配置可写且默认值唯一")
+    void startupReadOnlyAndRuntimeEditable() {
         ConfigKeyRegistry.all().stream()
-                .filter(definition -> ConfigKeyRegistry.GROUP_STARTUP.equals(definition.group()))
-                .forEach(definition -> assertThat(definition.editable()).isFalse());
+                .filter(definition -> definition.scope() == ConfigScope.STARTUP)
+                .forEach(definition -> {
+                    assertThat(definition.editable()).isFalse();
+                    assertThat(definition.restartRequired()).isTrue();
+                    assertThat(ConfigKeyRegistry.GROUP_STARTUP).isEqualTo(definition.group());
+                });
+        ConfigKeyRegistry.all().stream()
+                .filter(definition -> definition.scope() == ConfigScope.RUNTIME)
+                .forEach(definition -> {
+                    assertThat(definition.editable()).isTrue();
+                    assertThat(definition.restartRequired()).isFalse();
+                    assertThat(definition.defaultValue()).isNotNull();
+                });
 
-        assertThat(ConfigKeyRegistry.get("nway.jwt.key-source").editable()).isFalse();
-        assertThat(ConfigKeyRegistry.get("nway.jwt.key-set").editable()).isFalse();
+        assertThat(ConfigKeyRegistry.get("nway.jwt.key-source").runtime()).isFalse();
+        assertThat(ConfigKeyRegistry.get("nway.jwt.key-set").runtime()).isFalse();
         assertThat(ConfigKeyRegistry.get("nway.jwt.key-set").sensitive()).isTrue();
         assertThat(ConfigKeyRegistry.get("nway.jwt.signing-alg").defaultValue()).isEqualTo("RS256");
+        assertThat(ConfigKeyRegistry.get("nway.login.external.enabled").defaultValue()).isEqualTo("false");
+        assertThat(ConfigKeyRegistry.isRuntime("nway.login.external.enabled")).isTrue();
+        assertThat(ConfigKeyRegistry.isRuntime("server.port")).isFalse();
     }
 
     @Test

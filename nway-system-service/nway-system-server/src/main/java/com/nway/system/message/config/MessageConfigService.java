@@ -6,7 +6,6 @@ import com.nway.system.message.domain.MessageChannel;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.apache.commons.lang3.StringUtils;
-import org.springframework.core.env.Environment;
 import org.springframework.stereotype.Service;
 
 import java.util.ArrayList;
@@ -23,18 +22,17 @@ import java.util.regex.PatternSyntaxException;
 public class MessageConfigService {
 
     private final NwayConfigService configService;
-    private final Environment environment;
 
     // ==================== 渠道可用性 ====================
 
     public boolean isChannelEnabled(MessageChannel channel) {
         return switch (channel) {
             case INBOX -> true;
-            case SMS -> configService.getBoolean(MessageConfigKeys.SMS_ENABLED, false)
+            case SMS -> configService.getBoolean(MessageConfigKeys.SMS_ENABLED)
                     && StringUtils.isNotBlank(smsEndpoint())
                     && StringUtils.isNotBlank(smsAccessKeyId())
                     && StringUtils.isNotBlank(smsAccessKeySecret());
-            case EMAIL -> configService.getBoolean(MessageConfigKeys.EMAIL_ENABLED, true)
+            case EMAIL -> configService.getBoolean(MessageConfigKeys.EMAIL_ENABLED)
                     && isMailHostConfigured();
             case WXWORK -> StringUtils.isNotBlank(wxworkCorpId())
                     && StringUtils.isNotBlank(wxworkCorpSecret());
@@ -71,79 +69,73 @@ public class MessageConfigService {
     // ==================== 邮件 ====================
 
     public boolean isMailHostConfigured() {
-        String host = environment.getProperty("spring.mail.host");
-        if (StringUtils.isNotBlank(host)) {
-            return true;
-        }
-        // 兼容通过配置中心覆盖 spring.mail.host 的场景
-        String override = configService.getString("spring.mail.host", "");
-        return StringUtils.isNotBlank(override);
+        return StringUtils.isNotBlank(configService.getString("spring.mail.host"));
     }
 
     public String mailFrom() {
-        return configService.getString(MessageConfigKeys.MAIL_FROM, "");
+        return configService.getString(MessageConfigKeys.MAIL_FROM);
     }
 
     public String mailReplyTo() {
-        return configService.getString(MessageConfigKeys.MAIL_REPLY_TO, "");
+        return configService.getString(MessageConfigKeys.MAIL_REPLY_TO);
     }
 
     // ==================== 企业微信 ====================
 
     public String wxworkCorpId() {
-        return configService.getString(MessageConfigKeys.WXWORK_CORP_ID, "");
+        return configService.getString(MessageConfigKeys.WXWORK_CORP_ID);
     }
 
     public String wxworkCorpSecret() {
-        return configService.getString(MessageConfigKeys.WXWORK_CORP_SECRET, "");
+        return configService.getString(MessageConfigKeys.WXWORK_CORP_SECRET);
     }
 
     public int wxworkAgentId() {
-        return configService.getInt(MessageConfigKeys.WXWORK_AGENT_ID, 0);
+        return configService.getInt(MessageConfigKeys.WXWORK_AGENT_ID);
     }
 
     // ==================== 钉钉 ====================
 
     public String dingtalkAppKey() {
-        return configService.getString(MessageConfigKeys.DINGTALK_APP_KEY, "");
+        return configService.getString(MessageConfigKeys.DINGTALK_APP_KEY);
     }
 
     public String dingtalkAppSecret() {
-        return configService.getString(MessageConfigKeys.DINGTALK_APP_SECRET, "");
+        return configService.getString(MessageConfigKeys.DINGTALK_APP_SECRET);
     }
 
     public int dingtalkAgentId() {
-        return configService.getInt(MessageConfigKeys.DINGTALK_AGENT_ID, 0);
+        return configService.getInt(MessageConfigKeys.DINGTALK_AGENT_ID);
     }
 
     // ==================== 短信 ====================
 
     public boolean isSmsEnabled() {
-        return configService.getBoolean(MessageConfigKeys.SMS_ENABLED, false);
+        return configService.getBoolean(MessageConfigKeys.SMS_ENABLED);
     }
 
     public String smsProvider() {
-        return configService.getString(MessageConfigKeys.SMS_PROVIDER, MessageConfigKeys.DEFAULT_SMS_PROVIDER);
+        return configService.getString(MessageConfigKeys.SMS_PROVIDER);
     }
 
     public String smsEndpoint() {
-        return configService.getString(MessageConfigKeys.SMS_ENDPOINT, "");
+        return configService.getString(MessageConfigKeys.SMS_ENDPOINT);
     }
 
     public String smsAccessKeyId() {
-        return configService.getString(MessageConfigKeys.SMS_ACCESS_KEY_ID, "");
+        return configService.getString(MessageConfigKeys.SMS_ACCESS_KEY_ID);
     }
 
     public String smsAccessKeySecret() {
-        return configService.getString(MessageConfigKeys.SMS_ACCESS_KEY_SECRET, "");
+        return configService.getString(MessageConfigKeys.SMS_ACCESS_KEY_SECRET);
     }
 
     public String smsSignName() {
-        return configService.getString(MessageConfigKeys.SMS_SIGN_NAME, "");
+        return configService.getString(MessageConfigKeys.SMS_SIGN_NAME);
     }
 
     public Pattern smsPhonePattern() {
-        String raw = configService.getString(MessageConfigKeys.SMS_PHONE_PATTERN, MessageConfigKeys.DEFAULT_PHONE_PATTERN);
+        String raw = configService.getString(MessageConfigKeys.SMS_PHONE_PATTERN);
         if (StringUtils.isBlank(raw)) {
             raw = MessageConfigKeys.DEFAULT_PHONE_PATTERN;
         }
@@ -156,17 +148,17 @@ public class MessageConfigService {
     }
 
     public int smsRateLimitPerMinute() {
-        return configService.getInt(MessageConfigKeys.SMS_RATE_LIMIT_PER_MINUTE, 60);
+        return configService.getInt(MessageConfigKeys.SMS_RATE_LIMIT_PER_MINUTE);
     }
 
     public int smsDailyLimit() {
-        return configService.getInt(MessageConfigKeys.SMS_DAILY_LIMIT, 1000);
+        return configService.getInt(MessageConfigKeys.SMS_DAILY_LIMIT);
     }
 
     // ==================== 重试与限额 ====================
 
     public int retryMaxRetry() {
-        int value = configService.getInt(MessageConfigKeys.RETRY_MAX_RETRY, 3);
+        int value = configService.getInt(MessageConfigKeys.RETRY_MAX_RETRY);
         return Math.max(1, value);
     }
 
@@ -190,30 +182,29 @@ public class MessageConfigService {
     }
 
     public int maxRecipients() {
-        int value = configService.getInt(MessageConfigKeys.SEND_MAX_RECIPIENTS, 5000);
+        int value = configService.getInt(MessageConfigKeys.SEND_MAX_RECIPIENTS);
         return value > 0 ? value : 5000;
     }
 
     public int maxTitleLength() {
-        int value = configService.getInt(MessageConfigKeys.SEND_MAX_TITLE_LENGTH, 200);
+        int value = configService.getInt(MessageConfigKeys.SEND_MAX_TITLE_LENGTH);
         return value > 0 ? value : 200;
     }
 
     public int maxContentLength() {
-        int value = configService.getInt(MessageConfigKeys.SEND_MAX_CONTENT_LENGTH, 20000);
+        int value = configService.getInt(MessageConfigKeys.SEND_MAX_CONTENT_LENGTH);
         return value > 0 ? value : 20000;
     }
 
     public int dispatchLeaseSeconds() {
-        int value = configService.getInt(MessageConfigKeys.DISPATCH_LEASE_SECONDS, 300);
+        int value = configService.getInt(MessageConfigKeys.DISPATCH_LEASE_SECONDS);
         return value > 0 ? value : 300;
     }
 
     // ==================== 内部服务 ====================
 
     public List<String> internalAllowedChannels() {
-        List<String> raw = configService.getList(MessageConfigKeys.INTERNAL_ALLOWED_CHANNELS,
-                List.of("inbox", "sms", "email"));
+        List<String> raw = configService.getList(MessageConfigKeys.INTERNAL_ALLOWED_CHANNELS);
         List<String> result = new ArrayList<>();
         for (String item : raw) {
             if ("*".equals(item.trim())) {

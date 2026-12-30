@@ -13,7 +13,8 @@ import org.springframework.stereotype.Component;
  * 平台本身不实现具体身份源：外部系统（OA 迁移期为 eccp-portal2）完成身份校验后返回用户档案，
  * nway-system 只负责落地影子账号并签发平台 JWT。属于平台通用登录扩展点，默认关闭。
  * <p>
- * 所有字段均支持运行期热更；字段值仅作为启动默认值。
+ * 所有字段均为运行期配置，生产环境统一从配置中心（DB / Nacos / Apollo）读取，
+ * 字段值仅作为单测未注入 {@link NwayConfigService} 时的兜底。
  *
  * @author nway
  */
@@ -37,19 +38,19 @@ public class ExternalAuthProperties {
     private boolean enabled = false;
 
     /** 外部认证服务地址（含 context-path）*/
-    private String baseUrl;
+    private String baseUrl = "http://localhost:8085/eccp-portal2";
 
     /** 外部认证路径 */
-    private String loginPath;
+    private String loginPath = "/portal/user/login";
 
     /** 外部自助改密路径（需旧密码校验） */
-    private String changePasswordPath;
+    private String changePasswordPath = "/portal/user/nwayChangePassword";
 
     /** 内部调用凭据（请求头 X-Nway-Token），由外部系统配置的同一密钥校验 */
-    private String token;
+    private String token = "";
 
     /** 外部用户落地到 nway 时的归属租户 */
-    private String tenantCode;
+    private String tenantCode = "OA";
 
     /** 外部认证通过但本地无账号时，是否自动补建影子账号 */
     private boolean autoProvision = true;
@@ -58,57 +59,53 @@ public class ExternalAuthProperties {
     private boolean localFallback = true;
 
     /** 连接超时（毫秒） */
-    private int connectTimeoutMillis = 1000;
+    private int connectTimeoutMillis = 3000;
 
     /** 读取超时（毫秒） */
-    private int readTimeoutMillis = 3000;
+    private int readTimeoutMillis = 30000;
 
     @Autowired(required = false)
     private NwayConfigService configService;
 
     public boolean isEnabled() {
-        return configService == null ? enabled : configService.getBoolean(KEY_ENABLED, enabled);
+        return configService == null ? enabled : configService.getBoolean(KEY_ENABLED);
     }
 
     public String getBaseUrl() {
-        return configService == null ? baseUrl : configService.getString(KEY_BASE_URL, baseUrl);
+        return configService == null ? baseUrl : configService.getString(KEY_BASE_URL);
     }
 
     public String getLoginPath() {
-        return configService == null ? loginPath : configService.getString(KEY_LOGIN_PATH, loginPath);
+        return configService == null ? loginPath : configService.getString(KEY_LOGIN_PATH);
     }
 
     public String getChangePasswordPath() {
         return configService == null ? changePasswordPath
-                : configService.getString(KEY_CHANGE_PASSWORD_PATH, changePasswordPath);
+                : configService.getString(KEY_CHANGE_PASSWORD_PATH);
     }
 
     public String getToken() {
-        return configService == null ? token : configService.getString(KEY_TOKEN, token);
+        return configService == null ? token : configService.getString(KEY_TOKEN);
     }
 
     public String getTenantCode() {
-        return configService == null ? tenantCode : configService.getString(KEY_TENANT_CODE, tenantCode);
+        return configService == null ? tenantCode : configService.getString(KEY_TENANT_CODE);
     }
 
     public boolean isAutoProvision() {
-        return configService == null ? autoProvision
-                : configService.getBoolean(KEY_AUTO_PROVISION, autoProvision);
+        return configService == null ? autoProvision : configService.getBoolean(KEY_AUTO_PROVISION);
     }
 
     public boolean isLocalFallback() {
-        return configService == null ? localFallback
-                : configService.getBoolean(KEY_LOCAL_FALLBACK, localFallback);
+        return configService == null ? localFallback : configService.getBoolean(KEY_LOCAL_FALLBACK);
     }
 
     public int getConnectTimeoutMillis() {
-        return configService == null ? connectTimeoutMillis
-                : configService.getInt(KEY_CONNECT_TIMEOUT, connectTimeoutMillis);
+        return configService == null ? connectTimeoutMillis : configService.getInt(KEY_CONNECT_TIMEOUT);
     }
 
     public int getReadTimeoutMillis() {
-        return configService == null ? readTimeoutMillis
-                : configService.getInt(KEY_READ_TIMEOUT, readTimeoutMillis);
+        return configService == null ? readTimeoutMillis : configService.getInt(KEY_READ_TIMEOUT);
     }
 
     /**

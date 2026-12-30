@@ -12,7 +12,7 @@ import java.time.LocalDateTime;
  * 运行期配置覆盖项（{@code sys_config_item}）。
  * <p>
  * 不继承 BaseEntity、不加 tenant_code / is_deleted，避免 ORM 自动追加租户与逻辑删除条件；
- * 只存覆盖值，未配置时回退 Environment 与 {@link ConfigKeyRegistry} 默认值。
+ * 只存运行期配置覆盖值，未配置时回退 {@link ConfigKeyRegistry} 默认值。
  *
  * @author nway
  */
